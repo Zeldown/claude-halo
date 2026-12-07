@@ -74,6 +74,13 @@
 		return String(text === null || text === undefined ? "" : text).replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" })[character]);
 	}
 
+	const TREE_TOP = 44;
+	const TREE_ROW = 24;
+	const TREE_LEFT = 24;
+	const TREE_INDENT = 24;
+	const TREE_RADIUS = 4;
+	const treeShapes = new Map();
+
 	const ICONS = {
 		spinner: (small) => "<svg class=\"icon" + (small ? " small" : "") + " spin\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"#EDEEF0\" stroke-width=\"1.6\" stroke-linecap=\"round\"><path d=\"M8.00 4.80 L8.00 1.80\" stroke-opacity=\"1.0\"/><path d=\"M5.74 5.74 L3.62 3.62\" stroke-opacity=\"0.89\"/><path d=\"M4.80 8.00 L1.80 8.00\" stroke-opacity=\"0.78\"/><path d=\"M5.74 10.26 L3.62 12.38\" stroke-opacity=\"0.67\"/><path d=\"M8.00 11.20 L8.00 14.20\" stroke-opacity=\"0.56\"/><path d=\"M10.26 10.26 L12.38 12.38\" stroke-opacity=\"0.45\"/><path d=\"M11.20 8.00 L14.20 8.00\" stroke-opacity=\"0.34\"/><path d=\"M10.26 5.74 L12.38 3.62\" stroke-opacity=\"0.23\"/></svg>",
 		check: (small) => "<svg class=\"icon" + (small ? " small" : "") + "\" viewBox=\"0 0 16 16\"><circle cx=\"8\" cy=\"8\" r=\"7\" fill=\"#4CB782\"/><path d=\"M5 8.2 L7.1 10.2 L11 6\" fill=\"none\" stroke=\"#000\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
@@ -292,9 +299,11 @@
 		return "<div class=\"divider\"></div>" + items.map((item) => {
 			const meta = pt(item.plugin, item.meta);
 			let html = "<div class=\"session\" data-row><div class=\"row line1\">" + pluginIcon(item.icon || "dot", item.tone) + "<span class=\"title grow\">" + escape(pt(item.plugin, item.title)) + "</span>" + itemProgress(item) + (meta ? "<span class=\"meta\">" + escape(meta) + "</span>" : "") + itemActions(item, true) + "</div><div class=\"row line2\"><span class=\"meta dim\">" + escape(item.pluginName) + "</span></div>";
-			for (const row of (item.rows || []).slice(0, 8)) {
+			const rows = (item.rows || []).slice(0, 8);
+			html += renderTree("plugin:" + item.plugin + ":" + item.id, rows.map(() => 0));
+			for (const row of rows) {
 				const rowMeta = pt(item.plugin, row.meta);
-				html += "<div class=\"row agent\"><span class=\"branch\"></span>" + pluginIcon(row.icon || "dot", row.tone, true) + "<span class=\"desc grow\" style=\"color: var(--text);\">" + escape(pt(item.plugin, row.title)) + "</span>" + (rowMeta ? "<span class=\"time\">" + escape(rowMeta) + "</span>" : "") + "</div>";
+				html += "<div class=\"row agent\">" + pluginIcon(row.icon || "dot", row.tone, true) + "<span class=\"desc grow\" style=\"color: var(--text);\">" + escape(pt(item.plugin, row.title)) + "</span>" + (rowMeta ? "<span class=\"time\">" + escape(rowMeta) + "</span>" : "") + "</div>";
 			}
 			return html + "</div>";
 		}).join("");
@@ -367,15 +376,72 @@
 		return html + "</span>";
 	}
 
+	function treeDepths(depths) {
+		const result = [];
+		for (const depth of depths) {
+			result.push(Math.max(0, Math.min(depth, result.length ? result[result.length - 1] + 1 : 0)));
+		}
+		return result;
+	}
+
+	function renderTree(key, depths) {
+		if (!depths.length) {
+			return "";
+		}
+		const ratio = window.devicePixelRatio || 1;
+		const stroke = Math.max(1, Math.round(ratio)) / ratio;
+		const snap = (value) => (Math.round(value * ratio) + stroke * ratio / 2) / ratio;
+		const paths = [];
+		const branch = (parent, depth, startY) => {
+			const children = [];
+			for (let index = parent + 1; index < depths.length && depths[index] >= depth; index++) {
+				if (depths[index] === depth) {
+					children.push(index);
+				}
+			}
+			if (!children.length) {
+				return;
+			}
+			const x = snap(depth === 0 ? 8 : TREE_LEFT + TREE_INDENT * (depth - 1) + 7);
+			const end = TREE_LEFT + TREE_INDENT * depth - 4;
+			const middle = (index) => snap(TREE_TOP + TREE_ROW * index + TREE_ROW / 2);
+			const last = middle(children[children.length - 1]);
+			let d = "M" + x + " " + startY + "V" + (last - TREE_RADIUS) + "Q" + x + " " + last + " " + (x + TREE_RADIUS) + " " + last + "H" + end;
+			for (const child of children.slice(0, -1)) {
+				d += "M" + x + " " + middle(child) + "H" + end;
+			}
+			paths.push("<path data-tree=\"" + escape(key + ":" + parent) + "\" d=\"" + d + "\"/>");
+			for (const child of children) {
+				branch(child, depth + 1, TREE_TOP + TREE_ROW * child + TREE_ROW / 2 + 9);
+			}
+		};
+		branch(-1, 0, 27);
+		const height = TREE_TOP + TREE_ROW * depths.length;
+		return "<svg class=\"tree\" width=\"" + (TREE_LEFT + TREE_INDENT * Math.max(...depths)) + "\" height=\"" + height + "\" fill=\"none\" stroke-width=\"" + stroke + "\">" + paths.join("") + "</svg>";
+	}
+
+	function animateTrees(element) {
+		for (const path of element.querySelectorAll("path[data-tree]")) {
+			const key = path.getAttribute("data-tree");
+			const to = path.getAttribute("d");
+			const from = treeShapes.get(key);
+			treeShapes.set(key, to);
+			if (from && from !== to && from.split(/[MVQH]/).length === to.split(/[MVQH]/).length && typeof path.animate === "function") {
+				path.animate([{ d: "path(\"" + from + "\")" }, { d: "path(\"" + to + "\")" }], { duration: 220, easing: "cubic-bezier(0.2, 0, 0, 1)" });
+			}
+		}
+	}
+
 	function renderAgents(session) {
 		const visible = session.agents.filter((agent) => !agent.endedAt || nowMs() - agent.endedAt < 120000);
-		return visible.map((agent, index) => {
+		const depths = treeDepths(visible.map((agent) => agent.depth));
+		return renderTree(session.id, depths) + visible.map((agent, index) => {
 			const finished = Boolean(agent.endedAt);
 			const icon = agent.blocked ? ICONS.shield(true) : agent.interrupted ? ICONS.pause(true) : finished ? ICONS.check(true) : agent.waiting ? ICONS.pause(true) : ICONS.spinner(true);
 			const time = finished ? "<span class=\"time\">" + duration(agent.endedAt - agent.startedAt) + "</span>" : "<span class=\"time\" data-since=\"" + agent.startedAt + "\" data-format=\"duration\">" + duration(nowMs() - agent.startedAt) + "</span>";
 			const primary = agent.description || agent.kind;
 			const secondary = !finished && agent.waiting ? t("status.agentWaiting") + (agent.tool ? " · " + agent.tool : "") : agent.tool && !finished ? agent.tool : agent.description ? agent.kind : "";
-			return "<div class=\"row agent" + (finished ? " faded" : "") + "\" style=\"padding-left: " + (26 + agent.depth * 16) + "px;\"><span class=\"branch" + (index < visible.length - 1 ? " mid" : "") + "\"></span>" + icon + "<span class=\"type\">" + escape(primary) + "</span><span class=\"desc grow\">" + escape(secondary) + "</span>" + time + "</div>";
+			return "<div class=\"row agent" + (finished ? " faded" : "") + "\" style=\"padding-left: " + (TREE_LEFT + TREE_INDENT * depths[index]) + "px;\">" + icon + "<span class=\"type\">" + escape(primary) + "</span><span class=\"desc grow\">" + escape(secondary) + "</span>" + time + "</div>";
 		}).join("");
 	}
 
@@ -410,7 +476,7 @@
 			const time = "<span class=\"time\" data-since=\"" + session.since + "\" data-format=\"" + timeFormat + "\">" + escape(formatSince(session.since, timeFormat)) + "</span>";
 			const origin = ORIGINS[session.origin] ? t(ORIGINS[session.origin]) : session.origin;
 			const where = [session.project, session.branch, session.wsl ? t("origin.wsl", { distro: session.wsl }) : origin, session.account].filter(Boolean).join(" · ");
-			const second = session.question ? "« " + session.question + " »" : session.urgency === "problem" && session.problem.message ? session.problem.message : where;
+			const second = session.urgency === "problem" && session.problem.message ? session.problem.message : where;
 			return "<div class=\"session" + (faded ? " faded" : "") + "\" data-row data-session=\"" + escape(session.id) + "\"><div class=\"row line1\">" + sessionIcon(session) + "<span class=\"title grow\">" + escape(titleOf(session)) + "</span>" + statusMeta(session) + time + "</div><div class=\"row line2\"><span class=\"meta dim\">" + escape(second) + "</span></div>" + renderAgents(session) + "</div>";
 		}).join("");
 		rows += renderPluginSection();
@@ -610,6 +676,7 @@
 		html += property(t("preferences.language"), segmented("language", languageOptions, info.locale.setting || null));
 		html += property(t("preferences.startup"), toggle("startup", info.startup));
 		html += property(t("preferences.answers"), toggle("answers", info.answers), t(info.answers ? "preferences.answersOn" : "preferences.answersOff"));
+		html += property(t("preferences.hold"), segmented("holdSeconds", [30, 90, 180].map((seconds) => [seconds, duration(seconds * 1000)]), info.holdSeconds || 90), t("preferences.holdHint"));
 		html += property(t("preferences.quiet"), toggle("quiet", info.quiet));
 		html += property(t("preferences.fullscreen"), toggle("showInFullscreen", info.showInFullscreen));
 		html += property(t("preferences.compact"), segmented("compactDetailed", [[false, t("preferences.compactAuto")], [true, t("preferences.compactDetailed")]], Boolean(info.compactDetailed)));
@@ -626,10 +693,11 @@
 		const element = document.createElement("div");
 		element.className = "layer";
 		const size = SIZES[current.name];
-		element.style.width = size.w + "px";
+		element.style.width = size.w ? size.w + "px" : "max-content";
 		const renderer = RENDERERS[current.name];
 		const html = renderer ? renderer(current) : "";
 		element.innerHTML = html;
+		animateTrees(element);
 		island.appendChild(element);
 		return { html, element, name: current.name, opacity: new Spring(0, 0.3, 1), since: nowMs() / 1000, w: SIZES[current.name].w, h: SIZES[current.name].h || 1 };
 	}
@@ -646,9 +714,17 @@
 		return measured;
 	}
 
+	function measureWidth(layer) {
+		const display = island.style.display;
+		island.style.display = "block";
+		const measured = Math.ceil(layer.element.getBoundingClientRect().width / Math.max(0.01, Number(layer.element.style.transform.match(/scale\(([\d.]+)\)/)?.[1] || 1)));
+		island.style.display = display;
+		return measured;
+	}
+
 	function sizeFor(current, layer) {
 		const size = SIZES[current.name];
-		return { w: size.w, h: layer ? measure(layer) : size.h, r: size.r, bounce: Boolean(size.bounce) };
+		return { w: size.w || (layer ? measureWidth(layer) : 38), h: layer ? measure(layer) : size.h, r: size.r, bounce: Boolean(size.bounce) };
 	}
 
 	function retarget(target, growing) {
@@ -683,6 +759,7 @@
 			}
 			active.html = html;
 			active.element.innerHTML = html;
+			animateTrees(active.element);
 			const target = sizeFor(next, active);
 			active.w = target.w;
 			active.h = target.h;
@@ -733,8 +810,14 @@
 		if (box === reportedBox) {
 			return;
 		}
+		const appearing = reportedBox === "" || reportedBox.startsWith("0x");
 		reportedBox = box;
-		tauri.core.invoke("shape", { width: w, height: h, radius: r, top: 10 }).catch(() => {});
+		const send = () => tauri.core.invoke("shape", { width: w, height: h, radius: r, top: 10 }).catch(() => {});
+		if (appearing && w > 0) {
+			requestAnimationFrame(() => requestAnimationFrame(send));
+		} else {
+			send();
+		}
 	}
 
 	function render() {

@@ -41,6 +41,28 @@
 	const IDLE = session("e", "Release notes 2.0", "idle", { project: "docs-site", since: BASE - 180000 });
 	const LONG = session("f", "Complete migration of the permission system to the new unified registry with full backward compatibility", "working", { project: "Extremely-Long-Monorepo-Package-Name-For-Testing", branch: "feature/very-long-branch-name-for-testing", tool: "Bash", detail: "npm run test -- --filter=@acme/permissions --reporter=verbose --coverage --runInBand", since: BASE - 4000000 });
 
+	function agent(id, description, depth, extra) {
+		return Object.assign({ id, kind: "general-purpose", description, depth, startedAt: BASE - 90000, endedAt: null, tool: null, waiting: false, blocked: false }, extra || {});
+	}
+
+	const TREE_ONE = session("t1", "Search indexer", "working", { activeAgents: 1, agents: [agent("o1", "Index the archive", 0, { tool: "Bash · Run the indexer" })] });
+	const TREE_TWO = session("t2", "Billing export", "working", { activeAgents: 2, agents: [agent("w1", "Export invoices", 0), agent("w2", "Check totals", 0, { endedAt: BASE - 20000 })] });
+	const TREE_DEEP = session("t3", "Release pipeline", "working", {
+		activeAgents: 7,
+		agents: [
+			agent("r1", "Build the release", 0, { waiting: true, tool: "Agent · Package" }),
+			agent("r2", "Package the installer", 1),
+			agent("r3", "Sign binaries", 2),
+			agent("r4", "Upload symbols", 1),
+			agent("r5", "Changelog", 0),
+			agent("r6", "Smoke tests", 0),
+			agent("r7", "Docs", 0),
+			agent("r8", "Publish", 0, { waiting: true }),
+			agent("r9", "Mirror upload", 1),
+			agent("r10", "Checksum", 2)
+		]
+	});
+
 	const ACCOUNTS = [{ configDir: "C:\\Users\\dev\\.claude", label: "alex", plan: "Max", fiveHour: { percent: 42, resetsAt: BASE + 7440000 }, sevenDay: { percent: 18, resetsAt: null }, sessions: 4 }];
 
 	function snapshot(sessions, extra) {
@@ -113,8 +135,11 @@
 		"permission-follow": { payload: { snapshot: snapshot([Object.assign({}, PERMISSION, { blocking: Object.assign({}, PERMISSION.blocking, { answerable: false }) }), ASKING]), surface: "island" }, caption: "demo.permissionFollow" },
 		settings: { payload: { snapshot: snapshot([WORKING]), surface: "island" }, settings: true, caption: "demo.settings" },
 		mini: { payload: { snapshot: snapshot([WORKING]), surface: "island" }, age: 6000, caption: "demo.mini" },
+		"mini-none": { payload: { snapshot: snapshot([Object.assign({}, WORKING, { activeAgents: 0, agents: [] })]), surface: "island" }, age: 6000, caption: "demo.mini" },
+		"mini-many": { payload: { snapshot: snapshot([Object.assign({}, WORKING, { activeAgents: 12 })]), surface: "island" }, age: 6000, caption: "demo.mini" },
 		long: { payload: { snapshot: snapshot([LONG, IDLE]), surface: "island" }, caption: "demo.long" },
 		"long-permission": { payload: { snapshot: snapshot([LONG_PERMISSION]), surface: "island" }, caption: "demo.longPermission" },
+		tree: { payload: { snapshot: snapshot([TREE_ONE, TREE_TWO, TREE_DEEP]), surface: "island" }, hover: true, caption: "demo.longExpanded" },
 		"long-expanded": { payload: { snapshot: snapshot([LONG, WORKING, ASKING, REFACTO, DONE, IDLE, session("g", "Seventh session", "idle")]), surface: "island" }, hover: true, caption: "demo.longExpanded" }
 	};
 
@@ -164,7 +189,7 @@
 
 	window.HaloDemo = {
 		STATES,
-		settings: { locale: { language: "fr", setting: null, languages: [{ code: "en", name: "English" }, { code: "fr", name: "Français" }] }, startup: true, answers: false, quiet: false, showInFullscreen: false, compactDetailed: false, plugins: [{ id: "dev.example.builds", name: "Builds", version: "1.0.0", enabled: true, crashed: false }, { id: "dev.example.reviews", name: "Reviews", version: "0.3.1", enabled: false, crashed: false }], version: "0.1.0" },
+		settings: { locale: { language: "fr", setting: null, languages: [{ code: "en", name: "English" }, { code: "fr", name: "Français" }] }, startup: true, answers: false, quiet: false, showInFullscreen: false, compactDetailed: false, holdSeconds: 90, plugins: [{ id: "dev.example.builds", name: "Builds", version: "1.0.0", enabled: true, crashed: false }, { id: "dev.example.reviews", name: "Reviews", version: "0.3.1", enabled: false, crashed: false }], version: "0.1.0" },
 		pluginLocales: {
 			"dev.example.builds": {
 				en: { build: { title: "Build #{number}", open: "Open", reviews: "Reviews waiting for you", coverage: "Coverage", failed: "Deploy failed", logs: "View logs", retry: "Retry", passed: "Build passed" } },

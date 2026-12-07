@@ -246,6 +246,8 @@
 		"shortcuts": "Raccourcis",
 		"pinShortcut": "Épingler",
 		"about": "À propos",
-		"version": "Claude Halo {version}"
+		"version": "Claude Halo {version}",
+		"hold": "Rendre la main après",
+		"holdHint": "Sans réponse, la question repasse au terminal."
 	}
 }

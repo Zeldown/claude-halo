@@ -83,13 +83,14 @@ if (mode === "stills") {
 	const frames = join(output, "frames");
 	rmSync(frames, { recursive: true, force: true });
 	mkdirSync(frames, { recursive: true });
-	await open(page + "?capture" + language, 960, 600, 1);
+	const scale = Number(process.env.HALO_SCALE || 1);
+	await open(page + "?capture" + language, 960, 600, scale);
 	const end = await evaluate("window.__end");
 	const fps = 30;
 	const geometry = [];
 	for (let frame = 0; frame < end * fps; frame++) {
 		await evaluate("window.__advance(" + (1 / fps) + ")");
-		geometry.push(JSON.parse(await evaluate("JSON.stringify(window.HaloIsland.state())")));
+		geometry.push(Object.assign(JSON.parse(await evaluate("JSON.stringify(window.HaloIsland.state())")), { scale }));
 		await shot(join(frames, String(frame).padStart(5, "0") + ".png"));
 	}
 	writeFileSync(join(output, "geometry.json"), JSON.stringify(geometry));

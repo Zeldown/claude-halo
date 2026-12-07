@@ -246,6 +246,8 @@
 		"shortcuts": "Shortcuts",
 		"pinShortcut": "Pin",
 		"about": "About",
-		"version": "Claude Halo {version}"
+		"version": "Claude Halo {version}",
+		"hold": "Hand back after",
+		"holdHint": "Unanswered prompts go back to the terminal."
 	}
 }

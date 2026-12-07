@@ -1,7 +1,6 @@
 @font-face { font-family: "Inter"; src: url("fonts/InterVariable.ttf") format("truetype"); font-weight: 100 900; }
 :root {
 	--island: #000000;
-	--hairline: rgba(255, 255, 255, 0.09);
 	--divider: rgba(255, 255, 255, 0.07);
 	--surface: rgba(255, 255, 255, 0.06);
 	--surface-hover: rgba(255, 255, 255, 0.11);
@@ -20,9 +19,7 @@ body { background: var(--desktop); font-family: "Inter", "Segoe UI Variable Text
 body.demo { --desktop: #474B53; }
 body.demo.light { --desktop: #E4E5E8; }
 #island { position: absolute; z-index: 1; top: 10px; left: 50%; background: var(--island); overflow: hidden; will-change: width, height, opacity, transform; transform-origin: 50% 0; }
-#island::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--hairline); pointer-events: none; }
 #bubble { position: absolute; z-index: 0; top: 10px; left: 50%; width: 38px; height: 38px; border-radius: 19px; background: var(--island); display: flex; align-items: center; justify-content: center; opacity: 0; }
-#bubble::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--hairline); pointer-events: none; }
 .layer { position: absolute; top: 0; left: 50%; transform-origin: 50% 0; }
 .layer.leaving { pointer-events: none; }
 .row { display: flex; align-items: center; }
@@ -45,16 +42,13 @@ body.demo.light { --desktop: #E4E5E8; }
 .bar > i.warn { background: var(--amber); }
 .bar > i.full { background: var(--red); }
 .divider { height: 1px; background: var(--divider); margin: 12px 0 4px; }
-.session { padding: 8px 0; border-radius: 10px; }
+.session { position: relative; padding: 8px 0; border-radius: 10px; }
+.tree { position: absolute; left: 0; top: 0; stroke: rgba(255, 255, 255, 0.16); pointer-events: none; overflow: visible; }
 .session[data-session] { cursor: pointer; }
 .session .row { gap: 10px; }
 .line1 { height: 18px; }
 .line2 { height: 16px; padding-left: 26px; margin-top: 2px; }
-.agent { height: 24px; padding-left: 26px; gap: 8px; }
-.branch { width: 10px; height: 24px; flex: none; position: relative; }
-.branch::before { content: ""; position: absolute; left: 4px; top: 0; bottom: 50%; width: 1px; background: rgba(255, 255, 255, 0.14); }
-.branch::after { content: ""; position: absolute; left: 4px; top: 50%; width: 6px; height: 1px; background: rgba(255, 255, 255, 0.14); }
-.branch.mid::before { bottom: 0; }
+.agent { height: 24px; padding-left: 24px; gap: 8px; }
 .agent .type { font-size: 12px; font-weight: 560; color: var(--text); white-space: nowrap; flex: 0 1 auto; max-width: 62%; overflow: hidden; text-overflow: ellipsis; }
 .agent .desc { font-size: 12px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .time { font-variant-numeric: tabular-nums; font-size: 12px; font-weight: 500; color: var(--text-tertiary); min-width: 40px; text-align: right; flex: none; white-space: nowrap; }
@@ -81,7 +75,8 @@ body.demo.light { --desktop: #E4E5E8; }
 .icon-btn.active { color: var(--text); background: var(--surface-hover); }
 .foot .icon-btn + .icon-btn { margin-left: 4px; }
 .foot { height: 38px; }
-.pill.mini { justify-content: center; padding: 0 14px; gap: 8px; }
+.pill.mini { justify-content: center; padding: 0 12px; gap: 6px; }
+.pill.mini .meta { font-size: 12.5px; line-height: 16px; height: 16px; display: inline-flex; align-items: center; }
 .settings .head .title { font-size: 13px; }
 .settings .head { gap: 8px; margin-left: -6px; }
 .prop { align-items: flex-start; padding: 8px 0; gap: 16px; }

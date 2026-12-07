@@ -57,6 +57,12 @@ function decode(file) {
 	return { width, height, channels, pixels };
 }
 
+function signed(x, y, left, top, w, h, r) {
+	const qx = Math.abs(x - (left + w / 2)) - (w / 2 - r);
+	const qy = Math.abs(y - (top + h / 2)) - (h / 2 - r);
+	return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r;
+}
+
 function outside(x, y, left, top, w, h, r) {
 	const cx = Math.max(left + r, Math.min(x, left + w - r));
 	const cy = Math.max(top + r, Math.min(y, top + h - r));
@@ -76,6 +82,7 @@ function outside(x, y, left, top, w, h, r) {
 
 const files = readdirSync(join(output, "frames")).sort();
 let bad = 0;
+let rims = 0;
 const report = [];
 files.forEach((file, index) => {
 	const state = geometry[index];
@@ -83,24 +90,42 @@ files.forEach((file, index) => {
 		return;
 	}
 	const { width, height, channels, pixels } = decode(join(output, "frames", file));
-	const scale = 0.85 + 0.15 * state.presence;
+	const device = state.scale || 1;
+	const scale = (0.85 + 0.15 * state.presence) * device;
 	const w = state.width * scale;
 	const h = state.height * scale;
 	const r = state.radius * scale;
-	const left = VIEWPORT / 2 - w / 2;
+	const left = VIEWPORT * device / 2 - w / 2;
+	const top = TOP * device;
 	const show = state.bubble * state.presence;
-	const bubbleX = VIEWPORT / 2 + (state.width / 2 + 27) * show;
-	const bubbleRadius = 19 * (0.4 + 0.6 * show) + 2;
+	const bubbleX = (VIEWPORT / 2 + (state.width / 2 + 27) * show) * device;
+	const bubbleRadius = (19 * (0.4 + 0.6 * show) + 2) * device;
 	let count = 0;
-	for (let y = 0; y < Math.min(height, CAPTION_TOP); y++) {
+	let rim = 0;
+	const settled = index > 0 && geometry[index - 1].mode === state.mode;
+	for (let y = 0; y < Math.min(height, CAPTION_TOP * device); y++) {
 		for (let x = 0; x < width; x++) {
-			if (show > 0.001 && Math.hypot(x + 0.5 - bubbleX, y + 0.5 - (TOP + 19)) <= bubbleRadius) {
-				continue;
-			}
-			if (outside(x + 0.5, y + 0.5, left, TOP, w, h, r) <= 1.5) {
+			if (show > 0.001 && Math.hypot(x + 0.5 - bubbleX, y + 0.5 - (TOP + 19) * device) <= bubbleRadius) {
 				continue;
 			}
 			const index = (y * width + x) * channels;
+			const distance = signed(x + 0.5, y + 0.5, left, top, w, h, r);
+			if (settled && distance > -2 * device && distance < 2 * device) {
+				if (Math.max(pixels[index] - BACKGROUND[0], pixels[index + 1] - BACKGROUND[1], pixels[index + 2] - BACKGROUND[2]) > 6) {
+					const gx = signed(x + 1.5, y + 0.5, left, top, w, h, r) - signed(x - 0.5, y + 0.5, left, top, w, h, r);
+					const gy = signed(x + 0.5, y + 1.5, left, top, w, h, r) - signed(x + 0.5, y - 0.5, left, top, w, h, r);
+					const length = Math.hypot(gx, gy) || 1;
+					const ix = Math.round(x - gx / length * 4 * device);
+					const iy = Math.round(y - gy / length * 4 * device);
+					const inner = (iy * width + ix) * channels;
+					if (ix >= 0 && iy >= 0 && ix < width && iy < height && Math.max(pixels[inner], pixels[inner + 1], pixels[inner + 2]) < 24) {
+						rim++;
+					}
+				}
+			}
+			if (outside(x + 0.5, y + 0.5, left, top, w, h, r) <= 1.5 * device) {
+				continue;
+			}
 			const difference = Math.max(Math.abs(pixels[index] - BACKGROUND[0]), Math.abs(pixels[index + 1] - BACKGROUND[1]), Math.abs(pixels[index + 2] - BACKGROUND[2]));
 			if (difference > 6) {
 				count++;
@@ -111,8 +136,12 @@ files.forEach((file, index) => {
 		bad++;
 		report.push(file + " " + state.mode + " " + count + " px");
 	}
+	if (rim > 0) {
+		rims++;
+		report.push(file + " " + state.mode + " light rim " + rim + " px");
+	}
 });
-console.log("[Claude Halo] frames checked: " + files.length + ", frames with pixels outside the shape: " + bad);
+console.log("[Claude Halo] frames checked: " + files.length + ", frames with pixels outside the shape: " + bad + ", frames with a light rim: " + rims);
 for (const line of report.slice(0, 40)) {
 	console.log(line);
 }

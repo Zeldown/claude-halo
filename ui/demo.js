@@ -109,6 +109,10 @@
 		"plugin-alert": { payload: { snapshot: snapshot([WORKING], { plugins: [DEPLOY, BUILD] }), surface: "island" }, caption: "demo.pluginAlert" },
 		"plugin-expanded": { payload: { snapshot: snapshot([WORKING, ASKING], { plugins: [BUILD, REVIEWS, COVERAGE] }), surface: "island" }, hover: true, caption: "demo.pluginExpanded" },
 		"plugin-notice": { payload: { snapshot: snapshot([IDLE], { notices: [WAVED] }), surface: "island" }, caption: "demo.pluginNotice" },
+		"ask-follow": { payload: { snapshot: snapshot([Object.assign({}, ASK, { blocking: Object.assign({}, ASK.blocking, { answerable: false }) }), WORKING]), surface: "island" }, caption: "demo.askFollow" },
+		"permission-follow": { payload: { snapshot: snapshot([Object.assign({}, PERMISSION, { blocking: Object.assign({}, PERMISSION.blocking, { answerable: false }) }), ASKING]), surface: "island" }, caption: "demo.permissionFollow" },
+		settings: { payload: { snapshot: snapshot([WORKING]), surface: "island" }, settings: true, caption: "demo.settings" },
+		mini: { payload: { snapshot: snapshot([WORKING]), surface: "island" }, age: 6000, caption: "demo.mini" },
 		long: { payload: { snapshot: snapshot([LONG, IDLE]), surface: "island" }, caption: "demo.long" },
 		"long-permission": { payload: { snapshot: snapshot([LONG_PERMISSION]), surface: "island" }, caption: "demo.longPermission" },
 		"long-expanded": { payload: { snapshot: snapshot([LONG, WORKING, ASKING, REFACTO, DONE, IDLE, session("g", "Seventh session", "idle")]), surface: "island" }, hover: true, caption: "demo.longExpanded" }
@@ -128,8 +132,10 @@
 		[23.4, "problem"],
 		[26.6, "compact"],
 		[28.0, "done"],
-		[30.6, "idle"],
-		[32.4, "hidden"]
+		[30.6, "compact"],
+		[37.0, "multi"],
+		[39.4, "idle"],
+		[41.0, "hidden"]
 	];
 
 	let fullscreen = false;
@@ -142,9 +148,14 @@
 		}
 		current = name;
 		island.setHover(Boolean(state.hover));
+		island.openSettings(Boolean(state.settings));
 		const blocking = state.payload.snapshot.blocking > 0;
 		const surface = fullscreen && state.payload.surface !== "hidden" ? (blocking ? "gameAlert" : "hidden") : state.payload.surface;
 		island.update(Object.assign({}, state.payload, { surface }));
+		if (state.age && new URLSearchParams(location.search).has("state")) {
+			island.setVirtualClock(BASE + state.age);
+			island.refresh();
+		}
 		const caption = document.getElementById("caption");
 		if (caption && !new URLSearchParams(location.search).has("nocaption")) {
 			caption.textContent = island.t(state.caption);
@@ -153,6 +164,7 @@
 
 	window.HaloDemo = {
 		STATES,
+		settings: { locale: { language: "fr", setting: null, languages: [{ code: "en", name: "English" }, { code: "fr", name: "Français" }] }, startup: true, answers: false, quiet: false, showInFullscreen: false, compactDetailed: false, plugins: [{ id: "dev.example.builds", name: "Builds", version: "1.0.0", enabled: true, crashed: false }, { id: "dev.example.reviews", name: "Reviews", version: "0.3.1", enabled: false, crashed: false }], version: "0.1.0" },
 		pluginLocales: {
 			"dev.example.builds": {
 				en: { build: { title: "Build #{number}", open: "Open", reviews: "Reviews waiting for you", coverage: "Coverage", failed: "Deploy failed", logs: "View logs", retry: "Retry", passed: "Build passed" } },
@@ -167,7 +179,7 @@
 			}
 		},
 		TIMELINE,
-		end: 34.4,
+		end: 43.0,
 		start(island, params) {
 			document.body.classList.add("demo");
 			if (params.has("light")) {

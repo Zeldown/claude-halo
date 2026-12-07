@@ -76,18 +76,45 @@ body.demo.light { --desktop: #E4E5E8; }
 .btn.ghost { background: transparent; color: var(--text-secondary); padding: 0 4px; }
 .btn.ghost:hover { color: var(--text); }
 .metrics { margin-top: 10px; justify-content: flex-end; }
+.icon-btn { width: 28px; height: 28px; border-radius: 8px; border: none; background: transparent; color: var(--text-tertiary); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; flex: none; }
+.icon-btn:hover { color: var(--text); background: var(--surface); }
+.icon-btn.active { color: var(--text); background: var(--surface-hover); }
+.foot .icon-btn + .icon-btn { margin-left: 4px; }
+.foot { height: 38px; }
+.pill.mini { justify-content: center; padding: 0 14px; gap: 8px; }
+.settings .head .title { font-size: 13px; }
+.settings .head { gap: 8px; margin-left: -6px; }
+.prop { align-items: flex-start; padding: 8px 0; gap: 16px; }
+.prop-label { width: 200px; flex: none; font-size: 12.5px; font-weight: 500; color: var(--text-secondary); line-height: 28px; }
+.prop-value { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-height: 28px; }
+.prop-value .note { flex-basis: 100%; }
+.switch { width: 34px; height: 20px; border-radius: 10px; border: none; background: rgba(255, 255, 255, 0.14); position: relative; cursor: pointer; padding: 0; flex: none; }
+.switch i { position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 7px; background: var(--text); transition: transform 0.18s cubic-bezier(0.3, 0.7, 0.4, 1); }
+.switch.on { background: var(--accent); }
+.switch.on i { transform: translateX(14px); }
+.segmented { display: inline-flex; background: var(--surface); border-radius: 8px; padding: 2px; gap: 2px; }
+.segmented button { border: none; background: transparent; color: var(--text-secondary); font-family: inherit; font-size: 12px; font-weight: 560; height: 24px; padding: 0 10px; border-radius: 6px; cursor: pointer; }
+.segmented button:hover { color: var(--text); }
+.segmented button.on { background: rgba(255, 255, 255, 0.12); color: var(--text); }
+.plugins { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+.row.plugin { gap: 10px; }
 .line1 .btn.chip { margin: 0 0 0 4px; color: var(--text); }
 .btn.chip { height: 20px; padding: 0 8px; border-radius: 10px; font-size: 11px; color: var(--text-secondary); margin-right: 12px; }
 .btn[disabled] { opacity: 0.4; cursor: default; }
 .options { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; }
 .option { min-height: 34px; border-radius: 10px; background: var(--surface); padding: 0 12px; gap: 10px; font-size: 13px; font-weight: 500; }
 .option.answerable { cursor: pointer; }
+.option.readonly { background: transparent; min-height: 26px; padding: 0 2px; }
+.option.readonly .num { background: transparent; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14); }
+.options:has(.readonly) { gap: 2px; }
+.link { border: none; background: none; padding: 0; font-family: inherit; font-size: 12px; color: var(--text-tertiary); cursor: pointer; text-decoration: underline; text-decoration-color: rgba(255, 255, 255, 0.2); text-underline-offset: 3px; }
+.link:hover { color: var(--text-secondary); }
 .option.answerable:hover { background: var(--surface-hover); }
 .option .text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .option .num { width: 18px; height: 18px; border-radius: 5px; background: rgba(255, 255, 255, 0.08); font-size: 11px; font-weight: 600; color: var(--text-secondary); display: flex; align-items: center; justify-content: center; flex: none; }
 .option .hint { margin-left: auto; font-size: 12px; color: var(--text-tertiary); flex: none; padding-left: 8px; }
-.option.selected { background: var(--surface-hover); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16); }
-.option.selected .num { background: var(--text); color: #0B0B0D; }
+.option.answerable.selected { background: var(--surface-hover); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16); }
+.option.answerable.selected .num { background: var(--text); color: #0B0B0D; }
 .note { font-size: 12px; color: var(--text-tertiary); }
 #caption { position: absolute; left: 0; right: 0; bottom: 18px; text-align: center; font-size: 13px; font-weight: 500; color: rgba(255, 255, 255, 0.72); letter-spacing: 0.1px; display: none; }
 body.demo #caption { display: block; }

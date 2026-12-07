@@ -60,6 +60,7 @@
 	let tr = new Translator("en", {});
 	let languages = [];
 	let languageSetting = null;
+	let settingsInfo = null;
 
 	function t(key, params) {
 		return tr.t(key, params);
@@ -81,6 +82,9 @@
 		chat: (small) => "<svg class=\"icon" + (small ? " small" : "") + "\" viewBox=\"0 0 16 16\"><path d=\"M3 3.5 H13 V10.5 H8.6 L5.6 13 V10.5 H3 Z\" fill=\"none\" stroke=\"#F2B84B\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/></svg>",
 		plan: (small) => "<svg class=\"icon" + (small ? " small" : "") + "\" viewBox=\"0 0 16 16\"><rect x=\"3\" y=\"2.75\" width=\"10\" height=\"11\" rx=\"2\" fill=\"none\" stroke=\"#F2B84B\" stroke-width=\"1.5\"/><path d=\"M5.75 6.5 H10.25 M5.75 9.5 H9\" stroke=\"#F2B84B\" stroke-width=\"1.5\" stroke-linecap=\"round\"/></svg>",
 		warn: (small) => "<svg class=\"icon" + (small ? " small" : "") + "\" viewBox=\"0 0 16 16\"><path d=\"M8 2 L14.5 13.5 H1.5 Z\" fill=\"none\" stroke=\"#EB5757\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/><path d=\"M8 6.4 V9.4\" stroke=\"#EB5757\" stroke-width=\"1.5\" stroke-linecap=\"round\"/><circle cx=\"8\" cy=\"11.5\" r=\"0.9\" fill=\"#EB5757\"/></svg>",
+		pin: () => "<svg class=\"icon\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M10.2 2.2 L13.8 5.8 L12.6 6.6 L10.4 8.8 L10.6 11.4 L9.6 12.4 L3.6 6.4 L4.6 5.4 L7.2 5.6 L9.4 3.4 Z\"/><path d=\"M6.6 9.4 L2.6 13.4\"/></svg>",
+		gear: () => "<svg class=\"icon\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"8\" cy=\"8\" r=\"2.1\"/><path d=\"M8 1.8 V3.4 M8 12.6 V14.2 M1.8 8 H3.4 M12.6 8 H14.2 M3.6 3.6 L4.75 4.75 M11.25 11.25 L12.4 12.4 M3.6 12.4 L4.75 11.25 M11.25 4.75 L12.4 3.6\"/><circle cx=\"8\" cy=\"8\" r=\"4.6\"/></svg>",
+		back: () => "<svg class=\"icon\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M10 3.5 L5.5 8 L10 12.5\"/></svg>",
 		gauge: (small) => "<svg class=\"icon" + (small ? " small" : "") + "\" viewBox=\"0 0 16 16\"><path d=\"M2.6 11.5 A5.75 5.75 0 1 1 13.4 11.5\" fill=\"none\" stroke=\"#F2B84B\" stroke-width=\"1.5\" stroke-linecap=\"round\"/><path d=\"M8 9.2 L11 6.2\" stroke=\"#F2B84B\" stroke-width=\"1.5\" stroke-linecap=\"round\"/><circle cx=\"8\" cy=\"9.4\" r=\"1.1\" fill=\"#F2B84B\"/></svg>",
 		pause: (small) => "<svg class=\"icon" + (small ? " small" : "") + "\" viewBox=\"0 0 16 16\"><circle cx=\"8\" cy=\"8\" r=\"6.25\" fill=\"none\" stroke=\"#6B7079\" stroke-width=\"1.5\"/><path d=\"M6.5 6 V10 M9.5 6 V10\" stroke=\"#6B7079\" stroke-width=\"1.5\" stroke-linecap=\"round\"/></svg>"
 	};
@@ -304,6 +308,11 @@
 		return "<div class=\"row head metrics\">" + metrics.map((item) => limitBar(pt(item.plugin, item.title), { percent: item.value * 100, resetsAt: null }, false, true)).join("<span class=\"sep\"></span>") + "</div>";
 	}
 
+	function renderMini(current) {
+		const icon = current.item ? pluginIcon(current.item.icon || "dot", current.item.tone) : sessionIcon(current.session);
+		return "<div class=\"row pill mini\" data-toggle>" + icon + (current.count > 1 ? "<span class=\"meta keep\" style=\"color: var(--text);\">" + current.count + "</span>" : "") + "</div>";
+	}
+
 	function renderCompact(current) {
 		if (current.item) {
 			return itemPill(current.item);
@@ -412,11 +421,9 @@
 			rows = "<div class=\"session\" data-row><span class=\"meta dim\">" + escape(t("island.noSession")) + "</span></div>";
 		}
 		const summary = [t("island.accounts", { count: accounts.length || 1 }), t("island.sessions", { count: snapshot.liveSessions }), t("island.activeAgents", { count: snapshot.activeAgents })].join(" · ");
-		const current = languages.find((language) => language.code === languageSetting);
-		const languageLabel = languageSetting ? (current ? current.name : languageSetting) : t("locale.system");
-		const switcher = languages.length > 1 ? "<button class=\"btn chip\" data-action=\"language\" title=\"" + escape(t("island.language")) + "\">" + escape(languageLabel) + "</button>" : "";
-		const shortcut = "<span class=\"kbd\">" + escape(t("keys.ctrl")) + "</span> <span class=\"kbd\">" + escape(t("keys.alt")) + "</span> <span class=\"kbd\">" + escape(t("keys.space")) + "</span> " + escape(t(ui.pinned ? "island.unpin" : "island.pin"));
-		const foot = "<div class=\"row foot\"><span class=\"meta dim\">" + escape(summary) + "</span><span class=\"grow\"></span>" + switcher + "<span class=\"meta dim keep\">" + shortcut + "</span></div>";
+		const shortcut = [t("keys.ctrl"), t("keys.alt"), t("keys.space")].join("+");
+		const pinTitle = t(ui.pinned ? "footer.unpin" : "footer.pin", { shortcut });
+		const foot = "<div class=\"row foot\"><span class=\"meta dim\">" + escape(summary) + "</span><span class=\"grow\"></span><button class=\"icon-btn" + (ui.pinned ? " active" : "") + "\" data-action=\"pin\" title=\"" + escape(pinTitle) + "\" aria-pressed=\"" + ui.pinned + "\">" + ICONS.pin() + "</button><button class=\"icon-btn\" data-action=\"settings\" title=\"" + escape(t("footer.settings")) + "\">" + ICONS.gear() + "</button></div>";
 		return "<div class=\"panel\">" + head + rows + foot + "</div>";
 	}
 
@@ -430,6 +437,10 @@
 	function alertHead(icon, label, session, blocking) {
 		const origin = blocking.agentId ? " · " + t("island.subagent") : "";
 		return "<div class=\"row head\">" + icon + "<span class=\"label\" style=\"color: var(--amber);\">" + escape(label) + "</span><span class=\"meta dim\">· " + escape(titleOf(session) + origin) + "</span><span class=\"grow\"></span>" + since(blocking.at, "relative") + "</div>";
+	}
+
+	function followOnlyActions() {
+		return "<div class=\"row actions\"><button class=\"link\" data-action=\"settings\">" + escape(t("button.enableAnswers")) + "</button><span class=\"grow\"></span><button class=\"btn primary\" data-action=\"terminal\">" + escape(t("button.answerInTerminal")) + "</button></div>";
 	}
 
 	function terminalButton() {
@@ -446,16 +457,15 @@
 			const full = input.command || input.file_path || input.url || input.query || input.pattern || blocking.detail || "";
 			html += "<div class=\"code\"><span class=\"dim\">" + escape(blocking.toolName) + "</span>  " + escape(full) + "</div>";
 		}
-		html += "<div class=\"row actions\">" + terminalButton() + "<span class=\"grow\"></span>";
-		if (blocking.answerable) {
-			html += "<button class=\"btn\" data-action=\"deny\">" + escape(t("button.deny")) + "</button>";
-			if (blocking.suggestions && blocking.suggestions.length) {
-				html += "<button class=\"btn\" data-action=\"always\">" + escape(t("button.always")) + "</button>";
-			}
-			html += "<button class=\"btn primary\" data-action=\"allow\">" + escape(t("button.allow")) + "</button>";
-		} else {
-			html += "<span class=\"note\">" + escape(t("button.answerInTerminal")) + "</span>";
+		if (!blocking.answerable) {
+			return html + followOnlyActions() + "</div>";
 		}
+		html += "<div class=\"row actions\">" + terminalButton() + "<span class=\"grow\"></span>";
+		html += "<button class=\"btn\" data-action=\"deny\">" + escape(t("button.deny")) + "</button>";
+		if (blocking.suggestions && blocking.suggestions.length) {
+			html += "<button class=\"btn\" data-action=\"always\">" + escape(t("button.always")) + "</button>";
+		}
+		html += "<button class=\"btn primary\" data-action=\"allow\">" + escape(t("button.allow")) + "</button>";
 		return html + "</div></div>";
 	}
 
@@ -475,14 +485,13 @@
 		(question.options || []).slice(0, 6).forEach((option, index) => {
 			const recommended = /\(recommended\)|\(recommandé\)/i.test(option.label || "");
 			const text = (option.label || "").replace(/\s*\((recommended|recommandé)\)\s*/i, "");
-			html += "<div class=\"row option" + (selected.includes(index) ? " selected" : "") + "\" data-option=\"" + index + "\"><span class=\"num\">" + (index + 1) + "</span><span class=\"text\">" + escape(text) + "</span>" + (recommended ? "<span class=\"hint\">" + escape(t("ask.recommended")) + "</span>" : "") + "</div>";
+			html += "<div class=\"row option" + (selected.includes(index) ? " selected" : "") + (blocking.answerable ? " answerable" : " readonly") + "\" data-option=\"" + index + "\"><span class=\"num\">" + (index + 1) + "</span><span class=\"text\">" + escape(text) + "</span>" + (recommended ? "<span class=\"hint\">" + escape(t("ask.recommended")) + "</span>" : "") + "</div>";
 		});
-		html += "</div><div class=\"row actions\">" + terminalButton() + "<span class=\"grow\"></span>";
-		if (blocking.answerable && questions.length === 1) {
-			html += "<button class=\"btn primary\" data-action=\"answer\"" + (selected.length ? "" : " disabled") + ">" + escape(t("button.answer")) + "</button>";
-		} else {
-			html += "<span class=\"note\">" + escape(t("button.answerInTerminal")) + "</span>";
+		if (!blocking.answerable || questions.length !== 1) {
+			return html + "</div>" + followOnlyActions() + "</div>";
 		}
+		html += "</div><div class=\"row actions\">" + terminalButton() + "<span class=\"grow\"></span>";
+		html += "<button class=\"btn primary\" data-action=\"answer\"" + (selected.length ? "" : " disabled") + ">" + escape(t("button.answer")) + "</button>";
 		return html + "</div></div>";
 	}
 
@@ -492,7 +501,7 @@
 		const plan = blocking.kind === "plan";
 		const label = t(plan ? "status.plan" : "status.input");
 		const text = plan ? t("notice.plan") : blocking.message || t("notice.input");
-		return "<div class=\"alert\">" + alertHead(plan ? ICONS.plan(true) : ICONS.shield(true), label, session, blocking) + "<div class=\"question\">" + escape(text) + "</div><div class=\"row actions\">" + terminalButton() + "<span class=\"grow\"></span><span class=\"note\">" + escape(t("button.answerInTerminal")) + "</span></div></div>";
+		return "<div class=\"alert\">" + alertHead(plan ? ICONS.plan(true) : ICONS.shield(true), label, session, blocking) + "<div class=\"question\">" + escape(text) + "</div>" + followOnlyActions() + "</div>";
 	}
 
 	const WINDOWS = {
@@ -581,7 +590,37 @@
 		return "<div class=\"row\" style=\"width: 38px; height: 38px; justify-content: center;\">" + (current.session ? ICONS.shield() : ICONS.warn()) + "</div>";
 	}
 
-	const RENDERERS = { compact: renderCompact, multi: renderMulti, done: renderDone, expanded: renderExpanded, permission: renderPermission, ask: renderAsk, notice: renderNotice, problem: renderProblem, game: renderGame, pluginAlert: renderPluginAlert, pluginNotice: renderPluginNotice };
+	function toggle(setting, on) {
+		return "<button class=\"switch" + (on ? " on" : "") + "\" data-setting=\"" + escape(setting) + "\" data-value=\"" + !on + "\" role=\"switch\" aria-checked=\"" + on + "\"><i></i></button>";
+	}
+
+	function segmented(setting, options, current) {
+		return "<span class=\"segmented\">" + options.map(([value, label]) => "<button class=\"" + (value === current ? "on" : "") + "\" data-setting=\"" + escape(setting) + "\" data-value=\"" + escape(JSON.stringify(value)) + "\">" + escape(label) + "</button>").join("") + "</span>";
+	}
+
+	function property(label, control, hint) {
+		return "<div class=\"row prop\" data-row><span class=\"prop-label\">" + escape(label) + "</span><span class=\"prop-value\">" + control + (hint ? "<span class=\"note\">" + escape(hint) + "</span>" : "") + "</span></div>";
+	}
+
+	function renderSettings() {
+		const info = settingsInfo || { locale: { setting: null, languages: [] }, plugins: [], version: "" };
+		const languageOptions = [[null, t("locale.system")]].concat((info.locale.languages || []).map((language) => [language.code, language.name]));
+		const shortcut = [t("keys.ctrl"), t("keys.alt"), t("keys.space")].map((key) => "<span class=\"kbd\">" + escape(key) + "</span>").join(" ");
+		let html = "<div class=\"panel settings\"><div class=\"row head\"><button class=\"icon-btn\" data-action=\"back\" title=\"" + escape(t("preferences.back")) + "\">" + ICONS.back() + "</button><span class=\"title\">" + escape(t("preferences.title")) + "</span></div><div class=\"divider\"></div>";
+		html += property(t("preferences.language"), segmented("language", languageOptions, info.locale.setting || null));
+		html += property(t("preferences.startup"), toggle("startup", info.startup));
+		html += property(t("preferences.answers"), toggle("answers", info.answers), t(info.answers ? "preferences.answersOn" : "preferences.answersOff"));
+		html += property(t("preferences.quiet"), toggle("quiet", info.quiet));
+		html += property(t("preferences.fullscreen"), toggle("showInFullscreen", info.showInFullscreen));
+		html += property(t("preferences.compact"), segmented("compactDetailed", [[false, t("preferences.compactAuto")], [true, t("preferences.compactDetailed")]], Boolean(info.compactDetailed)));
+		const plugins = info.plugins.length ? info.plugins.map((plugin) => "<span class=\"row plugin\">" + toggle("plugin:" + plugin.id, plugin.enabled && !plugin.crashed) + "<span class=\"meta\" style=\"color: var(--text);\">" + escape(plugin.name) + "</span><span class=\"meta dim grow\">" + escape(plugin.crashed ? t("extensions.state.crashed") : plugin.version) + "</span></span>").join("") : "<span class=\"meta dim\">" + escape(t("preferences.noPlugins")) + "</span>";
+		html += property(t("preferences.plugins"), "<span class=\"plugins\">" + plugins + "</span>");
+		html += property(t("preferences.shortcuts"), "<span class=\"meta\">" + escape(t("preferences.pinShortcut")) + "</span> " + shortcut);
+		html += property(t("preferences.about"), "<span class=\"meta\">" + escape(t("preferences.version", { version: info.version })) + "</span>");
+		return html + "</div>";
+	}
+
+	const RENDERERS = { compact: renderCompact, multi: renderMulti, done: renderDone, expanded: renderExpanded, permission: renderPermission, ask: renderAsk, notice: renderNotice, problem: renderProblem, game: renderGame, pluginAlert: renderPluginAlert, pluginNotice: renderPluginNotice, settings: renderSettings, mini: renderMini };
 
 	function createLayer(current) {
 		const element = document.createElement("div");
@@ -624,7 +663,7 @@
 	}
 
 	function apply(next) {
-		if (!["permission", "ask", "notice"].includes(next.name)) {
+		if (!["permission", "ask", "notice", "settings"].includes(next.name)) {
 			setKeyboard(false);
 		}
 		const key = modeKey(next);
@@ -843,11 +882,61 @@
 			}
 		}
 		ui.dismissed = ui.dismissed.filter((id) => open.has(id));
-		apply(deriveMode(snapshot, ui));
+		apply(derive());
+	}
+
+	let lastChange = 0;
+	let changeKey = "";
+	let retractTimer = 0;
+
+	function detailKey(next) {
+		const entries = next.active || [{ session: next.session, item: next.item }];
+		return JSON.stringify(entries.map((entry) => entry.session ? [entry.session.id, entry.session.urgency, entry.session.activeAgents, entry.session.title] : entry.item ? [entry.item.plugin, entry.item.id, entry.item.urgency] : null));
+	}
+
+	function retract(next) {
+		if (!["compact", "multi"].includes(next.name)) {
+			return next;
+		}
+		const key = detailKey(next);
+		if (key !== changeKey) {
+			changeKey = key;
+			lastChange = nowMs();
+		}
+		const entries = next.active || [{ session: next.session, item: next.item }];
+		const calm = entries.every((entry) => entry.item || entry.session.urgency === "working");
+		if (!calm || (settingsInfo && settingsInfo.compactDetailed)) {
+			return next;
+		}
+		const left = lastChange + 5000 - nowMs();
+		clearTimeout(retractTimer);
+		if (left > 0) {
+			if (virtualNow === null) {
+				retractTimer = setTimeout(refresh, left + 20);
+			}
+			return next;
+		}
+		const agents = entries.reduce((sum, entry) => sum + (entry.session ? entry.session.activeAgents : 0), 0);
+		return { name: "mini", session: next.session, item: next.item, count: entries.length > 1 ? entries.length : agents };
+	}
+
+	function derive() {
+		if (ui.settings && snapshot && ui.surface === "island") {
+			return { name: "settings" };
+		}
+		if (settingsInfo && settingsInfo.quiet && snapshot) {
+			const quiet = Object.assign({}, ui, {
+				dismissed: ui.dismissed.concat(snapshot.sessions.filter((session) => session.blocking).map((session) => session.blocking.id)),
+				dismissedAlerts: ui.dismissedAlerts.concat(snapshot.alerts.map(alertKey)),
+				dismissedItems: (ui.dismissedItems || []).concat((snapshot.plugins || []).filter((item) => item.template === "alert").map(window.HaloMode.itemKey))
+			});
+			return retract(deriveMode(snapshot, quiet));
+		}
+		return retract(deriveMode(snapshot, ui));
 	}
 
 	function refresh() {
-		apply(deriveMode(snapshot, ui));
+		apply(derive());
 	}
 
 	function invoke(command, args) {
@@ -884,6 +973,10 @@
 	}
 
 	document.addEventListener("keydown", (event) => {
+		if (keyboard && mode.name === "settings" && event.key === "Escape") {
+			handleAction("back");
+			return;
+		}
 		if (!keyboard || !mode.session || !mode.session.blocking) {
 			return;
 		}
@@ -907,7 +1000,7 @@
 	});
 
 	island.addEventListener("click", (event) => {
-		if (["permission", "ask", "notice"].includes(mode.name)) {
+		if (["permission", "ask", "notice", "settings"].includes(mode.name)) {
 			setKeyboard(true);
 		}
 		const option = event.target.closest("[data-option].answerable");
@@ -918,6 +1011,11 @@
 			const current = ui.selections[id] || [];
 			ui.selections[id] = question.multiSelect ? (current.includes(index) ? current.filter((value) => value !== index) : current.concat(index)) : [index];
 			apply(mode);
+			return;
+		}
+		const setting = event.target.closest("[data-setting]");
+		if (setting) {
+			changeSetting(setting);
 			return;
 		}
 		const pluginAction = event.target.closest("[data-plugin-action]");
@@ -956,12 +1054,48 @@
 		});
 	}
 
+	function loadSettings() {
+		invoke("settings_info").then((info) => {
+			if (info) {
+				settingsInfo = info;
+				if (mode.name === "settings") {
+					apply(mode);
+				}
+			}
+		});
+	}
+
+	function changeSetting(element) {
+		const key = element.dataset.setting;
+		const value = JSON.parse(element.dataset.value);
+		const call = key === "language" ? invoke("set_language", { language: value }).then((info) => info && applyLocale(info).then(() => invoke("settings_info"))) : invoke("set_setting", { key, value });
+		call.then((info) => {
+			if (info) {
+				settingsInfo = info;
+				currentKey = "";
+				refresh();
+			} else {
+				shake(element);
+			}
+		});
+	}
+
 	function handleAction(action) {
 		const session = mode.session;
-		if (action === "language") {
-			const order = [null].concat(languages.map((language) => language.code));
-			const next = order[(order.indexOf(languageSetting) + 1) % order.length];
-			invoke("set_language", { language: next }).then((info) => info && applyLocale(info));
+		if (action === "pin") {
+			ui.pinned = !ui.pinned;
+			refresh();
+			return;
+		}
+		if (action === "settings") {
+			ui.settings = true;
+			loadSettings();
+			refresh();
+			return;
+		}
+		if (action === "back") {
+			ui.settings = false;
+			refresh();
 			return;
 		}
 		if (action === "dismiss" && mode.item) {
@@ -1022,6 +1156,13 @@
 		},
 		setVirtualClock(value) {
 			virtualNow = value;
+		},
+		openSettings(value) {
+			ui.settings = Boolean(value);
+			refresh();
+		},
+		refresh() {
+			refresh();
 		},
 		setHover(value) {
 			ui.hover = value;
@@ -1090,9 +1231,15 @@
 				await applyLocale(info);
 			}
 			tauri.event.listen("halo://language", (event) => applyLocale(event.payload));
+			tauri.event.listen("halo://settings", (event) => {
+				settingsInfo = event.payload;
+				refresh();
+			});
+			loadSettings();
 			tauri.event.listen("halo://plugins", async () => applyLocale(await invoke("locale_info")));
 		} else {
 			tr = await loadTranslator([params.get("lang"), navigator.language]);
+			settingsInfo = (window.HaloDemo && window.HaloDemo.settings) || null;
 			for (const [plugin, catalogs] of Object.entries((window.HaloDemo && window.HaloDemo.pluginLocales) || {})) {
 				tr.register(plugin, catalogs);
 			}

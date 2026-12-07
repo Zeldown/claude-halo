@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
 
 const root = resolve(process.argv[2] || ".");
-const states = (process.argv[3] || "idle,compact,multi,expanded,permission,ask,problem,done,limit-warning,plugin-alert,plugin-expanded,plugin-compact").split(",");
+const states = (process.argv[3] || "idle,compact,multi,expanded,permission,ask,problem,done,limit-warning,plugin-alert,plugin-expanded,plugin-compact,settings,ask-follow,permission-follow").split(",");
 const page = pathToFileURL(join(root, "ui", "index.html")).href + "?live-demo";
 const profile = join(tmpdir(), "claude-halo-click-" + process.pid);
 const port = 9500 + (process.pid % 300);
@@ -22,6 +22,7 @@ window.__TAURI__ = {
 		if (command === "locale_info") return Promise.resolve({ language: "fr", setting: null, languages: [{ code: "en", name: "English" }, { code: "fr", name: "Français" }] });
 		if (command === "set_language") return Promise.resolve({ language: "fr", setting: (args || {}).language || null, languages: [{ code: "en", name: "English" }, { code: "fr", name: "Français" }] });
 		if (command === "focus_session") return Promise.resolve(false);
+		if (command === "settings_info" || command === "set_setting") { const info = window.HaloDemo.settings; if (args && args.key) info[args.key] = args.value; return Promise.resolve(JSON.parse(JSON.stringify(info))); }
 		return Promise.resolve(null);
 	} },
 	event: { listen: (name, callback) => { window.__listeners[name] = callback; return Promise.resolve(() => {}); } }
@@ -77,6 +78,11 @@ const failures = [];
 let clicks = 0;
 for (const state of states) {
 	await load(state);
+	const lookalikes = JSON.parse(await evaluate(`JSON.stringify([...document.querySelectorAll('#island .btn, #island .option, #island .icon-btn, #island .switch, #island .link, #island .segmented button')].filter((element) => getComputedStyle(element).cursor !== 'pointer' && getComputedStyle(element).visibility !== 'hidden' && (element.classList.contains('option') ? getComputedStyle(element).backgroundColor !== 'rgba(0, 0, 0, 0)' : true)).map((element) => element.className + ' ' + element.textContent.trim().slice(0, 30)))`));
+	for (const lookalike of lookalikes) {
+		failures.push(state + " → looks clickable but is not: " + lookalike);
+		console.log(state.padEnd(16), "FAKE", lookalike);
+	}
 	const count = JSON.parse(await evaluate(targets)).length;
 	for (let index = 0; index < count; index++) {
 		await load(state);

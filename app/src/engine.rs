@@ -27,6 +27,7 @@ pub enum Input {
 	ProcessExit { config_dir: String, session_id: String },
 	Answer { blocking_id: u64, decision: Decision, answers: Option<Map<String, Value>> },
 	ReleaseAll,
+	SetAnswers(bool),
 	PluginItems { plugin: String, name: String, priority: i32, items: Vec<Item> },
 	PluginNotice { plugin: String, name: String, notice: Value },
 	Refresh,
@@ -95,6 +96,10 @@ impl Engine {
 			}
 			Input::PluginNotice { plugin, name, notice } => {
 				self.notices.push(Notice { plugin, plugin_name: name, at: now, notice });
+				true
+			}
+			Input::SetAnswers(answers) => {
+				self.answers = answers;
 				true
 			}
 			Input::Refresh => true,

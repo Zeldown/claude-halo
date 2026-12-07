@@ -35,12 +35,9 @@
 		},
 		"noSession": "No session",
 		"untitled": "Session",
-		"pin": "pin",
-		"unpin": "unpin",
 		"fiveHours": "5h",
 		"sevenDays": "7d",
-		"subagent": "subagent",
-		"language": "Language"
+		"subagent": "subagent"
 	},
 	"keys": {
 		"ctrl": "Ctrl",
@@ -98,7 +95,8 @@
 		"answer": "Answer",
 		"details": "Details",
 		"answerInTerminal": "Answer in the terminal",
-		"dismiss": "Dismiss"
+		"dismiss": "Dismiss",
+		"enableAnswers": "Answering from Halo can be enabled in Settings"
 	},
 	"problem": {
 		"rateLimit": "Usage limit reached",
@@ -140,7 +138,11 @@
 		"pluginCompact": "A plugin item in the compact view",
 		"pluginAlert": "A plugin alert with its own actions",
 		"pluginExpanded": "Plugin items, a list and a metric in the expanded view",
-		"pluginNotice": "A short confirmation sent by a plugin"
+		"pluginNotice": "A short confirmation sent by a plugin",
+		"settings": "Settings: one grid, applied right away",
+		"mini": "Nothing new: the compact view shrinks to its indicator",
+		"askFollow": "Follow only: the options are a list, answer in the terminal",
+		"permissionFollow": "Follow only: the permission is answered in the terminal"
 	},
 	"cli": {
 		"usage": "usage: claude-halo setup [--dry-run] [--no-startup] | teardown [--dry-run] [--keep-data] | hook [--wait] | tap | install [--dry-run] [--exe <path>] [--settings <file>] [--answers] | uninstall [--dry-run] | replay <transcript> | collect | demo | plugin install|update|enable|disable|remove|list",
@@ -214,5 +216,30 @@
 		"dryRun": "Dry run: nothing was changed.",
 		"done": "Claude Halo is installed. It starts with Windows; to start it now, run {command}",
 		"wsl": "WSL: Claude Code found in {distro} ({config})"
+	},
+	"footer": {
+		"pin": "Pin ({shortcut})",
+		"unpin": "Unpin ({shortcut})",
+		"settings": "Settings"
+	},
+	"preferences": {
+		"title": "Settings",
+		"back": "Back",
+		"language": "Language",
+		"startup": "Start with Windows",
+		"answers": "Answer from the island",
+		"answersOn": "Permissions and questions can be answered here.",
+		"answersOff": "Follow only: answers stay in the terminal.",
+		"quiet": "Pause notifications",
+		"fullscreen": "Stay visible in full screen",
+		"compact": "Compact view",
+		"compactAuto": "Automatic",
+		"compactDetailed": "Always detailed",
+		"plugins": "Plugins",
+		"noPlugins": "No plugin installed",
+		"shortcuts": "Shortcuts",
+		"pinShortcut": "Pin",
+		"about": "About",
+		"version": "Claude Halo {version}"
 	}
 }

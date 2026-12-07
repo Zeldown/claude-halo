@@ -13,6 +13,9 @@ use crate::platform;
 pub struct Settings {
 	pub language: Option<String>,
 	pub answers: bool,
+	pub quiet: bool,
+	pub show_in_fullscreen: bool,
+	pub compact_detailed: bool,
 	pub wsl: Vec<WslInstall>,
 }
 

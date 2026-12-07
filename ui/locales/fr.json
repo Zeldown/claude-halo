@@ -35,12 +35,9 @@
 		},
 		"noSession": "Aucune session",
 		"untitled": "Session",
-		"pin": "épingler",
-		"unpin": "détacher",
 		"fiveHours": "5 h",
 		"sevenDays": "7 j",
-		"subagent": "sous-agent",
-		"language": "Langue"
+		"subagent": "sous-agent"
 	},
 	"keys": {
 		"ctrl": "Ctrl",
@@ -97,8 +94,9 @@
 		"allow": "Autoriser",
 		"answer": "Répondre",
 		"details": "Détails",
-		"answerInTerminal": "Réponds dans le terminal",
-		"dismiss": "Ignorer"
+		"answerInTerminal": "Répondre dans le terminal",
+		"dismiss": "Ignorer",
+		"enableAnswers": "Les réponses depuis Halo s'activent dans les réglages"
 	},
 	"problem": {
 		"rateLimit": "Limite d'usage atteinte",
@@ -140,7 +138,11 @@
 		"pluginCompact": "Un élément de plugin dans la vue compacte",
 		"pluginAlert": "Une alerte de plugin avec ses propres actions",
 		"pluginExpanded": "Éléments de plugin, une liste et une mesure dans l'étendu",
-		"pluginNotice": "Une confirmation brève envoyée par un plugin"
+		"pluginNotice": "Une confirmation brève envoyée par un plugin",
+		"settings": "Réglages : une seule grille, appliqués aussitôt",
+		"mini": "Rien de nouveau : le compact se rétracte en indicateur",
+		"askFollow": "Suivi seul : les options sont une liste, la réponse se fait au terminal",
+		"permissionFollow": "Suivi seul : la permission se règle dans le terminal"
 	},
 	"cli": {
 		"usage": "usage : claude-halo setup [--dry-run] [--no-startup] | teardown [--dry-run] [--keep-data] | hook [--wait] | tap | install [--dry-run] [--exe <chemin>] [--settings <fichier>] [--answers] | uninstall [--dry-run] | replay <transcript> | collect | demo | plugin install|update|enable|disable|remove|list",
@@ -214,5 +216,30 @@
 		"dryRun": "Simulation : rien n'a été modifié.",
 		"done": "Claude Halo est installé. Il démarre avec Windows ; pour le lancer tout de suite : {command}",
 		"wsl": "WSL : Claude Code trouvé dans {distro} ({config})"
+	},
+	"footer": {
+		"pin": "Épingler ({shortcut})",
+		"unpin": "Détacher ({shortcut})",
+		"settings": "Réglages"
+	},
+	"preferences": {
+		"title": "Réglages",
+		"back": "Retour",
+		"language": "Langue",
+		"startup": "Démarrer avec Windows",
+		"answers": "Répondre depuis l'island",
+		"answersOn": "Les permissions et les questions se règlent ici.",
+		"answersOff": "Suivi seul : les réponses restent dans le terminal.",
+		"quiet": "Notifications en pause",
+		"fullscreen": "Rester visible en plein écran",
+		"compact": "Vue compacte",
+		"compactAuto": "Automatique",
+		"compactDetailed": "Toujours détaillée",
+		"plugins": "Plugins",
+		"noPlugins": "Aucun plugin installé",
+		"shortcuts": "Raccourcis",
+		"pinShortcut": "Épingler",
+		"about": "À propos",
+		"version": "Claude Halo {version}"
 	}
 }

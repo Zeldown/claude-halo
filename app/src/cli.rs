@@ -478,7 +478,7 @@ fn plugin_command(arguments: &[String]) -> i32 {
 	}
 }
 
-const STARTUP_NAME: &str = "Claude Halo";
+pub const STARTUP_NAME: &str = "Claude Halo";
 
 fn startup_value(exe: &Path) -> String {
 	format!("\"{}\"", exe.display())

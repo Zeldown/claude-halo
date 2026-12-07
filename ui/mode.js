@@ -12,7 +12,9 @@
 		notice: { w: 540, h: 0, r: 28, bounce: true },
 		problem: { w: 500, h: 0, r: 26, bounce: true },
 		pluginAlert: { w: 500, h: 0, r: 26, bounce: true },
-		pluginNotice: { w: 320, h: 38, r: 19 }
+		pluginNotice: { w: 320, h: 38, r: 19 },
+		mini: { w: 76, h: 38, r: 19 },
+		settings: { w: 600, h: 0, r: 28 }
 	};
 
 	const RANK = ["blocking", "problem", "question", "working", "done", "idle"];

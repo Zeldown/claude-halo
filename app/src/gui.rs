@@ -17,6 +17,7 @@ use crate::engine::Input;
 use crate::locale;
 use crate::plugins::{self, Plugins};
 use crate::native::{self, NativeEvent};
+use crate::platform;
 
 const WINDOW_WIDTH: f64 = 720.0;
 const WINDOW_HEIGHT: f64 = 600.0;
@@ -38,6 +39,7 @@ struct Shared {
 	shown: AtomicBool,
 	pending: AtomicBool,
 	suspended: AtomicBool,
+	show_in_fullscreen: AtomicBool,
 	sent: Mutex<String>,
 	plugins: Plugins,
 }
@@ -151,6 +153,7 @@ fn answer(shared: State<'_, Arc<Shared>>, blocking_id: u64, decision: Decision, 
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct LocaleInfo {
 	language: String,
 	setting: Option<String>,
@@ -170,6 +173,95 @@ fn locale_info() -> LocaleInfo {
 		setting: locale::settings().language,
 		languages: i18n::languages().into_iter().map(|language| LanguageInfo { code: language.code, name: language.name }).collect(),
 	}
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PluginInfo {
+	id: String,
+	name: String,
+	version: String,
+	enabled: bool,
+	crashed: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SettingsInfo {
+	locale: LocaleInfo,
+	startup: bool,
+	answers: bool,
+	quiet: bool,
+	show_in_fullscreen: bool,
+	compact_detailed: bool,
+	plugins: Vec<PluginInfo>,
+	version: String,
+}
+
+#[tauri::command]
+fn settings_info() -> SettingsInfo {
+	let settings = locale::settings();
+	SettingsInfo {
+		locale: locale_info(),
+		startup: platform::startup_command(cli::STARTUP_NAME).is_some(),
+		answers: settings.answers,
+		quiet: settings.quiet,
+		show_in_fullscreen: settings.show_in_fullscreen,
+		compact_detailed: settings.compact_detailed,
+		plugins: plugins::Registry::load()
+			.plugins
+			.into_iter()
+			.map(|record| PluginInfo {
+				name: plugins::load_manifest(&plugins::plugin_dir(&record.id)).map(|manifest| manifest.name).unwrap_or_else(|_| record.id.clone()),
+				id: record.id,
+				version: record.version,
+				enabled: record.enabled,
+				crashed: record.crashed,
+			})
+			.collect(),
+		version: env!("CARGO_PKG_VERSION").to_owned(),
+	}
+}
+
+#[tauri::command]
+fn set_setting(app: AppHandle, shared: State<'_, Arc<Shared>>, key: String, value: Value) -> SettingsInfo {
+	let mut settings = locale::settings();
+	let flag = value.as_bool().unwrap_or(false);
+	match key.as_str() {
+		"startup" => {
+			let exe = std::env::current_exe().unwrap_or_else(|_| cli::installed_exe());
+			platform::set_startup(cli::STARTUP_NAME, flag.then(|| format!("\"{}\"", exe.display())).as_deref());
+		}
+		"answers" => {
+			settings.answers = flag;
+			let _ = locale::save(&settings);
+			let exe = std::env::current_exe().unwrap_or_else(|_| cli::installed_exe());
+			cli::install(true, false, Some(exe), &cli::Target { settings: None, answers: flag, wsl: settings.wsl.clone() });
+			send_engine(&shared, Input::SetAnswers(flag));
+		}
+		"quiet" => settings.quiet = flag,
+		"showInFullscreen" => {
+			settings.show_in_fullscreen = flag;
+			shared.show_in_fullscreen.store(flag, Ordering::SeqCst);
+			wake_engine(&shared);
+		}
+		"compactDetailed" => settings.compact_detailed = flag,
+		other => {
+			if let Some(id) = other.strip_prefix("plugin:") {
+				if plugins::set_enabled(id, flag).unwrap_or(false) {
+					if let Some(sender) = shared.engine.lock().ok().and_then(|engine| engine.clone()) {
+						shared.plugins.reload(sender, locale::language());
+					}
+				}
+			}
+		}
+	}
+	if key != "answers" {
+		let _ = locale::save(&settings);
+	}
+	let info = settings_info();
+	let _ = app.emit("halo://settings", &info);
+	info
 }
 
 #[tauri::command]
@@ -251,9 +343,10 @@ pub fn run(demo: bool) -> i32 {
 		return 0;
 	}
 	let shared = Arc::new(Shared::default());
+	shared.show_in_fullscreen.store(locale::settings().show_in_fullscreen, Ordering::SeqCst);
 	let result = tauri::Builder::default()
 		.manage(shared.clone())
-		.invoke_handler(tauri::generate_handler![ready, shape, focus_session, answer, keyboard, locale_info, set_language, plugin_action, plugin_locales])
+		.invoke_handler(tauri::generate_handler![ready, shape, focus_session, answer, keyboard, locale_info, set_language, settings_info, set_setting, plugin_action, plugin_locales])
 		.setup(move |app| {
 			let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(if demo { "index.html?live-demo".into() } else { "index.html".into() }))
 				.title("Claude Halo")
@@ -335,7 +428,7 @@ pub fn run(demo: bool) -> i32 {
 					},
 					|engine, now| {
 						let snapshot = engine.snapshot(now);
-						let surface = engine.presence().surface(loop_shared.fullscreen.load(Ordering::SeqCst), snapshot.blocking > 0 || snapshot.limit_reached);
+						let surface = engine.presence().surface(loop_shared.fullscreen.load(Ordering::SeqCst) && !loop_shared.show_in_fullscreen.load(Ordering::SeqCst), snapshot.blocking > 0 || snapshot.limit_reached);
 						loop_shared.plugins.sessions_changed(&snapshot);
 						if engine.take_plugin_reload() {
 							if let Some(sender) = loop_shared.engine.lock().ok().and_then(|engine| engine.clone()) {

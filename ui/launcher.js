@@ -16,7 +16,7 @@
 	let choice = { model: null, effort: null };
 
 	function fresh() {
-		return { query: "", prefix: null, selected: 0, panel: false, panelSelected: 0, recall: -1, view: "list", picker: false, pickerModel: 0, pickerEffort: 0 };
+		return { query: "", prefix: null, selected: 0, panel: false, panelSelected: 0, recall: -1, view: "list", picker: false, pickerModel: 0, pickerEffort: 0, promotion: null };
 	}
 
 	const t = (key, values) => tr.t(key, values);
@@ -277,7 +277,7 @@
 	}
 
 	function renderAnswer() {
-		const statuses = { streaming: ["bar.answer.streaming", "accent"], done: ["bar.answer.done", "green"], error: ["bar.answer.error", "red"], stopped: ["bar.answer.stopped", "text-tertiary"] };
+		const statuses = { streaming: ["bar.answer.streaming", "accent"], done: ["bar.answer.done", "green"], error: ["bar.answer.error", "red"], stopped: ["bar.answer.stopped", "text-tertiary"], promoted: ["bar.promote.done", "green"] };
 		const [label, tone] = statuses[conversation.status];
 		let html = "<div class=\"input\"><span class=\"lead\">" + ICONS.chat() + "</span><input id=\"query\" type=\"text\" spellcheck=\"false\" autocomplete=\"off\" aria-label=\"" + escape(t("bar.answer.followUp")) + "\" placeholder=\"" + escape(t(conversation.status === "streaming" ? "bar.answer.wait" : "bar.answer.followUp")) + "\"><span class=\"trail\">" + modelChip() + "</span></div><div class=\"divider\"></div>";
 		html += "<div class=\"content answer\" id=\"answer\" aria-live=\"polite\"><div class=\"state\"><span class=\"status\" style=\"color: var(--" + tone + ");\">" + escape(t(label)) + "</span>" + (conversation.model ? "<span>" + escape(conversation.model) + "</span>" : "") + "</div>";
@@ -288,11 +288,20 @@
 				html += "<div class=\"msg-ai\">" + turn.tools.map((tool) => "<div class=\"step\">" + ICONS.search() + "<span class=\"text\">" + escape(tool.name + (tool.detail ? " · " + tool.detail : "")) + "</span></div>").join("") + "<div class=\"prose\">" + markdown(turn.text) + (conversation.status === "streaming" && turn === conversation.turns[conversation.turns.length - 1] ? "<span class=\"cursor\"></span>" : "") + "</div>" + (turn.error ? "<div class=\"notice\"><span class=\"text\">" + escape(turn.error) + "</span></div>" : "") + "</div>";
 			}
 		}
+		if (conversation.offer) {
+			html += "<div class=\"notice offer\"><span class=\"text\"><b>" + escape(t("bar.promote.offer")) + "</b> " + escape(conversation.offer) + "</span><button class=\"btn primary\" data-promote>" + escape(t("bar.promote.action")) + keys([t("bar.key.ctrl"), "P"]) + "</button></div>";
+		}
 		html += "</div>";
 		if (state.picker) {
 			html += pickerHtml();
 		}
+		if (state.promotion) {
+			html += promotionHtml();
+		}
 		html += "<div class=\"footer\"><span class=\"ctx\">" + ICONS.logo() + "<span class=\"text\">" + escape(t("bar.answer.readOnly")) + "</span></span>";
+		if (conversation.status !== "promoted") {
+			html += "<button class=\"act secondary\" data-promote>" + escape(t("bar.promote.action")) + keys([t("bar.key.ctrl"), "P"]) + "</button><span class=\"vsep\"></span>";
+		}
 		html += conversation.status === "streaming" ? "<button class=\"act\" data-stop>" + escape(t("bar.answer.stop")) + keys([t("bar.key.ctrl"), "."]) + "</button>" : "<button class=\"act\" data-follow>" + escape(t("bar.answer.send")) + keys(["↵"]) + "</button>";
 		html += "<span class=\"vsep\"></span><button class=\"act secondary\" data-back>" + escape(t("bar.answer.back")) + keys([t("bar.key.esc")]) + "</button></div>";
 		const previous = document.getElementById("query");
@@ -345,6 +354,70 @@
 				render();
 			}
 		});
+	}
+
+	const MODES = [["default", "bar.mode.manual"], ["acceptEdits", "bar.mode.acceptEdits"], ["plan", "bar.mode.plan"], ["auto", "bar.mode.auto"]];
+
+	function receiveOffer(payload) {
+		if (conversation && payload.question === conversation.id) {
+			conversation.offer = payload.reason || t("bar.promote.offerDefault");
+			render();
+		}
+	}
+
+	function openPromotion() {
+		if (!conversation || !conversation.id) {
+			return;
+		}
+		state.promotion = { folder: 0, mode: 0 };
+		state.picker = false;
+		render();
+	}
+
+	function promotionHtml() {
+		const folders = data.projects || [];
+		let html = "<div class=\"overlay promotion\" role=\"dialog\"><div class=\"head\">" + escape(t("bar.promote.title")) + "</div><div class=\"list\">";
+		html += folders.length ? folders.slice(0, 6).map((path, index) => "<div class=\"row" + (index === state.promotion.folder ? " selected" : "") + "\" data-folder-index=\"" + index + "\"><span class=\"ricon\">" + ICONS.folder() + "</span><span class=\"rtitle\">" + escape(folderName(path)) + "</span><span class=\"rsub\">" + escape(path) + "</span></div>").join("") : "<div class=\"empty-line\">" + escape(t("bar.promote.noFolder")) + "</div>";
+		html += "</div><div class=\"efforts\">" + MODES.map(([mode, label], index) => "<button class=\"" + (index === state.promotion.mode ? "on" : "") + "\" data-mode-index=\"" + index + "\">" + escape(t(label)) + "</button>").join("") + "</div>";
+		return html + "<div class=\"hint\">" + keys(["↑", "↓"]) + "<span>" + escape(t("bar.promote.folder")) + "</span>" + keys(["←", "→"]) + "<span>" + escape(t("bar.promote.mode")) + "</span>" + keys(["↵"]) + "<span>" + escape(t("bar.promote.open")) + "</span></div></div>";
+	}
+
+	function promote() {
+		const folder = (data.projects || [])[state.promotion.folder];
+		if (!folder) {
+			shake();
+			return;
+		}
+		invoke("ask_promote", { id: conversation.id, folder, mode: MODES[state.promotion.mode][0] }).then((done) => {
+			if (done) {
+				conversation.status = "promoted";
+				conversation.offer = null;
+				state.promotion = null;
+				render();
+			} else {
+				shake();
+			}
+		});
+	}
+
+	function promotionKey(event) {
+		const folders = Math.min(6, (data.projects || []).length);
+		if ((event.key === "ArrowDown" || event.key === "ArrowUp") && folders) {
+			state.promotion.folder = (state.promotion.folder + (event.key === "ArrowDown" ? 1 : -1) + folders) % folders;
+		} else if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+			state.promotion.mode = (state.promotion.mode + (event.key === "ArrowRight" ? 1 : -1) + MODES.length) % MODES.length;
+		} else if (event.key === "Enter") {
+			event.preventDefault();
+			promote();
+			return true;
+		} else if (event.key === "Escape") {
+			state.promotion = null;
+		} else {
+			return false;
+		}
+		event.preventDefault();
+		render();
+		return true;
 	}
 
 	function stopQuestion() {
@@ -577,6 +650,14 @@
 		if (state.picker && pickerKey(event)) {
 			return;
 		}
+		if (state.promotion && promotionKey(event)) {
+			return;
+		}
+		if (event.key === "p" && event.ctrlKey && state.view === "answer") {
+			event.preventDefault();
+			openPromotion();
+			return;
+		}
 		if (event.key === "." && event.ctrlKey) {
 			event.preventDefault();
 			stopQuestion();
@@ -692,6 +773,22 @@
 			render();
 			return;
 		}
+		if (event.target.closest("[data-promote]")) {
+			openPromotion();
+			return;
+		}
+		const folderRow = event.target.closest("[data-folder-index]");
+		if (folderRow) {
+			state.promotion.folder = Number(folderRow.dataset.folderIndex);
+			promote();
+			return;
+		}
+		const modeButton = event.target.closest("[data-mode-index]");
+		if (modeButton) {
+			state.promotion.mode = Number(modeButton.dataset.modeIndex);
+			render();
+			return;
+		}
 		if (event.target.closest("[data-stop]")) {
 			stopQuestion();
 			return;
@@ -746,6 +843,12 @@
 
 	window.HaloLauncher = {
 		state: () => ({ query: state.query, prefix: state.prefix, selected: state.selected, panel: state.panel, items: visibleItems(groups()).length }),
+		offer(reason) {
+			receiveOffer({ question: 1, reason });
+		},
+		promote() {
+			openPromotion();
+		},
 		load(value) {
 			data = value;
 			state = fresh();
@@ -777,6 +880,7 @@
 			});
 			tauri.event.listen("launcher://open", open);
 			tauri.event.listen("launcher://stream", (event) => receive(event.payload));
+			tauri.event.listen("launcher://promote-offer", (event) => receiveOffer(event.payload));
 			render();
 		} else {
 			tr = await loadTranslator([params.get("lang"), navigator.language]);

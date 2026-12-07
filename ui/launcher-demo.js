@@ -51,6 +51,8 @@
 		picker: { data: Object.assign({}, DATA, { limit: 86 }), picker: true },
 		streaming: { data: DATA, answer: { question: "How do I undo the last commit without losing my changes?", choice: { model: "opus", effort: "high" }, events: [{ kind: "init", model: "claude-opus-5-5" }, { kind: "text", text: "Use a soft reset: it moves the branch back one commit and keeps your changes staged.\n\n```\ngit reset --soft HEAD~1\n```\n\nThen you can" }] } },
 		answered: { data: DATA, answer: { question: "How do I undo the last commit without losing my changes?", events: [{ kind: "init", model: "claude-opus-5-5" }, { kind: "tools", tools: [{ name: "WebSearch", detail: "git reset soft vs mixed" }] }, { kind: "text", text: "Use a **soft reset**: it moves the branch back one commit and keeps your changes staged.\n\n```\ngit reset --soft HEAD~1\n```\n\n- `--soft` keeps changes staged\n- `--mixed` keeps them unstaged\n- `--hard` throws them away\n\nIf the commit is already pushed, prefer `git revert`." }, { kind: "result", error: false }] } },
+		offer: { data: DATA, offer: "Revert the commit and fix the failing test in api-server.", answer: { question: "Why does the CI fail on main?", events: [{ kind: "init", model: "claude-opus-5-5" }, { kind: "text", text: "The last commit removed a migration that the tests still expect." }, { kind: "result", error: false }] } },
+		promote: { data: DATA, promote: true, answer: { question: "Why does the CI fail on main?", events: [{ kind: "init", model: "claude-opus-5-5" }, { kind: "text", text: "The last commit removed a migration that the tests still expect." }, { kind: "result", error: false }] } },
 		failed: { data: DATA, answer: { question: "Summarize the release notes", events: [{ kind: "result", error: true, text: "Claude Code could not answer. Try again, or check that Claude Code is signed in." }] } }
 	};
 
@@ -91,6 +93,12 @@
 			}
 			if (state.answer) {
 				launcher.simulate(state.answer.question, state.answer.events, state.answer.choice);
+			}
+			if (state.offer) {
+				launcher.offer(state.offer);
+			}
+			if (state.promote) {
+				launcher.promote();
 			}
 		}
 	};

@@ -144,8 +144,18 @@ fn read_models() -> Option<Vec<ModelInfo>> {
 	models.filter(|models| !models.is_empty())
 }
 
-fn arguments(choice: &Choice, resume: Option<&str>) -> Vec<String> {
-	let mut arguments: Vec<String> = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--tools", QUESTION_TOOLS, "--allowedTools", QUESTION_TOOLS].iter().map(|argument| (*argument).to_owned()).collect();
+fn bridge(question: u64) -> Option<String> {
+	let exe = std::env::current_exe().ok()?;
+	Some(json!({ "mcpServers": { crate::mcp::SERVER: { "type": "stdio", "command": exe.display().to_string(), "args": ["mcp", "--question", question.to_string()] } } }).to_string())
+}
+
+fn arguments(choice: &Choice, resume: Option<&str>, question: u64) -> Vec<String> {
+	let allowed = format!("{QUESTION_TOOLS},{}", crate::mcp::REQUEST_SESSION);
+	let mut arguments: Vec<String> = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--tools", QUESTION_TOOLS].iter().map(|argument| (*argument).to_owned()).collect();
+	arguments.extend(["--allowedTools".to_owned(), allowed]);
+	if let Some(config) = bridge(question) {
+		arguments.extend(["--mcp-config".to_owned(), config]);
+	}
 	if let Some(model) = choice.model.as_ref().filter(|model| valid_token(model)) {
 		arguments.extend(["--model".to_owned(), model.clone()]);
 	}
@@ -187,7 +197,7 @@ pub fn event_of(message: &Value) -> Option<Value> {
 }
 
 fn start(app: &AppHandle, questions: &Arc<Questions>, id: u64, choice: Choice, resume: Option<String>) -> Option<()> {
-	let mut child = base_command(&arguments(&choice, resume.as_deref()))?.spawn().ok()?;
+	let mut child = base_command(&arguments(&choice, resume.as_deref(), id))?.spawn().ok()?;
 	let stdin = child.stdin.take()?;
 	let stdout = child.stdout.take()?;
 	let reader_app = app.clone();
@@ -250,6 +260,44 @@ pub fn ask_send(app: AppHandle, questions: State<'_, Arc<Questions>>, id: u64, t
 	start(&app, &questions, id, choice, Some(session)).is_some() && send(&questions, id, &text)
 }
 
+const MODES: [&str; 4] = ["default", "acceptEdits", "plan", "auto"];
+
+pub fn promote_arguments(session: &str, mode: &str, choice: &Choice) -> Option<Vec<String>> {
+	if !MODES.contains(&mode) || session.is_empty() || !session.chars().all(|character| character.is_ascii_hexdigit() || character == '-') {
+		return None;
+	}
+	let mut arguments = vec!["--resume".to_owned(), session.to_owned(), "--fork-session".to_owned(), "--permission-mode".to_owned(), mode.to_owned()];
+	if let Some(model) = choice.model.as_ref().filter(|model| valid_token(model)) {
+		arguments.extend(["--model".to_owned(), model.clone()]);
+	}
+	if let Some(effort) = choice.effort.as_ref().filter(|effort| ["low", "medium", "high", "xhigh", "max"].contains(&effort.as_str())) {
+		arguments.extend(["--effort".to_owned(), effort.clone()]);
+	}
+	Some(arguments)
+}
+
+#[tauri::command]
+pub fn ask_promote(app: AppHandle, questions: State<'_, Arc<Questions>>, id: u64, folder: String, mode: String) -> bool {
+	let Some((session, choice)) = questions.sessions.lock().ok().and_then(|sessions| sessions.get(&id).cloned()) else {
+		return false;
+	};
+	if !std::path::Path::new(&folder).is_dir() {
+		return false;
+	}
+	let Some(arguments) = promote_arguments(&session, &mode, &choice) else {
+		return false;
+	};
+	if let Some(mut conversation) = questions.conversations.lock().ok().and_then(|mut conversations| conversations.remove(&id)) {
+		let _ = conversation.child.kill();
+	}
+	let borrowed: Vec<&str> = arguments.iter().map(String::as_str).collect();
+	let opened = launcher::open_terminal_with(Some(&folder), &borrowed);
+	if opened {
+		launcher::hide(&app, false);
+	}
+	opened
+}
+
 #[tauri::command]
 pub fn ask_stop(questions: State<'_, Arc<Questions>>, id: u64) -> bool {
 	let Some(mut conversation) = questions.conversations.lock().ok().and_then(|mut conversations| conversations.remove(&id)) else {
@@ -264,7 +312,15 @@ pub fn ask_stop(questions: State<'_, Arc<Questions>>, id: u64) -> bool {
 mod tests {
 	use serde_json::json;
 
-	use super::{arguments, event_of, parse_models, Choice};
+	use super::{arguments, event_of, parse_models, promote_arguments, Choice};
+
+	#[test]
+	fn a_promotion_forks_the_question_with_its_choice_and_a_safe_mode() {
+		let choice = Choice { model: Some("opus".to_owned()), effort: Some("high".to_owned()) };
+		assert_eq!(promote_arguments("9986c9e1-918a", "acceptEdits", &choice).unwrap(), ["--resume", "9986c9e1-918a", "--fork-session", "--permission-mode", "acceptEdits", "--model", "opus", "--effort", "high"]);
+		assert!(promote_arguments("9986c9e1", "bypassPermissions", &choice).is_none());
+		assert!(promote_arguments("x; rm", "default", &choice).is_none());
+	}
 
 	#[test]
 	fn the_model_list_comes_from_the_initialize_response() {
@@ -285,12 +341,12 @@ mod tests {
 
 	#[test]
 	fn arguments_stay_read_only_and_reject_odd_values() {
-		let safe = arguments(&Choice { model: Some("opus".to_owned()), effort: Some("high".to_owned()) }, Some("61f8ebc2-a5d7"));
+		let safe = arguments(&Choice { model: Some("opus".to_owned()), effort: Some("high".to_owned()) }, Some("61f8ebc2-a5d7"), 3);
 		assert!(safe.windows(2).any(|pair| pair == ["--tools", "Read,Grep,Glob,WebSearch,WebFetch"]));
 		assert!(safe.windows(2).any(|pair| pair == ["--model", "opus"]));
 		assert!(safe.windows(2).any(|pair| pair == ["--effort", "high"]));
 		assert!(safe.windows(2).any(|pair| pair == ["--resume", "61f8ebc2-a5d7"]));
-		let odd = arguments(&Choice { model: Some("opus --dangerously-skip-permissions".to_owned()), effort: Some("ultra".to_owned()) }, Some("x; rm"));
+		let odd = arguments(&Choice { model: Some("opus --dangerously-skip-permissions".to_owned()), effort: Some("ultra".to_owned()) }, Some("x; rm"), 3);
 		assert!(!odd.iter().any(|argument| argument.contains("dangerously") || argument == "--effort" || argument == "--resume"));
 	}
 }

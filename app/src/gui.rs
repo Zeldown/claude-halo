@@ -426,7 +426,7 @@ pub fn run(demo: bool) -> i32 {
 	shared.game_follow_only.store(locale::settings().game_follow_only, Ordering::SeqCst);
 	let result = tauri::Builder::default()
 		.manage(shared.clone())
-		.invoke_handler(tauri::generate_handler![ready, shape, focus_session, answer, keyboard, locale_info, set_language, settings_info, set_setting, open_repository, answer_keys, peek_zone, plugin_action, plugin_locales, crate::launcher::launcher_data, crate::launcher::launcher_close, crate::launcher::launcher_run, crate::launcher::claude_status, crate::launcher::claude_help, crate::ask::ask_start, crate::ask::ask_send, crate::ask::ask_stop])
+		.invoke_handler(tauri::generate_handler![ready, shape, focus_session, answer, keyboard, locale_info, set_language, settings_info, set_setting, open_repository, answer_keys, peek_zone, plugin_action, plugin_locales, crate::launcher::launcher_data, crate::launcher::launcher_close, crate::launcher::launcher_run, crate::launcher::claude_status, crate::launcher::claude_help, crate::ask::ask_start, crate::ask::ask_send, crate::ask::ask_stop, crate::ask::ask_promote])
 		.setup(move |app| {
 			let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(if demo { "index.html?live-demo".into() } else { "index.html".into() }))
 				.title("Claude Halo")
@@ -531,6 +531,9 @@ pub fn run(demo: bool) -> i32 {
 							native::chime();
 						}
 						loop_shared.plugins.sessions_changed(&snapshot);
+						for promotion in engine.take_promotions() {
+							let _ = app_handle.emit_to(crate::launcher::LABEL, "launcher://promote-offer", promotion);
+						}
 						if engine.take_pin_toggle() {
 							let _ = app_handle.emit("halo://pin", ());
 						}

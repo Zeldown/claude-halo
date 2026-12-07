@@ -407,6 +407,23 @@
 			"send": "Send",
 			"back": "Back",
 			"failed": "Claude Code could not answer. Try again, or check that Claude Code is signed in."
+		},
+		"promote": {
+			"title": "Continue as a Claude Code session",
+			"offer": "Claude offers to do it for you:",
+			"offerDefault": "this question needs to change files or run commands.",
+			"action": "Open as a session",
+			"folder": "folder",
+			"mode": "permissions",
+			"open": "open in a terminal",
+			"noFolder": "No known project yet: open a Claude Code session in your folder first.",
+			"done": "Session opened in the terminal"
+		},
+		"mode": {
+			"manual": "Manual",
+			"acceptEdits": "Accept edits",
+			"plan": "Plan",
+			"auto": "Auto"
 		}
 	},
 	"claudeCode": {

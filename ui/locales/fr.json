@@ -407,6 +407,23 @@
 			"send": "Envoyer",
 			"back": "Retour",
 			"failed": "Claude Code n'a pas pu répondre. Réessaie, ou vérifie la connexion de Claude Code."
+		},
+		"promote": {
+			"title": "Continuer en session Claude Code",
+			"offer": "Claude propose de le faire pour toi :",
+			"offerDefault": "cette question demande de modifier des fichiers ou de lancer des commandes.",
+			"action": "Ouvrir en session",
+			"folder": "dossier",
+			"mode": "permissions",
+			"open": "ouvrir dans le terminal",
+			"noFolder": "Aucun projet connu : ouvre d'abord une session Claude Code dans ton dossier.",
+			"done": "Session ouverte dans le terminal"
+		},
+		"mode": {
+			"manual": "Manuel",
+			"acceptEdits": "Accepter les modifs",
+			"plan": "Plan",
+			"auto": "Auto"
 		}
 	},
 	"claudeCode": {

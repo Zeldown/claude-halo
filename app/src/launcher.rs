@@ -338,7 +338,7 @@ fn terminal() -> Option<PathBuf> {
 	windows_terminal.is_file().then_some(windows_terminal)
 }
 
-fn open_terminal_with(folder: Option<&str>, claude_arguments: &[&str]) -> bool {
+pub fn open_terminal_with(folder: Option<&str>, claude_arguments: &[&str]) -> bool {
 	let Some(claude) = claude_path() else {
 		return false;
 	};

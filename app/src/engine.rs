@@ -57,11 +57,16 @@ pub struct Engine {
 	notices: Vec<Notice>,
 	reload_plugins: Cell<bool>,
 	toggle_pin: Cell<bool>,
+	promotions: std::cell::RefCell<Vec<Value>>,
 }
 
 impl Engine {
 	pub fn new(token: String, config_dirs: Vec<PathBuf>, sender: Sender<Input>, answers: bool) -> Engine {
-		Engine { model: Model::new(), presence: Presence::new(), token, config_dirs, waiting: HashMap::new(), watched: HashSet::new(), sender, answers, hold_ms: HOLD_MS, plugins: BTreeMap::new(), notices: Vec::new(), reload_plugins: Cell::new(false), toggle_pin: Cell::new(false) }
+		Engine { model: Model::new(), presence: Presence::new(), token, config_dirs, waiting: HashMap::new(), watched: HashSet::new(), sender, answers, hold_ms: HOLD_MS, plugins: BTreeMap::new(), notices: Vec::new(), reload_plugins: Cell::new(false), toggle_pin: Cell::new(false), promotions: std::cell::RefCell::new(Vec::new()) }
+	}
+
+	pub fn take_promotions(&self) -> Vec<Value> {
+		self.promotions.take()
 	}
 
 	pub fn take_pin_toggle(&self) -> bool {
@@ -191,6 +196,9 @@ impl Engine {
 				}
 				if envelope.payload.get("pin").is_some() {
 					self.toggle_pin.set(true);
+				}
+				if let Some(promote) = envelope.payload.get("promote") {
+					self.promotions.borrow_mut().push(promote.clone());
 				}
 				true
 			}

@@ -10,7 +10,6 @@ use std::time::{Duration, Instant};
 use halo_core::history::{History, HistoryEntry};
 use halo_core::time::now_ms;
 use serde::Serialize;
-use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 use crate::gui::{self, Shared};
@@ -238,9 +237,9 @@ fn detect_claude() -> ClaudeInfo {
 	if version.as_deref().and_then(parse_version).is_some_and(|found| found < MINIMUM_VERSION) {
 		return ClaudeInfo { state: "outdated", version, path: display };
 	}
-	let logged_in = run(&path, &["auth", "status", "--json"]).and_then(|text| serde_json::from_str::<Value>(&text).ok()).and_then(|status| status.get("loggedIn").and_then(Value::as_bool));
-	let state = match logged_in {
-		Some(false) => "signedOut",
+	let status = Command::new(&path).args(["auth", "status"]).creation_flags(NO_WINDOW).output().ok().map(|output| output.status.code());
+	let state = match status {
+		Some(Some(1)) => "signedOut",
 		_ => "ready",
 	};
 	ClaudeInfo { state, version, path: display }

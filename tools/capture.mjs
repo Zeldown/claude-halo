@@ -72,7 +72,7 @@ if (mode === "stills") {
 	for (const state of stills) {
 		const light = state.endsWith("@light");
 		const name = state.replace("@light", "");
-		await open(page + "?state=" + name + (light ? "&light" : "") + language, 900, 640, 2);
+		await open(page + "?state=" + name + (light ? "&light" : "") + language, 900, 640, Number(process.env.HALO_SCALE || 2));
 		const file = String(index).padStart(2, "0") + "-" + name + (light ? "-clair" : "") + ".png";
 		await shot(join(output, file));
 		const info = await evaluate("JSON.stringify(window.HaloIsland.state())");
@@ -129,6 +129,43 @@ if (mode === "stills") {
 	}
 	writeFileSync(join(output, "geometry.json"), JSON.stringify(geometry));
 	console.log("frames", index);
+} else if (mode === "calm") {
+	const frames = join(output, "frames");
+	rmSync(frames, { recursive: true, force: true });
+	mkdirSync(frames, { recursive: true });
+	await open(page + "?state=compact&compact=hidden&nocaption&capture" + language, 900, 400, 1);
+	const timeline = [];
+	let index = 0;
+	let clock = 0;
+	const watch = async (label, duration) => {
+		for (let elapsed = 0; elapsed < duration; elapsed += 1000 / 30) {
+			await evaluate("window.HaloIsland.advance(" + (1 / 30) + ")");
+			clock += 1000 / 30;
+			const state = JSON.parse(await evaluate("JSON.stringify(window.HaloIsland.state())"));
+			timeline.push({ label, at: clock, mode: state.mode, presence: state.presence });
+			await shot(join(frames, String(index++).padStart(5, "0") + ".png"));
+		}
+	};
+	const push = (expression) => evaluate("(() => { const payload = JSON.parse(JSON.stringify(window.HaloDemo.STATES." + expression + ".payload)); payload.snapshot.sessions[0].activeAgents += Math.floor(Math.random() * 3) + 1; window.HaloIsland.update(payload); return true; })()");
+	await push("compact");
+	await watch("calm", 7000);
+	await push("compact");
+	await watch("change", 7000);
+	await evaluate("window.HaloIsland.update(window.HaloDemo.STATES.permission.payload); true");
+	await watch("blocking", 7000);
+	writeFileSync(join(output, "timeline.json"), JSON.stringify(timeline));
+	const modes = (label, from, to) => timeline.filter((entry) => entry.label === label).filter((entry, position, list) => entry.at - list[0].at >= from && entry.at - list[0].at <= to).map((entry) => entry.mode);
+	const checks = {
+		shownFirst: modes("calm", 0, 3000).every((name) => name === "compact"),
+		hiddenWhenCalm: modes("calm", 6200, 7000).every((name) => name === "hidden"),
+		backOnChange: modes("change", 300, 3000).every((name) => name === "compact"),
+		hiddenAgain: modes("change", 6200, 7000).every((name) => name === "hidden"),
+		blockingStays: modes("blocking", 300, 7000).every((name) => name === "permission")
+	};
+	console.log("[Claude Halo] hidden when calm " + JSON.stringify(checks));
+	if (Object.values(checks).some((value) => !value)) {
+		process.exitCode = 1;
+	}
 } else if (mode === "phase") {
 	await open(page + "?state=tree" + language, 900, 900, 1);
 	const result = await evaluate(`new Promise((done) => {

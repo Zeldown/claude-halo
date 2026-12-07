@@ -27,3 +27,5 @@ jobs:
         run: node tools/capture.mjs . captures phase
       - name: No light rim or outline while interacting
         run: node tools/capture.mjs . captures/interact interact && node tools/check-edge.mjs captures/interact
+      - name: Hidden when calm
+        run: node tools/capture.mjs . captures/calm calm

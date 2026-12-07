@@ -42,7 +42,10 @@
 	"keys": {
 		"ctrl": "Ctrl",
 		"alt": "Alt",
-		"space": "Space"
+		"space": "Space",
+		"win": "Win",
+		"shift": "Shift",
+		"escape": "Esc"
 	},
 	"status": {
 		"permission": "Permission needed",
@@ -82,7 +85,11 @@
 		"fetch": "Claude wants to open a web page.",
 		"search": "Claude wants to search the web.",
 		"generic": "Claude is asking for permission.",
-		"tool": "Claude wants to use {tool}."
+		"tool": "Claude wants to use {tool}.",
+		"always": "Always: allows {rule} in this project, without asking again.",
+		"quoted": "“{command}”",
+		"folder": "file edits in {folder}",
+		"file": "edits to {file}"
 	},
 	"ask": {
 		"fallback": "Claude has a question for you.",
@@ -234,20 +241,55 @@
 		"language": "Language",
 		"startup": "Start with Windows",
 		"answers": "Answer from the island",
-		"answersOn": "Permissions and questions can be answered here.",
-		"answersOff": "Follow only: answers stay in the terminal.",
-		"quiet": "Pause notifications",
-		"fullscreen": "Stay visible in full screen",
+		"answersOn": "Halo holds the questions and permissions of your sessions so you can answer in one click. Never those of agents.",
+		"answersOff": "Follow only: Halo shows questions and permissions, you answer them in the terminal.",
 		"compact": "Compact view",
 		"compactAuto": "Automatic",
-		"compactDetailed": "Always detailed",
 		"plugins": "Plugins",
-		"noPlugins": "No plugin installed",
+		"noPlugins": "No plugin installed.",
 		"shortcuts": "Shortcuts",
 		"pinShortcut": "Pin",
 		"about": "About",
 		"version": "Claude Halo {version}",
-		"hold": "Hand back after",
-		"holdHint": "Unanswered prompts go back to the terminal."
+		"hold": "Delay before handing back",
+		"holdHint": "If you don't answer in Halo, the question goes back to the terminal after this delay.",
+		"languageHint": "Language of the island and its messages.",
+		"startupHint": "Starts Halo when you sign in to Windows.",
+		"holdDisabled": "Available when answering from the island is on.",
+		"quiet": "Pause notifications",
+		"quietOff": "No",
+		"quietHour": "1 h",
+		"quietTomorrow": "Until tomorrow",
+		"quietAlways": "Always",
+		"quietHint": "Hides alerts: limits getting close, finished turns, plugin alerts. Questions and permissions always show.",
+		"quietUntil": "Paused until {time}. Questions and permissions still show.",
+		"compactDetailed": "Always detailed",
+		"compactHidden": "Hidden when calm",
+		"compactHint": {
+			"detailed": "The island always shows the details of the current session.",
+			"auto": "Automatic: the island shrinks to a small pill when nothing changes.",
+			"hidden": "The island disappears when nothing changes. Move the mouse to the very top of the screen, in the middle, to see it again. Questions, permissions and errors always show."
+		},
+		"pluginsHint": "To install one: claude-halo plugin install <folder or .zip>. See docs/plugins.md in the repository.",
+		"shortcutHint": "Pin keeps the island open in full; press again to close it. Click the combination to change it.",
+		"shortcutChange": "Change the shortcut",
+		"shortcutPress": "Press the combination…",
+		"shortcutCapture": "Press the new combination (with Ctrl, Alt or Win). Esc cancels.",
+		"shortcutTaken": "Another app already uses this combination. The previous shortcut is kept.",
+		"license": "MIT license",
+		"repository": "View the repository",
+		"game": "In games: requests shown and answerable",
+		"gameOn": "In fullscreen or in a game, permissions and questions show small on top, without taking focus. Answer with the keys below, no Alt+Tab. In exclusive fullscreen nothing can show, but the keys still work.",
+		"gameOff": "In fullscreen or in a game, Halo hands questions back to the terminal and only shows blockers and reached limits.",
+		"answerKeys": "Answer keys",
+		"answerKeysHint": "With 1 to 9 to choose, Enter to confirm a multiple choice, Esc to answer in the terminal. Only active while a request is shown."
+	},
+	"handback": {
+		"agent": "An agent's request: answer in the terminal.",
+		"notInteractive": "Session without an interactive terminal: answer in the terminal.",
+		"noWaitHook": "Session opened before answers were turned on: restart it to answer from Halo.",
+		"game": "Handed back to the terminal when the game started.",
+		"timeout": "Time is up: the question went back to the terminal.",
+		"terminal": "Handed back to the terminal."
 	}
 }

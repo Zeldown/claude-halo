@@ -26,6 +26,7 @@ const TAP_TIMEOUT: Duration = Duration::from_millis(300);
 const CONNECT_RETRIES: usize = 8;
 const PIPE_BUSY: i32 = 231;
 const AGENTS_SCAN_MS: i64 = 3_000;
+const REGISTRY_ATTEMPTS: u32 = 4;
 const STDIN_LIMIT: u64 = 8 * 1024 * 1024;
 
 pub fn install_dir() -> PathBuf {
@@ -121,8 +122,17 @@ pub fn hook(wait_flag: bool) -> i32 {
 		return 0;
 	};
 	let event = HookEvent::parse(payload.get("hook_event_name").and_then(Value::as_str).unwrap_or(""));
-	let waits = wait_flag && event.waits_for_decision(payload.get("tool_name").and_then(Value::as_str)) && interactive(&payload);
-	if !waits {
+	let decides = event.waits_for_decision(payload.get("tool_name").and_then(Value::as_str));
+	let skip = match (decides, wait_flag) {
+		(false, _) => None,
+		(true, false) => Some("noWaitHook"),
+		(true, true) => skip_reason(&payload),
+	};
+	if !decides || skip.is_some() {
+		let mut payload = payload;
+		if let (Some(reason), Some(object)) = (skip, payload.as_object_mut()) {
+			object.insert("halo_skip".to_owned(), Value::String(reason.to_owned()));
+		}
 		deliver_within(envelope(EnvelopeKind::Hook, payload, false), Some(DELIVERY_TIMEOUT));
 		return 0;
 	}
@@ -140,18 +150,24 @@ pub fn hook(wait_flag: bool) -> i32 {
 	0
 }
 
-fn interactive(payload: &Value) -> bool {
+fn skip_reason(payload: &Value) -> Option<&'static str> {
 	if payload.get("agent_id").and_then(Value::as_str).is_some_and(|id| !id.is_empty()) {
-		return false;
+		return Some("agent");
 	}
 	if std::env::var("ATHENA_AGENT").is_ok_and(|agent| !agent.trim().is_empty()) {
-		return false;
+		return Some("agent");
 	}
 	let Some(session_id) = payload.get("session_id").and_then(Value::as_str) else {
-		return false;
+		return Some("notInteractive");
 	};
 	let config_dir = ORIGIN.get().map(PathBuf::from).unwrap_or_else(wire::default_config_dir);
-	registry::scan(&config_dir).entries.iter().any(|entry| entry.session_id == session_id && entry.kind.as_deref() == Some("interactive"))
+	for _ in 0..REGISTRY_ATTEMPTS {
+		if let Some(entry) = registry::scan(&config_dir).entries.into_iter().find(|entry| entry.session_id == session_id) {
+			return (entry.kind.as_deref() != Some("interactive")).then_some("notInteractive");
+		}
+		thread::sleep(Duration::from_millis(150));
+	}
+	Some("notInteractive")
 }
 
 pub fn tap() -> i32 {
@@ -645,8 +661,8 @@ mod interactive_tests {
 		std::fs::write(directory.path().join("sessions").join("8404.json"), r#"{"pid":8404,"sessionId":"ae8c78ea-fa26-453e-8c0c-e0caa139c73a","cwd":"C:/x","startedAt":1796676913027,"procStart":"134411505115952941","version":"2.1.337","peerProtocol":1,"peerFeatures":["notify_idle"],"kind":"interactive","entrypoint":"cli","status":"idle"}"#).unwrap();
 		std::env::set_var("CLAUDE_CONFIG_DIR", directory.path());
 		std::env::remove_var("ATHENA_AGENT");
-		assert!(super::interactive(&json!({ "session_id": "ae8c78ea-fa26-453e-8c0c-e0caa139c73a" })));
-		assert!(!super::interactive(&json!({ "session_id": "ae8c78ea-fa26-453e-8c0c-e0caa139c73a", "agent_id": "a1" })));
-		assert!(!super::interactive(&json!({ "session_id": "unknown" })));
+		assert_eq!(super::skip_reason(&json!({ "session_id": "ae8c78ea-fa26-453e-8c0c-e0caa139c73a" })), None);
+		assert_eq!(super::skip_reason(&json!({ "session_id": "ae8c78ea-fa26-453e-8c0c-e0caa139c73a", "agent_id": "a1" })), Some("agent"));
+		assert_eq!(super::skip_reason(&json!({ "session_id": "unknown" })), Some("notInteractive"));
 	}
 }

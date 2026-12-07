@@ -18,12 +18,8 @@ pub fn hook_output(blocking: &Blocking, decision: Decision, answers: Option<&Map
 		(_, Decision::Terminal) => None,
 		(BlockingKind::Permission, Decision::Allow) => Some(permission(json!({ "behavior": "allow" }))),
 		(BlockingKind::Permission, Decision::Always) => {
-			let suggestions = blocking.suggestions.clone().filter(|value| value.as_array().is_some_and(|list| !list.is_empty()));
-			let mut verdict = json!({ "behavior": "allow" });
-			if let Some(suggestions) = suggestions {
-				verdict["updatedPermissions"] = suggestions;
-			}
-			Some(permission(verdict))
+			let rule = Rule::parse(blocking.always.as_deref()?)?;
+			Some(permission(json!({ "behavior": "allow", "updatedPermissions": [{ "type": "addRules", "rules": [rule.entry()], "behavior": "allow", "destination": "localSettings" }] })))
 		}
 		(BlockingKind::Permission, Decision::Deny) => Some(permission(json!({ "behavior": "deny", "message": deny_message }))),
 		(BlockingKind::Question, Decision::Answer) => {
@@ -41,13 +37,93 @@ pub fn hook_output(blocking: &Blocking, decision: Decision, answers: Option<&Map
 	}
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rule {
+	pub tool: String,
+	pub content: Option<String>,
+}
+
+impl Rule {
+	pub fn parse(label: &str) -> Option<Rule> {
+		match label.split_once('(') {
+			Some((tool, rest)) => Some(Rule { tool: tool.to_owned(), content: Some(rest.strip_suffix(')')?.to_owned()) }),
+			None => (!label.is_empty()).then(|| Rule { tool: label.to_owned(), content: None }),
+		}
+	}
+
+	pub fn label(&self) -> String {
+		match &self.content {
+			Some(content) => format!("{}({content})", self.tool),
+			None => self.tool.clone(),
+		}
+	}
+
+	fn entry(&self) -> Value {
+		match &self.content {
+			Some(content) => json!({ "toolName": self.tool, "ruleContent": content }),
+			None => json!({ "toolName": self.tool }),
+		}
+	}
+}
+
+const SUBCOMMANDS: [&str; 16] = ["git", "npm", "pnpm", "yarn", "npx", "cargo", "docker", "gh", "kubectl", "dotnet", "go", "pip", "uv", "make", "gradle", "mvn"];
+const OPEN_ENDED: [&str; 22] = ["rm", "del", "rmdir", "sudo", "runas", "sh", "bash", "zsh", "cmd", "powershell", "pwsh", "python", "python3", "node", "deno", "bun", "eval", "exec", "env", "xargs", "curl", "wget"];
+
+pub fn always_rule(tool_name: &str, input: Option<&Value>, cwd: Option<&str>) -> Option<Rule> {
+	let text = |key: &str| input.and_then(|input| input.get(key)).and_then(Value::as_str).map(str::trim).filter(|value| !value.is_empty());
+	match tool_name {
+		"Bash" => {
+			let command = text("command")?;
+			if command.contains(['&', '|', ';', '\n', '`', '>', '<', '$', '(', ')']) {
+				return None;
+			}
+			let words: Vec<&str> = command.split_whitespace().collect();
+			let first = *words.first()?;
+			if OPEN_ENDED.contains(&first.to_ascii_lowercase().as_str()) || first.contains(['*', '?', '"', '\'']) {
+				return None;
+			}
+			let prefix = match words.get(1) {
+				Some(second) if SUBCOMMANDS.contains(&first) && !second.starts_with('-') && second.chars().all(|character| character.is_ascii_alphanumeric() || matches!(character, '-' | '_' | ':')) => format!("{first} {second}"),
+				_ => first.to_owned(),
+			};
+			let content = if words.len() == prefix.split_whitespace().count() { prefix } else { format!("{prefix} *") };
+			Some(Rule { tool: "Bash".to_owned(), content: Some(content) })
+		}
+		"Edit" | "Write" | "MultiEdit" | "NotebookEdit" => {
+			let path = text("file_path").or_else(|| text("notebook_path"))?.replace('\\', "/");
+			let root = cwd?.replace('\\', "/");
+			let root = root.trim_end_matches('/');
+			if root.is_empty() || path.len() <= root.len() + 1 || !path[..root.len()].eq_ignore_ascii_case(root) || path.as_bytes()[root.len()] != b'/' {
+				return None;
+			}
+			let relative = &path[root.len() + 1..];
+			if relative.split('/').any(|part| part.is_empty() || part == "..") || relative.contains(['*', '?', '[', '(', ')']) {
+				return None;
+			}
+			let content = match relative.rsplit_once('/') {
+				Some((folder, _)) => format!("/{folder}/**"),
+				None => format!("/{relative}"),
+			};
+			Some(Rule { tool: "Edit".to_owned(), content: Some(content) })
+		}
+		"WebFetch" => {
+			let url = text("url")?;
+			let host = url.split("://").nth(1)?.split(['/', '?', '#']).next()?.split('@').next_back()?.split(':').next()?.to_ascii_lowercase();
+			(!host.is_empty()).then(|| Rule { tool: "WebFetch".to_owned(), content: Some(format!("domain:{host}")) })
+		}
+		name if name.starts_with("mcp__") && !name.ends_with("__") => Some(Rule { tool: name.to_owned(), content: None }),
+		"AskUserQuestion" | "ExitPlanMode" | "Agent" | "Task" | "" => None,
+		name => Some(Rule { tool: name.to_owned(), content: None }),
+	}
+}
+
 fn permission(verdict: Value) -> Value {
 	json!({ "hookSpecificOutput": { "hookEventName": "PermissionRequest", "decision": verdict } })
 }
 
 #[cfg(test)]
 mod tests {
-	use super::{hook_output, Decision};
+	use super::{always_rule, hook_output, Decision};
 	use crate::model::{Blocking, BlockingKind};
 	use serde_json::{json, Map, Value};
 
@@ -64,6 +140,8 @@ mod tests {
 			suggestions,
 			at: 0,
 			answerable: true,
+			always: None,
+			handback: None,
 		}
 	}
 
@@ -78,13 +156,36 @@ mod tests {
 	}
 
 	#[test]
-	fn always_reuses_claude_suggestions() {
-		let suggestions = json!([{ "type": "setMode", "mode": "acceptEdits", "destination": "session" }]);
-		let permission = blocking(BlockingKind::Permission, None, Some(suggestions.clone()));
+	fn always_writes_a_narrow_project_rule() {
+		let permission = blocking(BlockingKind::Permission, Some(json!({ "command": "echo always-1 > a1.txt" })), None);
+		assert_eq!(hook_output(&permission, Decision::Always, None, "refused"), None);
+		let mut permission = blocking(BlockingKind::Permission, Some(json!({ "command": "npm run test -- --watch" })), None);
+		permission.always = always_rule("Bash", permission.tool_input.as_ref(), None).map(|rule| rule.label());
 		let output = hook_output(&permission, Decision::Always, None, "refused").unwrap();
-		assert_eq!(output["hookSpecificOutput"]["decision"]["updatedPermissions"], suggestions);
-		let bare = blocking(BlockingKind::Permission, None, Some(json!([])));
-		assert!(hook_output(&bare, Decision::Always, None, "refused").unwrap()["hookSpecificOutput"]["decision"].get("updatedPermissions").is_none());
+		assert_eq!(
+			output["hookSpecificOutput"]["decision"],
+			json!({ "behavior": "allow", "updatedPermissions": [{ "type": "addRules", "rules": [{ "toolName": "Bash", "ruleContent": "npm run *" }], "behavior": "allow", "destination": "localSettings" }] })
+		);
+	}
+
+	#[test]
+	fn always_rules_stay_narrow() {
+		let rule = |tool: &str, input: Value| always_rule(tool, Some(&input), Some(r"C:\repo")).map(|rule| rule.label());
+		assert_eq!(rule("Bash", json!({ "command": "echo hello" })).as_deref(), Some("Bash(echo *)"));
+		assert_eq!(rule("Bash", json!({ "command": "git status" })).as_deref(), Some("Bash(git status)"));
+		assert_eq!(rule("Bash", json!({ "command": "git log --oneline -5" })).as_deref(), Some("Bash(git log *)"));
+		assert_eq!(rule("Bash", json!({ "command": "cargo test -q" })).as_deref(), Some("Bash(cargo test *)"));
+		for refused in ["rm -rf build", "python script.py", "echo a && rm b", "ls | grep x", "echo $(whoami)", "powershell -c x", "", "   "] {
+			assert_eq!(rule("Bash", json!({ "command": refused })), None, "{refused}");
+		}
+		assert_eq!(rule("Write", json!({ "file_path": r"C:\repo\src\foo\bar.rs" })).as_deref(), Some("Edit(/src/foo/**)"));
+		assert_eq!(rule("Edit", json!({ "file_path": "c:/Repo/notes.md" })).as_deref(), Some("Edit(/notes.md)"));
+		for outside in [r"C:\other\x.rs", r"C:\repository\x.rs", r"C:\repo", r"C:\repo\..\x.rs", "notes.md"] {
+			assert_eq!(rule("Edit", json!({ "file_path": outside })), None, "{outside}");
+		}
+		assert_eq!(rule("WebFetch", json!({ "url": "https://docs.example.com/page?x=1" })).as_deref(), Some("WebFetch(domain:docs.example.com)"));
+		assert_eq!(rule("mcp__github__create_issue", json!({})).as_deref(), Some("mcp__github__create_issue"));
+		assert_eq!(rule("AskUserQuestion", json!({})), None);
 	}
 
 	#[test]

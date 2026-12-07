@@ -23,6 +23,8 @@ const WINDOW_WIDTH: f64 = 720.0;
 const WINDOW_HEIGHT: f64 = 600.0;
 const LABEL: &str = "island";
 const PUBLISH_EVERY_MS: u64 = 250;
+const PEEK_HALF_WIDTH: f64 = 120.0;
+const REPOSITORY: &str = "https://github.com/Zeldown/claude-halo";
 const BROWSER_ARGUMENTS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,Translate,msEdgeTranslate,AutofillServerCommunication,OptimizationHints,MediaRouter,SpareRendererForSitePerProcess --disable-extensions --disable-sync --disable-background-networking --disable-component-update --no-first-run --renderer-process-limit=1 --disk-cache-size=1";
 
 #[derive(Clone, Serialize)]
@@ -39,7 +41,7 @@ struct Shared {
 	shown: AtomicBool,
 	pending: AtomicBool,
 	suspended: AtomicBool,
-	show_in_fullscreen: AtomicBool,
+	game_follow_only: AtomicBool,
 	sent: Mutex<String>,
 	plugins: Plugins,
 }
@@ -81,6 +83,10 @@ fn wake_webview(app: &AppHandle, shared: &Shared) {
 			set_webview_active(&window, true);
 		}
 	}
+}
+
+fn hwnd_of(app: &AppHandle) -> Option<*mut c_void> {
+	app.get_webview_window(LABEL).and_then(|window| hwnd(&window))
 }
 
 fn hwnd(window: &WebviewWindow) -> Option<*mut c_void> {
@@ -191,25 +197,36 @@ struct SettingsInfo {
 	locale: LocaleInfo,
 	startup: bool,
 	answers: bool,
-	quiet: bool,
-	show_in_fullscreen: bool,
-	compact_detailed: bool,
+	quiet_until: i64,
+	game_follow_only: bool,
+	answer_modifiers: String,
+	compact_mode: String,
 	hold_seconds: i64,
+	pin_shortcut: String,
+	shortcut_error: bool,
 	plugins: Vec<PluginInfo>,
 	version: String,
+	repository: String,
 }
 
 #[tauri::command]
 fn settings_info() -> SettingsInfo {
+	settings_report(false)
+}
+
+fn settings_report(shortcut_error: bool) -> SettingsInfo {
 	let settings = locale::settings();
 	SettingsInfo {
 		locale: locale_info(),
 		startup: platform::startup_command(cli::STARTUP_NAME).is_some(),
 		answers: settings.answers,
-		quiet: settings.quiet,
-		show_in_fullscreen: settings.show_in_fullscreen,
-		compact_detailed: settings.compact_detailed,
+		quiet_until: settings.quiet_until,
+		game_follow_only: settings.game_follow_only,
+		answer_modifiers: settings.answer_modifiers().to_owned(),
+		compact_mode: if settings.compact_mode.is_empty() { "auto".to_owned() } else { settings.compact_mode.clone() },
 		hold_seconds: settings.hold_ms() / 1_000,
+		pin_shortcut: settings.shortcut().to_owned(),
+		shortcut_error,
 		plugins: plugins::Registry::load()
 			.plugins
 			.into_iter()
@@ -222,13 +239,35 @@ fn settings_info() -> SettingsInfo {
 			})
 			.collect(),
 		version: env!("CARGO_PKG_VERSION").to_owned(),
+		repository: REPOSITORY.to_owned(),
 	}
+}
+
+#[tauri::command]
+fn answer_keys(window: WebviewWindow, enabled: bool) {
+	if let Some(handle) = hwnd(&window) {
+		native::set_answer_keys(handle, enabled.then(|| native::parse_modifiers(locale::settings().answer_modifiers())).flatten());
+	}
+}
+
+#[tauri::command]
+fn peek_zone(window: WebviewWindow, active: bool) {
+	match (active, hwnd(&window)) {
+		(true, Some(handle)) => native::set_peek(handle, (PEEK_HALF_WIDTH * window.scale_factor().unwrap_or(1.0)).round() as i32),
+		_ => native::clear_peek(),
+	}
+}
+
+#[tauri::command]
+fn open_repository() {
+	native::open_url(REPOSITORY);
 }
 
 #[tauri::command]
 fn set_setting(app: AppHandle, shared: State<'_, Arc<Shared>>, key: String, value: Value) -> SettingsInfo {
 	let mut settings = locale::settings();
 	let flag = value.as_bool().unwrap_or(false);
+	let mut shortcut_error = false;
 	match key.as_str() {
 		"startup" => {
 			let exe = std::env::current_exe().unwrap_or_else(|_| cli::installed_exe());
@@ -241,13 +280,29 @@ fn set_setting(app: AppHandle, shared: State<'_, Arc<Shared>>, key: String, valu
 			cli::install(true, false, Some(exe), &cli::Target { settings: None, answers: flag, wsl: settings.wsl.clone() });
 			send_engine(&shared, Input::SetAnswers(flag));
 		}
-		"quiet" => settings.quiet = flag,
-		"showInFullscreen" => {
-			settings.show_in_fullscreen = flag;
-			shared.show_in_fullscreen.store(flag, Ordering::SeqCst);
+		"quietUntil" => settings.quiet_until = value.as_i64().unwrap_or(0),
+		"gameFollowOnly" => {
+			settings.game_follow_only = flag;
+			shared.game_follow_only.store(flag, Ordering::SeqCst);
 			wake_engine(&shared);
 		}
-		"compactDetailed" => settings.compact_detailed = flag,
+		"answerModifiers" => {
+			if let Some(modifiers) = value.as_str().filter(|modifiers| ["Ctrl+Alt", "Ctrl+Shift", "Alt+Shift"].contains(modifiers)) {
+				settings.answer_modifiers = modifiers.to_owned();
+			}
+		}
+		"compactMode" => {
+			if let Some(mode) = value.as_str().filter(|mode| ["auto", "detailed", "hidden"].contains(mode)) {
+				settings.compact_mode = mode.to_owned();
+			}
+		}
+		"pinShortcut" => {
+			let wanted = value.as_str().unwrap_or(locale::DEFAULT_SHORTCUT);
+			match (hwnd_of(&app), native::parse_shortcut(wanted)) {
+				(Some(handle), Some((modifiers, key))) if native::set_hotkey(handle, modifiers, key) => settings.pin_shortcut = wanted.to_owned(),
+				_ => shortcut_error = true,
+			}
+		}
 		"holdSeconds" => {
 			settings.hold_seconds = value.as_u64().and_then(|seconds| u32::try_from(seconds).ok()).unwrap_or(90);
 			send_engine(&shared, Input::SetHold(settings.hold_ms()));
@@ -265,7 +320,7 @@ fn set_setting(app: AppHandle, shared: State<'_, Arc<Shared>>, key: String, valu
 	if key != "answers" {
 		let _ = locale::save(&settings);
 	}
-	let info = settings_info();
+	let info = settings_report(shortcut_error);
 	let _ = app.emit("halo://settings", &info);
 	info
 }
@@ -349,10 +404,10 @@ pub fn run(demo: bool) -> i32 {
 		return 0;
 	}
 	let shared = Arc::new(Shared::default());
-	shared.show_in_fullscreen.store(locale::settings().show_in_fullscreen, Ordering::SeqCst);
+	shared.game_follow_only.store(locale::settings().game_follow_only, Ordering::SeqCst);
 	let result = tauri::Builder::default()
 		.manage(shared.clone())
-		.invoke_handler(tauri::generate_handler![ready, shape, focus_session, answer, keyboard, locale_info, set_language, settings_info, set_setting, plugin_action, plugin_locales])
+		.invoke_handler(tauri::generate_handler![ready, shape, focus_session, answer, keyboard, locale_info, set_language, settings_info, set_setting, open_repository, answer_keys, peek_zone, plugin_action, plugin_locales])
 		.setup(move |app| {
 			let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(if demo { "index.html?live-demo".into() } else { "index.html".into() }))
 				.title("Claude Halo")
@@ -383,6 +438,13 @@ pub fn run(demo: bool) -> i32 {
 					NativeEvent::Hotkey => {
 						let _ = handle.emit("halo://pin", ());
 					}
+					NativeEvent::Peek => {
+						wake_webview(&handle, &events);
+						let _ = handle.emit("halo://peek", ());
+					}
+					NativeEvent::AnswerKey(key) => {
+						let _ = handle.emit("halo://answer-key", key);
+					}
 					NativeEvent::DisplayChanged => {
 						let target = window.clone();
 						let _ = handle.run_on_main_thread(move || place(&target));
@@ -397,7 +459,7 @@ pub fn run(demo: bool) -> i32 {
 						let fullscreen = native::fullscreen_on_primary(own);
 						if events.fullscreen.swap(fullscreen, Ordering::SeqCst) != fullscreen {
 							let _ = handle.emit("halo://fullscreen", fullscreen);
-							if fullscreen {
+							if fullscreen && events.game_follow_only.load(Ordering::SeqCst) {
 								send_engine(&events, Input::ReleaseAll);
 							}
 							wake_engine(&events);
@@ -434,7 +496,7 @@ pub fn run(demo: bool) -> i32 {
 					},
 					|engine, now| {
 						let snapshot = engine.snapshot(now);
-						let surface = engine.presence().surface(loop_shared.fullscreen.load(Ordering::SeqCst) && !loop_shared.show_in_fullscreen.load(Ordering::SeqCst), snapshot.blocking > 0 || snapshot.limit_reached);
+						let surface = engine.presence().surface(loop_shared.fullscreen.load(Ordering::SeqCst), snapshot.blocking > 0 || snapshot.limit_reached);
 						loop_shared.plugins.sessions_changed(&snapshot);
 						if engine.take_pin_toggle() {
 							let _ = app_handle.emit("halo://pin", ());

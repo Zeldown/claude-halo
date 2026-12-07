@@ -6,6 +6,8 @@ pub enum NativeEvent {
 	DisplayChanged,
 	Resumed,
 	Foreground,
+	AnswerKey(u8),
+	Peek,
 }
 
 static SINK: OnceLock<Box<dyn Fn(NativeEvent) + Send + Sync>> = OnceLock::new();
@@ -22,24 +24,26 @@ mod imp {
 	use std::ptr::null_mut;
 	use std::sync::atomic::{AtomicPtr, Ordering};
 
-	use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS, HWND, LPARAM, LRESULT, RECT, WPARAM};
+	use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 	use windows_sys::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND};
 	use windows_sys::Win32::Graphics::Gdi::{CreateRectRgn, CreateRoundRectRgn, GetMonitorInfoW, MonitorFromWindow, SetWindowRgn, MONITORINFO, MONITOR_DEFAULTTONEAREST};
 	use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
 	use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
 	use windows_sys::Win32::System::Threading::{AttachThreadInput, CreateMutexW, GetCurrentThreadId};
 	use windows_sys::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
-	use windows_sys::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, VK_SPACE};
+	use windows_sys::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, VK_ESCAPE, VK_RETURN, VK_SPACE};
+	use windows_sys::Win32::UI::Shell::ShellExecuteW;
 	use windows_sys::Win32::UI::Shell::{DefSubclassProc, SHQueryUserNotificationState, SetWindowSubclass, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN};
 	use windows_sys::Win32::UI::WindowsAndMessaging::{
-		BringWindowToTop, EnumWindows, IsZoomed, GetClassNameW, GetForegroundWindow, GetWindow, IsIconic, IsWindow, IsWindowVisible, SetForegroundWindow, GW_OWNER, SW_RESTORE, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, SetWindowLongPtrW, ShowWindow, EVENT_OBJECT_LOCATIONCHANGE, EVENT_SYSTEM_FOREGROUND,
-		EVENT_SYSTEM_MOVESIZEEND, GWL_EXSTYLE, OBJID_WINDOW, SW_HIDE, SW_SHOWNOACTIVATE, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_HOTKEY, WM_POWERBROADCAST, WM_SETTINGCHANGE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+		BringWindowToTop, EnumWindows, GetCursorPos, IsZoomed, GetClassNameW, GetForegroundWindow, GetWindow, IsIconic, IsWindow, IsWindowVisible, SetForegroundWindow, GW_OWNER, SW_RESTORE, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, SetWindowLongPtrW, ShowWindow, EVENT_OBJECT_LOCATIONCHANGE, EVENT_SYSTEM_FOREGROUND,
+		EVENT_SYSTEM_MOVESIZEEND, GWL_EXSTYLE, OBJID_WINDOW, SW_HIDE, SW_SHOWNOACTIVATE, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_ACTIVATE, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_HOTKEY, WM_NCACTIVATE, WM_POWERBROADCAST, WM_SETTINGCHANGE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 	};
 
 	use super::{emit, NativeEvent};
 
 	const SUBCLASS_ID: usize = 0x4841_4c4f;
 	const HOTKEY_ID: i32 = 0x4841;
+	const ANSWER_BASE: i32 = 0x4900;
 	const PBT_APMRESUMEAUTOMATIC: usize = 0x12;
 	const MONITORINFOF_PRIMARY: u32 = 1;
 
@@ -59,8 +63,14 @@ mod imp {
 	unsafe extern "system" fn subclass(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM, _id: usize, _data: usize) -> LRESULT {
 		match message {
 			WM_HOTKEY if wparam == HOTKEY_ID as usize => emit(NativeEvent::Hotkey),
+			WM_HOTKEY if (ANSWER_BASE..=ANSWER_BASE + 10).contains(&(wparam as i32)) => emit(NativeEvent::AnswerKey((wparam as i32 - ANSWER_BASE) as u8)),
 			WM_DISPLAYCHANGE | WM_DPICHANGED | WM_SETTINGCHANGE => emit(NativeEvent::DisplayChanged),
 			WM_POWERBROADCAST if wparam == PBT_APMRESUMEAUTOMATIC => emit(NativeEvent::Resumed),
+			WM_ACTIVATE => frameless(hwnd),
+			WM_NCACTIVATE => {
+				frameless(hwnd);
+				return unsafe { DefSubclassProc(hwnd, message, wparam, -1) };
+			}
 			_ => {}
 		}
 		unsafe { DefSubclassProc(hwnd, message, wparam, lparam) }
@@ -102,11 +112,9 @@ mod imp {
 			let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
 			SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style | (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW) as isize);
 			SetWindowSubclass(hwnd, Some(subclass), SUBCLASS_ID, 0);
-			let border = DWMWA_COLOR_NONE;
-			DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR as u32, &border as *const u32 as *const c_void, 4);
-			let corner = DWMWCP_DONOTROUND;
-			DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE as u32, &corner as *const i32 as *const c_void, 4);
-			RegisterHotKey(hwnd, HOTKEY_ID, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_SPACE as u32);
+			frameless(hwnd);
+			let (modifiers, key) = parse_shortcut(crate::locale::settings().shortcut()).unwrap_or((MOD_CONTROL | MOD_ALT, VK_SPACE as u32));
+			RegisterHotKey(hwnd, HOTKEY_ID, modifiers | MOD_NOREPEAT, key);
 			SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, null_mut(), Some(foreground), 0, 0, WINEVENT_OUTOFCONTEXT);
 			SetWinEventHook(EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZEEND, null_mut(), Some(foreground), 0, 0, WINEVENT_OUTOFCONTEXT);
 		}
@@ -123,6 +131,122 @@ mod imp {
 		unsafe {
 			let region = if right <= left || bottom <= top { CreateRectRgn(0, 0, 0, 0) } else { CreateRoundRectRgn(left - 1, top - 1, right + 2, bottom + 2, corner + 2, corner + 2) };
 			SetWindowRgn(hwnd as HWND, region, 1);
+		}
+	}
+
+	fn frameless(hwnd: HWND) {
+		let border = DWMWA_COLOR_NONE;
+		let corner = DWMWCP_DONOTROUND;
+		unsafe {
+			DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR as u32, &border as *const u32 as *const c_void, 4);
+			DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE as u32, &corner as *const i32 as *const c_void, 4);
+		}
+	}
+
+	static PEEK: std::sync::Mutex<Option<(i32, i32, i32)>> = std::sync::Mutex::new(None);
+	static PEEKING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+	pub fn set_peek(hwnd: *mut c_void, half_width: i32) {
+		let mut rect = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+		if unsafe { GetWindowRect(hwnd as HWND, &mut rect) } == 0 {
+			return;
+		}
+		if let Ok(mut zone) = PEEK.lock() {
+			*zone = Some(((rect.left + rect.right) / 2, rect.top, half_width));
+		}
+		if PEEKING.swap(true, Ordering::SeqCst) {
+			return;
+		}
+		let _ = std::thread::Builder::new().name("halo-peek".to_owned()).spawn(|| {
+			let mut inside_since: Option<std::time::Instant> = None;
+			let mut fired = false;
+			loop {
+				let Some((center, top, half)) = PEEK.lock().ok().and_then(|zone| *zone) else {
+					PEEKING.store(false, Ordering::SeqCst);
+					return;
+				};
+				let mut point = POINT { x: 0, y: 0 };
+				let inside = unsafe { GetCursorPos(&mut point) } != 0 && point.y <= top + 1 && (point.x - center).abs() <= half;
+				if inside {
+					let since = *inside_since.get_or_insert_with(std::time::Instant::now);
+					if !fired && since.elapsed() >= std::time::Duration::from_millis(250) {
+						fired = true;
+						emit(NativeEvent::Peek);
+					}
+				} else {
+					inside_since = None;
+					fired = false;
+				}
+				std::thread::sleep(std::time::Duration::from_millis(if inside { 50 } else { 120 }));
+			}
+		});
+	}
+
+	pub fn clear_peek() {
+		if let Ok(mut zone) = PEEK.lock() {
+			*zone = None;
+		}
+	}
+
+	pub fn parse_modifiers(text: &str) -> Option<u32> {
+		parse_shortcut(&format!("{text}+1")).map(|(modifiers, _)| modifiers)
+	}
+
+	pub fn set_answer_keys(hwnd: *mut c_void, modifiers: Option<u32>) {
+		let hwnd = hwnd as HWND;
+		unsafe {
+			for id in ANSWER_BASE..=ANSWER_BASE + 10 {
+				UnregisterHotKey(hwnd, id);
+			}
+			if let Some(modifiers) = modifiers {
+				for digit in 1..=9u32 {
+					RegisterHotKey(hwnd, ANSWER_BASE + digit as i32, modifiers | MOD_NOREPEAT, 0x30 + digit);
+				}
+				RegisterHotKey(hwnd, ANSWER_BASE, modifiers | MOD_NOREPEAT, VK_ESCAPE as u32);
+				RegisterHotKey(hwnd, ANSWER_BASE + 10, modifiers | MOD_NOREPEAT, VK_RETURN as u32);
+			}
+		}
+	}
+
+	pub fn parse_shortcut(text: &str) -> Option<(u32, u32)> {
+		let mut modifiers = 0;
+		let mut key = None;
+		for part in text.split('+').map(str::trim) {
+			match part.to_ascii_lowercase().as_str() {
+				"ctrl" => modifiers |= MOD_CONTROL,
+				"alt" => modifiers |= MOD_ALT,
+				"shift" => modifiers |= MOD_SHIFT,
+				"win" => modifiers |= MOD_WIN,
+				"space" => key = Some(VK_SPACE as u32),
+				name if name.len() == 1 && name.chars().all(|character| character.is_ascii_alphanumeric()) => key = Some(name.to_ascii_uppercase().as_bytes()[0] as u32),
+				name if name.starts_with('f') && name[1..].parse::<u32>().is_ok_and(|number| (1..=24).contains(&number)) => key = Some(0x6F + name[1..].parse::<u32>().ok()?),
+				_ => return None,
+			}
+		}
+		(modifiers != 0 && modifiers != MOD_SHIFT).then_some(())?;
+		Some((modifiers, key?))
+	}
+
+	pub fn set_hotkey(hwnd: *mut c_void, modifiers: u32, key: u32) -> bool {
+		let hwnd = hwnd as HWND;
+		unsafe {
+			UnregisterHotKey(hwnd, HOTKEY_ID);
+			if RegisterHotKey(hwnd, HOTKEY_ID, modifiers | MOD_NOREPEAT, key) != 0 {
+				return true;
+			}
+			let (previous_modifiers, previous_key) = parse_shortcut(crate::locale::settings().shortcut()).unwrap_or((MOD_CONTROL | MOD_ALT, VK_SPACE as u32));
+			RegisterHotKey(hwnd, HOTKEY_ID, previous_modifiers | MOD_NOREPEAT, previous_key);
+			false
+		}
+	}
+
+	pub fn open_url(url: &str) {
+		if !url.starts_with("https://") {
+			return;
+		}
+		let wide = |text: &str| text.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+		unsafe {
+			ShellExecuteW(null_mut(), wide("open").as_ptr(), wide(url).as_ptr(), std::ptr::null(), std::ptr::null(), 1);
 		}
 	}
 
@@ -302,6 +426,26 @@ mod imp {
 
 	pub fn set_keyboard(_hwnd: *mut c_void, _enabled: bool) {}
 
+	pub fn parse_shortcut(_text: &str) -> Option<(u32, u32)> {
+		None
+	}
+
+	pub fn parse_modifiers(_text: &str) -> Option<u32> {
+		None
+	}
+
+	pub fn set_peek(_hwnd: *mut c_void, _half_width: i32) {}
+
+	pub fn clear_peek() {}
+
+	pub fn set_answer_keys(_hwnd: *mut c_void, _modifiers: Option<u32>) {}
+
+	pub fn set_hotkey(_hwnd: *mut c_void, _modifiers: u32, _key: u32) -> bool {
+		false
+	}
+
+	pub fn open_url(_url: &str) {}
+
 	pub fn focus_process(_pid: u32) -> bool {
 		false
 	}
@@ -311,7 +455,7 @@ mod imp {
 	}
 }
 
-pub use imp::{focus_named, focus_process, fullscreen_on_primary, prepare, set_keyboard, set_region, show, single_instance};
+pub use imp::{focus_named, focus_process, fullscreen_on_primary, clear_peek, open_url, parse_modifiers, parse_shortcut, prepare, set_answer_keys, set_hotkey, set_peek, set_keyboard, set_region, show, single_instance};
 
 pub fn listen(sink: impl Fn(NativeEvent) + Send + Sync + 'static) {
 	let _ = SINK.set(Box::new(sink));

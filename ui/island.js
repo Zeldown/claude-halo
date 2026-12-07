@@ -515,8 +515,11 @@
 		return "<div class=\"row head\">" + icon + "<span class=\"label\" style=\"color: var(--amber);\">" + escape(label) + "</span><span class=\"meta dim\">· " + escape(titleOf(session) + origin) + "</span><span class=\"grow\"></span>" + since(blocking.at, "relative") + "</div>";
 	}
 
-	function followOnlyActions() {
-		return "<div class=\"row actions\"><button class=\"link\" data-action=\"settings\">" + escape(t("button.enableAnswers")) + "</button><span class=\"grow\"></span><button class=\"btn primary\" data-action=\"terminal\">" + escape(t("button.answerInTerminal")) + "</button></div>";
+	function followOnlyActions(blocking) {
+		const reasons = { agent: "handback.agent", notInteractive: "handback.notInteractive", noWaitHook: "handback.noWaitHook", game: "handback.game", timeout: "handback.timeout", terminal: "handback.terminal" };
+		const off = blocking.handback === "answersOff" || (!blocking.handback && settingsInfo && !settingsInfo.answers);
+		const reason = off ? "<button class=\"link\" data-action=\"settings\">" + escape(t("button.enableAnswers")) + "</button>" : reasons[blocking.handback] ? "<span class=\"note\">" + escape(t(reasons[blocking.handback])) + "</span>" : "";
+		return "<div class=\"row actions\">" + reason + "<span class=\"grow\"></span><button class=\"btn primary\" data-action=\"terminal\">" + escape(t("button.answerInTerminal")) + "</button></div>";
 	}
 
 	function terminalButton() {
@@ -534,15 +537,37 @@
 			html += "<div class=\"code\"><span class=\"dim\">" + escape(blocking.toolName) + "</span>  " + escape(full) + "</div>";
 		}
 		if (!blocking.answerable) {
-			return html + followOnlyActions() + "</div>";
+			return html + followOnlyActions(blocking) + "</div>";
+		}
+		if (blocking.always) {
+			html += "<div class=\"note always\">" + escape(t("permission.always", { rule: alwaysLabel(blocking.always) })) + "</div>";
 		}
 		html += "<div class=\"row actions\">" + terminalButton() + "<span class=\"grow\"></span>";
 		html += "<button class=\"btn\" data-action=\"deny\">" + escape(t("button.deny")) + "</button>";
-		if (blocking.suggestions && blocking.suggestions.length) {
-			html += "<button class=\"btn\" data-action=\"always\">" + escape(t("button.always")) + "</button>";
+		if (blocking.always) {
+			html += "<button class=\"btn\" data-action=\"always\" title=\"" + escape(t("permission.always", { rule: alwaysLabel(blocking.always) })) + "\">" + escape(t("button.always")) + "</button>";
 		}
 		html += "<button class=\"btn primary\" data-action=\"allow\">" + escape(t("button.allow")) + "</button>";
 		return html + "</div></div>";
+	}
+
+	function alwaysLabel(rule) {
+		const match = /^([^(]+)\((.*)\)$/.exec(rule);
+		if (!match) {
+			return rule.startsWith("mcp__") ? rule.split("__").slice(1).join(" · ") : rule;
+		}
+		const [, tool, content] = match;
+		if (tool === "Bash") {
+			return t("permission.quoted", { command: content.replace(/ \*$/, " …") });
+		}
+		if (tool === "Edit") {
+			const path = content.replace(/^\//, "");
+			return path.endsWith("/**") ? t("permission.folder", { folder: path.slice(0, -3) }) : t("permission.file", { file: path });
+		}
+		if (tool === "WebFetch") {
+			return content.replace(/^domain:/, "");
+		}
+		return rule;
 	}
 
 	function renderAsk(current) {
@@ -564,7 +589,7 @@
 			html += "<div class=\"row option" + (selected.includes(index) ? " selected" : "") + (blocking.answerable ? " answerable" : " readonly") + "\" data-option=\"" + index + "\"><span class=\"num\">" + (index + 1) + "</span><span class=\"text\">" + escape(text) + "</span>" + (recommended ? "<span class=\"hint\">" + escape(t("ask.recommended")) + "</span>" : "") + "</div>";
 		});
 		if (!blocking.answerable || questions.length !== 1) {
-			return html + "</div>" + followOnlyActions() + "</div>";
+			return html + "</div>" + followOnlyActions(blocking) + "</div>";
 		}
 		html += "</div><div class=\"row actions\">" + terminalButton() + "<span class=\"grow\"></span>";
 		html += "<button class=\"btn primary\" data-action=\"answer\"" + (selected.length ? "" : " disabled") + ">" + escape(t("button.answer")) + "</button>";
@@ -577,7 +602,7 @@
 		const plan = blocking.kind === "plan";
 		const label = t(plan ? "status.plan" : "status.input");
 		const text = plan ? t("notice.plan") : blocking.message || t("notice.input");
-		return "<div class=\"alert\">" + alertHead(plan ? ICONS.plan(true) : ICONS.shield(true), label, session, blocking) + "<div class=\"question\">" + escape(text) + "</div>" + followOnlyActions() + "</div>";
+		return "<div class=\"alert\">" + alertHead(plan ? ICONS.plan(true) : ICONS.shield(true), label, session, blocking) + "<div class=\"question\">" + escape(text) + "</div>" + followOnlyActions(blocking) + "</div>";
 	}
 
 	const WINDOWS = {
@@ -662,6 +687,82 @@
 		return "<div class=\"alert\"><div class=\"row\" style=\"gap: 12px;\">" + (alert.kind === "quotaHigh" ? ICONS.gauge() : ICONS.warn()) + "<div class=\"grow\"><div class=\"title\" style=\"color: " + color + ";\">" + escape(title) + "</div><div class=\"meta\" style=\"margin-top: 3px;\">" + parts.join(" · ") + "</div></div><button class=\"btn\" data-action=\"details\">" + escape(t("button.details")) + "</button></div></div>";
 	}
 
+	function answerChoices(blocking) {
+		if (blocking.kind === "question") {
+			const question = blocking.toolInput.questions[0];
+			return (question.options || []).slice(0, 9).map((option, index) => [index + 1, option.label]);
+		}
+		const choices = [[1, t("button.allow")], [2, t("button.deny")]];
+		if (blocking.always) {
+			choices.push([3, t("button.always")]);
+		}
+		return choices;
+	}
+
+	function keyChip(key) {
+		const modifiers = ((settingsInfo && settingsInfo.answerModifiers) || "Ctrl+Alt").split("+");
+		const names = { Ctrl: "keys.ctrl", Alt: "keys.alt", Shift: "keys.shift" };
+		return modifiers.map((modifier) => "<span class=\"kbd\">" + escape(t(names[modifier])) + "</span>").join("") + "<span class=\"kbd\">" + escape(key) + "</span>";
+	}
+
+	function renderGamePrompt(current) {
+		const blocking = current.session.blocking;
+		const input = blocking.toolInput || {};
+		const subject = blocking.kind === "question" ? blocking.toolInput.questions[0].question : (blocking.toolName || "") + "  " + (input.command || input.file_path || input.url || blocking.detail || "");
+		let html = "<div class=\"panel game-prompt\"><div class=\"row\" style=\"gap: 10px;\">" + (blocking.kind === "question" ? ICONS.question(true) : ICONS.shield(true)) + "<span class=\"title grow ellipsis\">" + escape(subject) + "</span></div><div class=\"keys\">";
+		html += answerChoices(blocking).map(([key, label]) => "<button class=\"key-choice\" data-answer-key=\"" + key + "\">" + keyChip(String(key)) + "<span class=\"meta\">" + escape(label) + "</span></button>").join("");
+		html += "<button class=\"key-choice\" data-answer-key=\"0\">" + keyChip(t("keys.escape")) + "<span class=\"meta\">" + escape(t("button.terminal")) + "</span></button>";
+		return html + "</div></div>";
+	}
+
+	function answerKey(key) {
+		const session = mode.session;
+		const blocking = session && session.blocking;
+		if (!blocking || !blocking.answerable) {
+			return;
+		}
+		if (key === 0) {
+			invoke("answer", { blockingId: blocking.id, decision: "terminal", answers: null });
+		} else if (blocking.kind === "question") {
+			const question = blocking.toolInput.questions[0];
+			const options = question.options || [];
+			if (key === 10) {
+				const labels = (ui.selections[blocking.id] || []).map((index) => options[index].label);
+				if (!labels.length) {
+					return;
+				}
+				invoke("answer", { blockingId: blocking.id, decision: "answer", answers: { [question.question]: labels.join(", ") } });
+			} else if (key <= options.length && question.multiSelect) {
+				const current = ui.selections[blocking.id] || [];
+				ui.selections[blocking.id] = current.includes(key - 1) ? current.filter((value) => value !== key - 1) : current.concat(key - 1);
+				apply(mode);
+				return;
+			} else if (key <= options.length) {
+				invoke("answer", { blockingId: blocking.id, decision: "answer", answers: { [question.question]: options[key - 1].label } });
+			} else {
+				return;
+			}
+		} else {
+			const decision = { 1: "allow", 2: "deny", 3: blocking.always ? "always" : null }[key];
+			if (!decision) {
+				return;
+			}
+			invoke("answer", { blockingId: blocking.id, decision, answers: null });
+		}
+		ui.dismissed.push(blocking.id);
+		refresh();
+	}
+
+	let answerKeysOn = false;
+
+	function syncAnswerKeys(next) {
+		const wanted = Boolean(next.session && next.session.blocking && next.session.blocking.answerable && ["permission", "ask", "gamePrompt"].includes(next.name));
+		if (wanted !== answerKeysOn) {
+			answerKeysOn = wanted;
+			invoke("answer_keys", { enabled: wanted });
+		}
+	}
+
 	function renderGame(current) {
 		return "<div class=\"row\" style=\"width: 38px; height: 38px; justify-content: center;\">" + (current.session ? ICONS.shield() : ICONS.warn()) + "</div>";
 	}
@@ -674,30 +775,65 @@
 		return "<span class=\"segmented\">" + options.map(([value, label]) => "<button class=\"" + (value === current ? "on" : "") + "\" data-setting=\"" + escape(setting) + "\" data-value=\"" + escape(JSON.stringify(value)) + "\">" + escape(label) + "</button>").join("") + "</span>";
 	}
 
-	function property(label, control, hint) {
-		return "<div class=\"row prop\" data-row><span class=\"prop-label\">" + escape(label) + "</span><span class=\"prop-value\">" + control + (hint ? "<span class=\"note\">" + escape(hint) + "</span>" : "") + "</span></div>";
+	function property(label, control, hint, disabled) {
+		return "<div class=\"row prop" + (disabled ? " disabled" : "") + "\" data-row><span class=\"prop-label\">" + escape(label) + "</span><span class=\"prop-value\">" + control + (hint ? "<span class=\"note\">" + escape(hint) + "</span>" : "") + "</span></div>";
+	}
+
+	function quietState(info) {
+		const until = info.quietUntil || 0;
+		if (until === -1) {
+			return "always";
+		}
+		if (until <= nowMs()) {
+			return "off";
+		}
+		return until - nowMs() <= 3600000 ? "hour" : "tomorrow";
+	}
+
+	function quietUntil(choice) {
+		if (choice === "always") {
+			return -1;
+		}
+		if (choice === "hour") {
+			return nowMs() + 3600000;
+		}
+		if (choice === "tomorrow") {
+			const morning = new Date(nowMs());
+			morning.setDate(morning.getDate() + 1);
+			morning.setHours(8, 0, 0, 0);
+			return morning.getTime();
+		}
+		return 0;
+	}
+
+	function shortcutKeys(shortcut) {
+		const names = { Ctrl: "keys.ctrl", Alt: "keys.alt", Shift: "keys.shift", Win: "keys.win", Space: "keys.space" };
+		return shortcut.split("+").map((key) => "<span class=\"kbd\">" + escape(names[key] ? t(names[key]) : key) + "</span>").join(" ");
 	}
 
 	function renderSettings() {
-		const info = settingsInfo || { locale: { setting: null, languages: [] }, plugins: [], version: "" };
+		const info = settingsInfo || { locale: { setting: null, languages: [] }, plugins: [], version: "", compactMode: "auto", pinShortcut: "Ctrl+Alt+Space" };
 		const languageOptions = [[null, t("locale.system")]].concat((info.locale.languages || []).map((language) => [language.code, language.name]));
-		const shortcut = [t("keys.ctrl"), t("keys.alt"), t("keys.space")].map((key) => "<span class=\"kbd\">" + escape(key) + "</span>").join(" ");
-		let html = "<div class=\"panel settings\"><div class=\"row head\"><button class=\"icon-btn\" data-action=\"back\" title=\"" + escape(t("preferences.back")) + "\">" + ICONS.back() + "</button><span class=\"title\">" + escape(t("preferences.title")) + "</span></div><div class=\"divider\"></div>";
-		html += property(t("preferences.language"), segmented("language", languageOptions, info.locale.setting || null));
-		html += property(t("preferences.startup"), toggle("startup", info.startup));
+		const quiet = quietState(info);
+		let html = "<div class=\"panel settings\"><div class=\"row head\"><button class=\"icon-btn\" data-action=\"back\" title=\"" + escape(t("preferences.back")) + "\">" + ICONS.back() + "</button><span class=\"title\">" + escape(t("preferences.title")) + "</span></div><div class=\"divider\"></div><div class=\"settings-body\">";
+		html += property(t("preferences.language"), segmented("language", languageOptions, info.locale.setting || null), t("preferences.languageHint"));
+		html += property(t("preferences.startup"), toggle("startup", info.startup), t("preferences.startupHint"));
 		html += property(t("preferences.answers"), toggle("answers", info.answers), t(info.answers ? "preferences.answersOn" : "preferences.answersOff"));
-		html += property(t("preferences.hold"), segmented("holdSeconds", [30, 90, 180].map((seconds) => [seconds, duration(seconds * 1000)]), info.holdSeconds || 90), t("preferences.holdHint"));
-		html += property(t("preferences.quiet"), toggle("quiet", info.quiet));
-		html += property(t("preferences.fullscreen"), toggle("showInFullscreen", info.showInFullscreen));
-		html += property(t("preferences.compact"), segmented("compactDetailed", [[false, t("preferences.compactAuto")], [true, t("preferences.compactDetailed")]], Boolean(info.compactDetailed)));
+		html += property(t("preferences.hold"), info.answers ? segmented("holdSeconds", [30, 90, 180].map((seconds) => [seconds, duration(seconds * 1000)]), info.holdSeconds || 90) : "<span class=\"meta dim\">" + escape(duration((info.holdSeconds || 90) * 1000)) + "</span>", t(info.answers ? "preferences.holdHint" : "preferences.holdDisabled"), !info.answers);
+		html += property(t("preferences.quiet"), segmented("quiet", [["off", t("preferences.quietOff")], ["hour", t("preferences.quietHour")], ["tomorrow", t("preferences.quietTomorrow")], ["always", t("preferences.quietAlways")]], quiet), quiet === "off" || quiet === "always" ? t("preferences.quietHint") : t("preferences.quietUntil", { time: tr.moment(info.quietUntil, nowMs()) }));
+		html += property(t("preferences.game"), toggle("gameFollowOnly", !info.gameFollowOnly), t(info.gameFollowOnly ? "preferences.gameOff" : "preferences.gameOn"));
+		html += property(t("preferences.answerKeys"), segmented("answerModifiers", [["Ctrl+Alt", t("keys.ctrl") + " " + t("keys.alt")], ["Ctrl+Shift", t("keys.ctrl") + " " + t("keys.shift")], ["Alt+Shift", t("keys.alt") + " " + t("keys.shift")]], info.answerModifiers || "Ctrl+Alt"), t("preferences.answerKeysHint"));
+		html += property(t("preferences.compact"), segmented("compactMode", [["detailed", t("preferences.compactDetailed")], ["auto", t("preferences.compactAuto")], ["hidden", t("preferences.compactHidden")]], info.compactMode || "auto"), t({ detailed: "preferences.compactHint.detailed", auto: "preferences.compactHint.auto", hidden: "preferences.compactHint.hidden" }[info.compactMode || "auto"]));
 		const plugins = info.plugins.length ? info.plugins.map((plugin) => "<span class=\"row plugin\">" + toggle("plugin:" + plugin.id, plugin.enabled && !plugin.crashed) + "<span class=\"meta\" style=\"color: var(--text);\">" + escape(plugin.name) + "</span><span class=\"meta dim grow\">" + escape(plugin.crashed ? t("extensions.state.crashed") : plugin.version) + "</span></span>").join("") : "<span class=\"meta dim\">" + escape(t("preferences.noPlugins")) + "</span>";
-		html += property(t("preferences.plugins"), "<span class=\"plugins\">" + plugins + "</span>");
-		html += property(t("preferences.shortcuts"), "<span class=\"meta\">" + escape(t("preferences.pinShortcut")) + "</span> " + shortcut);
-		html += property(t("preferences.about"), "<span class=\"meta\">" + escape(t("preferences.version", { version: info.version })) + "</span>");
-		return html + "</div>";
+		html += property(t("preferences.plugins"), "<span class=\"plugins\">" + plugins + "</span>", t("preferences.pluginsHint"));
+		const capturing = ui.capturingShortcut;
+		const combo = capturing ? "<span class=\"kbd capture\">" + escape(t("preferences.shortcutPress")) + "</span>" : shortcutKeys(info.pinShortcut || "Ctrl+Alt+Space");
+		html += property(t("preferences.shortcuts"), "<span class=\"meta\">" + escape(t("preferences.pinShortcut")) + "</span><button class=\"shortcut\" data-action=\"shortcut\" title=\"" + escape(t("preferences.shortcutChange")) + "\">" + combo + "</button>", t(info.shortcutError ? "preferences.shortcutTaken" : capturing ? "preferences.shortcutCapture" : "preferences.shortcutHint"));
+		html += property(t("preferences.about"), "<span class=\"meta\">" + escape(t("preferences.version", { version: info.version })) + "</span><span class=\"meta dim\">" + escape(t("preferences.license")) + "</span><button class=\"link\" data-action=\"repository\">" + escape(t("preferences.repository")) + "</button>");
+		return html + "</div></div>";
 	}
 
-	const RENDERERS = { compact: renderCompact, multi: renderMulti, done: renderDone, expanded: renderExpanded, permission: renderPermission, ask: renderAsk, notice: renderNotice, problem: renderProblem, game: renderGame, pluginAlert: renderPluginAlert, pluginNotice: renderPluginNotice, settings: renderSettings, mini: renderMini };
+	const RENDERERS = { compact: renderCompact, multi: renderMulti, done: renderDone, expanded: renderExpanded, permission: renderPermission, ask: renderAsk, notice: renderNotice, problem: renderProblem, game: renderGame, pluginAlert: renderPluginAlert, pluginNotice: renderPluginNotice, settings: renderSettings, mini: renderMini, gamePrompt: renderGamePrompt };
 
 	function createLayer(current) {
 		const element = document.createElement("div");
@@ -749,7 +885,14 @@
 		radius.target = target.r;
 	}
 
+	let peekZone = false;
+
 	function apply(next) {
+		syncAnswerKeys(next);
+		if (Boolean(next.calm) !== peekZone) {
+			peekZone = Boolean(next.calm);
+			invoke("peek_zone", { active: peekZone });
+		}
 		if (!["permission", "ask", "notice", "settings"].includes(next.name)) {
 			setKeyboard(false);
 		}
@@ -1003,7 +1146,8 @@
 		}
 		const entries = next.active || [{ session: next.session, item: next.item }];
 		const calm = entries.every((entry) => entry.item || entry.session.urgency === "working");
-		if (!calm || (settingsInfo && settingsInfo.compactDetailed)) {
+		const compactMode = settingsInfo ? settingsInfo.compactMode : "auto";
+		if (!calm || compactMode === "detailed") {
 			return next;
 		}
 		const left = lastChange + 5000 - nowMs();
@@ -1015,6 +1159,9 @@
 			return next;
 		}
 		const agents = entries.reduce((sum, entry) => sum + (entry.session ? entry.session.activeAgents : 0), 0);
+		if (compactMode === "hidden" && !ui.peek) {
+			return { name: "hidden", calm: true };
+		}
 		return { name: "mini", session: next.session, item: next.item, count: entries.length > 1 ? entries.length : agents };
 	}
 
@@ -1022,9 +1169,8 @@
 		if (ui.settings && snapshot && ui.surface === "island") {
 			return { name: "settings" };
 		}
-		if (settingsInfo && settingsInfo.quiet && snapshot) {
+		if (settingsInfo && (settingsInfo.quietUntil === -1 || settingsInfo.quietUntil > nowMs()) && snapshot) {
 			const quiet = Object.assign({}, ui, {
-				dismissed: ui.dismissed.concat(snapshot.sessions.filter((session) => session.blocking).map((session) => session.blocking.id)),
 				dismissedAlerts: ui.dismissedAlerts.concat(snapshot.alerts.map(alertKey)),
 				dismissedItems: (ui.dismissedItems || []).concat((snapshot.plugins || []).filter((item) => item.template === "alert").map(window.HaloMode.itemKey))
 			});
@@ -1058,7 +1204,29 @@
 			ui.hover = false;
 			refresh();
 		}, 400);
+		if (ui.peek) {
+			clearTimeout(peekTimer);
+			peekTimer = setTimeout(endPeek, 1500);
+		}
 	});
+
+	let peekTimer = 0;
+
+	function endPeek() {
+		if (ui.hover) {
+			peekTimer = setTimeout(endPeek, 1500);
+			return;
+		}
+		ui.peek = false;
+		refresh();
+	}
+
+	function startPeek() {
+		ui.peek = true;
+		clearTimeout(peekTimer);
+		peekTimer = setTimeout(endPeek, 4000);
+		refresh();
+	}
 
 	let keyboard = false;
 
@@ -1071,6 +1239,27 @@
 	}
 
 	document.addEventListener("keydown", (event) => {
+		if (keyboard && mode.name === "settings" && ui.capturingShortcut) {
+			event.preventDefault();
+			const name = event.code === "Space" ? "Space" : /^Key[A-Z]$/.test(event.code) ? event.code.slice(3) : /^Digit[0-9]$/.test(event.code) ? event.code.slice(5) : /^F([1-9]|1[0-9]|2[0-4])$/.test(event.code) ? event.code : null;
+			if (event.key === "Escape" || name) {
+				ui.capturingShortcut = false;
+				const modifiers = [event.ctrlKey && "Ctrl", event.altKey && "Alt", event.shiftKey && "Shift", event.metaKey && "Win"].filter(Boolean);
+				if (name && modifiers.length && !(modifiers.length === 1 && modifiers[0] === "Shift")) {
+					invoke("set_setting", { key: "pinShortcut", value: modifiers.concat(name).join("+") }).then((info) => {
+						if (info) {
+							settingsInfo = info;
+						}
+						currentKey = "";
+						refresh();
+					});
+				} else {
+					currentKey = "";
+					refresh();
+				}
+			}
+			return;
+		}
 		if (keyboard && mode.name === "settings" && event.key === "Escape") {
 			handleAction("back");
 			return;
@@ -1109,6 +1298,11 @@
 			const current = ui.selections[id] || [];
 			ui.selections[id] = question.multiSelect ? (current.includes(index) ? current.filter((value) => value !== index) : current.concat(index)) : [index];
 			apply(mode);
+			return;
+		}
+		const keyChoice = event.target.closest("[data-answer-key]");
+		if (keyChoice) {
+			answerKey(Number(keyChoice.dataset.answerKey));
 			return;
 		}
 		const setting = event.target.closest("[data-setting]");
@@ -1164,8 +1358,9 @@
 	}
 
 	function changeSetting(element) {
-		const key = element.dataset.setting;
-		const value = JSON.parse(element.dataset.value);
+		const key = element.dataset.setting === "quiet" ? "quietUntil" : element.dataset.setting;
+		const parsed = JSON.parse(element.dataset.value);
+		const value = element.dataset.setting === "quiet" ? quietUntil(parsed) : element.dataset.setting === "gameFollowOnly" ? !parsed : parsed;
 		const call = key === "language" ? invoke("set_language", { language: value }).then((info) => info && applyLocale(info).then(() => invoke("settings_info"))) : invoke("set_setting", { key, value });
 		call.then((info) => {
 			if (info) {
@@ -1182,6 +1377,17 @@
 		const session = mode.session;
 		if (action === "pin") {
 			ui.pinned = !ui.pinned;
+			refresh();
+			return;
+		}
+		if (action === "repository") {
+			invoke("open_repository");
+			return;
+		}
+		if (action === "shortcut") {
+			ui.capturingShortcut = !ui.capturingShortcut;
+			setKeyboard(ui.capturingShortcut);
+			currentKey = "";
 			refresh();
 			return;
 		}
@@ -1351,6 +1557,8 @@
 			invoke("ready");
 		} else if (tauri) {
 			tauri.event.listen("halo://snapshot", (event) => update(event.payload));
+			tauri.event.listen("halo://answer-key", (event) => answerKey(Number(event.payload)));
+			tauri.event.listen("halo://peek", startPeek);
 			tauri.event.listen("halo://pin", () => window.HaloIsland.togglePin());
 			invoke("ready");
 		} else if (window.HaloDemo) {

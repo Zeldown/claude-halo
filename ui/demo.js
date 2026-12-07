@@ -78,7 +78,7 @@
 	}
 
 	const PERMISSION = session("a", "Database migration", "blocking", {
-		blocking: { id: 11, kind: "permission", agentId: null, toolUseId: "t1", toolName: "Bash", detail: "npm publish --tag latest", message: null, toolInput: { command: "npm publish --tag latest" }, suggestions: [{ type: "addRules" }], at: BASE - 8000, answerable: true }
+		blocking: { id: 11, kind: "permission", agentId: null, toolUseId: "t1", toolName: "Bash", detail: "npm publish --tag latest", message: null, toolInput: { command: "npm publish --tag latest" }, suggestions: [{ type: "addRules" }], at: BASE - 8000, answerable: true, always: "Bash(npm publish *)" }
 	});
 	const ASK = session("b", "Dashboard design", "blocking", {
 		blocking: {
@@ -121,7 +121,10 @@
 		ask: { payload: { snapshot: snapshot([ASK, WORKING]), surface: "island" }, caption: "demo.ask" },
 		problem: { payload: { snapshot: snapshot([WORKING, REFACTO], { alerts: [RATE] }), surface: "island" }, caption: "demo.problem" },
 		done: { payload: { snapshot: snapshot([DONE]), surface: "island" }, caption: "demo.done" },
-		game: { payload: { snapshot: snapshot([PERMISSION]), surface: "gameAlert" }, caption: "demo.game" },
+		game: { payload: { snapshot: snapshot([Object.assign({}, PERMISSION, { blocking: Object.assign({}, PERMISSION.blocking, { answerable: false, handback: "game" }) })]), surface: "gameAlert" }, caption: "demo.game" },
+		"game-prompt": { payload: { snapshot: snapshot([PERMISSION]), surface: "gameAlert" }, caption: "demo.game" },
+		"game-ask": { payload: { snapshot: snapshot([ASK]), surface: "gameAlert" }, caption: "demo.game" },
+		"handback": { payload: { snapshot: snapshot([Object.assign({}, PERMISSION, { blocking: Object.assign({}, PERMISSION.blocking, { answerable: false, handback: "noWaitHook" }) })]), surface: "island" }, caption: "demo.game" },
 		"limit-notice": { payload: { snapshot: snapshot([WORKING], { alerts: [NOTICE], accounts: LIMITED }), surface: "island" }, caption: "demo.limitNotice" },
 		"limit-warning": { payload: { snapshot: snapshot([WORKING], { alerts: [WARNING], accounts: LIMITED }), surface: "island" }, caption: "demo.limitWarning" },
 		"limit-reached": { payload: { snapshot: snapshot([WORKING, REFACTO], { alerts: [REACHED], accounts: LIMITED, limitReached: true }), surface: "island" }, caption: "demo.limitReached" },
@@ -189,7 +192,7 @@
 
 	window.HaloDemo = {
 		STATES,
-		settings: { locale: { language: "fr", setting: null, languages: [{ code: "en", name: "English" }, { code: "fr", name: "Français" }] }, startup: true, answers: false, quiet: false, showInFullscreen: false, compactDetailed: false, holdSeconds: 90, plugins: [{ id: "dev.example.builds", name: "Builds", version: "1.0.0", enabled: true, crashed: false }, { id: "dev.example.reviews", name: "Reviews", version: "0.3.1", enabled: false, crashed: false }], version: "0.1.0" },
+		settings: { locale: { language: "fr", setting: null, languages: [{ code: "en", name: "English" }, { code: "fr", name: "Français" }] }, startup: true, answers: false, quietUntil: 0, gameFollowOnly: false, answerModifiers: "Ctrl+Alt", compactMode: "auto", holdSeconds: 90, pinShortcut: "Ctrl+Alt+Space", shortcutError: false, repository: "https://github.com/Zeldown/claude-halo", plugins: [{ id: "dev.example.builds", name: "Builds", version: "1.0.0", enabled: true, crashed: false }, { id: "dev.example.reviews", name: "Reviews", version: "0.3.1", enabled: false, crashed: false }], version: "0.1.0" },
 		pluginLocales: {
 			"dev.example.builds": {
 				en: { build: { title: "Build #{number}", open: "Open", reviews: "Reviews waiting for you", coverage: "Coverage", failed: "Deploy failed", logs: "View logs", retry: "Retry", passed: "Build passed" } },

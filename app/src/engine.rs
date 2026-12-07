@@ -97,7 +97,7 @@ impl Engine {
 			Input::Answer { blocking_id, decision, answers } => self.answer(blocking_id, decision, answers.as_ref()),
 			Input::ReleaseAll => {
 				let ids: Vec<u64> = self.waiting.keys().copied().collect();
-				ids.into_iter().fold(false, |changed, id| self.release(id) | changed)
+				ids.into_iter().fold(false, |changed, id| self.release(id, "game") | changed)
 			}
 			Input::PluginItems { plugin, name, priority, items } => {
 				let entries: Vec<PluginItem> = items.into_iter().map(|item| PluginItem { plugin: plugin.clone(), plugin_name: name.clone(), priority, item }).collect();
@@ -135,7 +135,7 @@ impl Engine {
 			}
 		}
 		let expired: Vec<u64> = self.waiting.iter().filter(|(_, waiting)| waiting.until <= now).map(|(id, _)| *id).collect();
-		let mut changed = expired.into_iter().fold(false, |changed, id| self.release(id) | changed);
+		let mut changed = expired.into_iter().fold(false, |changed, id| self.release(id, "timeout") | changed);
 		changed |= self.model.tick(now);
 		let before = self.notices.len();
 		self.notices.retain(|notice| now - notice.at < NOTICE_MS);
@@ -164,7 +164,7 @@ impl Engine {
 		};
 		let output = hook_output(blocking, decision, answers, &locale::t("hook.denied", &[]));
 		if output.is_none() {
-			return self.release(blocking_id);
+			return self.release(blocking_id, "terminal");
 		}
 		let Some(waiting) = self.waiting.remove(&blocking_id) else {
 			return false;
@@ -173,12 +173,12 @@ impl Engine {
 		self.model.resolve_blocking(&waiting.session_id, blocking_id)
 	}
 
-	fn release(&mut self, blocking_id: u64) -> bool {
+	fn release(&mut self, blocking_id: u64, reason: &str) -> bool {
 		let Some(waiting) = self.waiting.remove(&blocking_id) else {
 			return false;
 		};
 		let _ = waiting.responder.reply(&Reply { token: self.token.clone(), output: None });
-		self.model.mark_answerable(&waiting.session_id, blocking_id, false)
+		self.model.mark_handback(&waiting.session_id, blocking_id, reason)
 	}
 
 	fn ingest_envelope(&mut self, envelope: Envelope, responder: Option<Responder>, now: i64) -> bool {
@@ -207,6 +207,13 @@ impl Engine {
 				if event == HookEvent::SessionStart {
 					self.refresh_account(Path::new(&config_dir));
 				}
+				let skipped = envelope.payload.get("halo_skip").and_then(Value::as_str).map(str::to_owned);
+				if responder.is_none() && event.waits_for_decision(input.tool_name.as_deref()) {
+					let reason = skipped.unwrap_or_else(|| "noWaitHook".to_owned());
+					if let Some(id) = self.model.session(&input.session_id).and_then(|session| session.blocking.iter().filter(|blocking| blocking.agent_id == input.agent_id).map(|blocking| blocking.id).max()) {
+						self.model.mark_handback(&input.session_id, id, &reason);
+					}
+				}
 				if let Some(responder) = responder {
 					let blocking = self.model.session(&input.session_id).and_then(|session| {
 						let candidates = session.blocking.iter().filter(|blocking| blocking.agent_id == input.agent_id);
@@ -222,6 +229,9 @@ impl Engine {
 						}
 						None => {
 							let _ = responder.reply(&Reply { token: self.token.clone(), output: None });
+							if let Some(id) = blocking {
+								self.model.mark_handback(&input.session_id, id, "answersOff");
+							}
 						}
 					}
 				}
@@ -483,6 +493,33 @@ mod tests {
 		engine.tick(200_001);
 		assert!(second.recv_timeout(Duration::from_millis(300)).is_err());
 		assert!(engine.snapshot(200_001).sessions[0].blocking.as_ref().unwrap().answerable);
+	}
+
+	#[test]
+	fn every_handed_back_request_says_why() {
+		let name = format!("claude-halo-engine-{}-r", std::process::id());
+		let (mut engine, inputs) = harness(&name);
+		let reason = |engine: &Engine, session: &str| engine.snapshot(0).sessions.iter().find(|view| view.id == session).and_then(|view| view.blocking.as_ref()).and_then(|blocking| blocking.handback.clone());
+		engine.ingest(Input::Envelope(envelope(json!({ "hook_event_name": "PermissionRequest", "session_id": "old", "tool_name": "Bash" }), false), None), 1);
+		assert_eq!(reason(&engine, "old").as_deref(), Some("noWaitHook"));
+		engine.ingest(Input::Envelope(envelope(json!({ "hook_event_name": "PermissionRequest", "session_id": "bot", "tool_name": "Bash", "halo_skip": "agent" }), false), None), 2);
+		assert_eq!(reason(&engine, "bot").as_deref(), Some("agent"));
+		engine.ingest(Input::SetAnswers(false), 3);
+		let off = ask(&name, json!({ "hook_event_name": "PermissionRequest", "session_id": "off", "tool_name": "Bash" }));
+		engine.ingest(inputs.recv_timeout(Duration::from_secs(5)).unwrap(), 4);
+		assert!(off.recv_timeout(Duration::from_secs(5)).is_ok());
+		assert_eq!(reason(&engine, "off").as_deref(), Some("answersOff"));
+		engine.ingest(Input::SetAnswers(true), 5);
+		let game = ask(&name, json!({ "hook_event_name": "PermissionRequest", "session_id": "game", "tool_name": "Bash" }));
+		engine.ingest(inputs.recv_timeout(Duration::from_secs(5)).unwrap(), 6);
+		engine.ingest(Input::ReleaseAll, 7);
+		assert!(game.recv_timeout(Duration::from_secs(5)).is_ok());
+		assert_eq!(reason(&engine, "game").as_deref(), Some("game"));
+		let late = ask(&name, json!({ "hook_event_name": "PermissionRequest", "session_id": "late", "tool_name": "Bash" }));
+		engine.ingest(inputs.recv_timeout(Duration::from_secs(5)).unwrap(), 8);
+		engine.tick(8 + HOLD_MS);
+		assert!(late.recv_timeout(Duration::from_secs(5)).is_ok());
+		assert_eq!(reason(&engine, "late").as_deref(), Some("timeout"));
 	}
 
 	#[test]

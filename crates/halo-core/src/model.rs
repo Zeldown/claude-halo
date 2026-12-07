@@ -60,6 +60,8 @@ pub struct Blocking {
 	pub suggestions: Option<Value>,
 	pub at: i64,
 	pub answerable: bool,
+	pub always: Option<String>,
+	pub handback: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -484,6 +486,8 @@ impl Model {
 						suggestions: None,
 						at,
 						answerable: false,
+						always: None,
+						handback: None,
 					});
 				}
 			}
@@ -503,6 +507,8 @@ impl Model {
 					suggestions: input.permission_suggestions.clone(),
 					at,
 					answerable: false,
+					always: crate::decision::always_rule(&tool_name, input.tool_input.as_ref(), session.cwd.as_deref()).map(|rule| rule.label()),
+					handback: None,
 				});
 			}
 			HookEvent::PostToolUse | HookEvent::PostToolUseFailure | HookEvent::PermissionDenied => {
@@ -557,6 +563,8 @@ impl Model {
 								suggestions: None,
 								at,
 								answerable: false,
+								always: None,
+								handback: None,
 							});
 						}
 					}
@@ -575,6 +583,8 @@ impl Model {
 							suggestions: None,
 							at,
 							answerable: false,
+							always: None,
+							handback: None,
 						});
 					}
 					"elicitation_complete" | "elicitation_response" => {
@@ -669,6 +679,18 @@ impl Model {
 			return false;
 		};
 		blocking.answerable = answerable;
+		if answerable {
+			blocking.handback = None;
+		}
+		true
+	}
+
+	pub fn mark_handback(&mut self, session_id: &str, blocking_id: u64, reason: &str) -> bool {
+		let Some(blocking) = self.sessions.get_mut(session_id).and_then(|session| session.blocking.iter_mut().find(|blocking| blocking.id == blocking_id)) else {
+			return false;
+		};
+		blocking.answerable = false;
+		blocking.handback = Some(reason.to_owned());
 		true
 	}
 

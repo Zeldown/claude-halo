@@ -13,7 +13,7 @@
 	--red: #EB5757;
 	--desktop: transparent;
 }
-* { box-sizing: border-box; margin: 0; padding: 0; }
+* { box-sizing: border-box; margin: 0; padding: 0; outline: none; -webkit-tap-highlight-color: transparent; }
 html, body { width: 100%; height: 100%; }
 body { background: var(--desktop); font-family: "Inter", "Segoe UI Variable Text", sans-serif; color: var(--text); overflow: hidden; -webkit-font-smoothing: antialiased; user-select: none; cursor: default; }
 body.demo { --desktop: #474B53; }
@@ -80,9 +80,14 @@ body.demo.light { --desktop: #E4E5E8; }
 .settings .head .title { font-size: 13px; }
 .settings .head { gap: 8px; margin-left: -6px; }
 .prop { align-items: flex-start; padding: 8px 0; gap: 16px; }
-.prop-label { width: 200px; flex: none; font-size: 12.5px; font-weight: 500; color: var(--text-secondary); line-height: 28px; }
+.prop-label { width: 180px; flex: none; font-size: 12.5px; font-weight: 500; color: var(--text-secondary); line-height: 18px; padding-top: 5px; }
+.settings-body { max-height: 440px; overflow-y: auto; margin-right: -10px; padding-right: 10px; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.18) transparent; }
 .prop-value { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-height: 28px; }
-.prop-value .note { flex-basis: 100%; }
+.prop-value .note { flex-basis: 100%; line-height: 16px; }
+.prop.disabled .prop-label { color: var(--text-tertiary); }
+.shortcut { display: inline-flex; gap: 4px; align-items: center; border: none; background: transparent; padding: 2px; border-radius: 6px; cursor: pointer; }
+.shortcut:hover .kbd { color: var(--text); }
+.kbd.capture { color: var(--text); }
 .switch { width: 34px; height: 20px; border-radius: 10px; border: none; background: rgba(255, 255, 255, 0.14); position: relative; cursor: pointer; padding: 0; flex: none; }
 .switch i { position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 7px; background: var(--text); transition: transform 0.18s cubic-bezier(0.3, 0.7, 0.4, 1); }
 .switch.on { background: var(--accent); }
@@ -119,3 +124,9 @@ body.demo.light #caption { color: rgba(0, 0, 0, 0.6); }
 [data-toggle] { cursor: pointer; }
 .shake { animation: shake 0.36s cubic-bezier(0.36, 0.07, 0.19, 0.97); }
 @keyframes shake { 20% { transform: translateX(-4px); } 40% { transform: translateX(4px); } 60% { transform: translateX(-3px); } 80% { transform: translateX(2px); } }
+.game-prompt { padding: 12px 14px; }
+.game-prompt .ellipsis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.game-prompt .keys { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.key-choice { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 8px 0 4px; border: none; border-radius: 8px; background: var(--surface); cursor: pointer; font-family: inherit; }
+.key-choice:hover { background: rgba(255, 255, 255, 0.12); }
+.key-choice .meta { margin-left: 4px; color: var(--text); }

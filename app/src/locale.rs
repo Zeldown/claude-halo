@@ -13,14 +13,35 @@ use crate::platform;
 pub struct Settings {
 	pub language: Option<String>,
 	pub answers: bool,
-	pub quiet: bool,
-	pub show_in_fullscreen: bool,
-	pub compact_detailed: bool,
+	pub quiet_until: i64,
+	pub game_follow_only: bool,
+	pub answer_modifiers: String,
+	pub compact_mode: String,
 	pub hold_seconds: u32,
+	pub pin_shortcut: String,
 	pub wsl: Vec<WslInstall>,
 }
 
+pub const DEFAULT_SHORTCUT: &str = "Ctrl+Alt+Space";
+pub const DEFAULT_ANSWER_MODIFIERS: &str = "Ctrl+Alt";
+
 impl Settings {
+	pub fn answer_modifiers(&self) -> &str {
+		if self.answer_modifiers.is_empty() {
+			DEFAULT_ANSWER_MODIFIERS
+		} else {
+			&self.answer_modifiers
+		}
+	}
+
+	pub fn shortcut(&self) -> &str {
+		if self.pin_shortcut.is_empty() {
+			DEFAULT_SHORTCUT
+		} else {
+			&self.pin_shortcut
+		}
+	}
+
 	pub fn hold_ms(&self) -> i64 {
 		if self.hold_seconds == 0 {
 			90_000

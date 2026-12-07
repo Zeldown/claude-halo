@@ -3,6 +3,7 @@
 		hidden: { w: 64, h: 8, r: 4 },
 		idle: { w: 108, h: 8, r: 4 },
 		game: { w: 38, h: 38, r: 19 },
+		gamePrompt: { w: 440, h: 0, r: 22 },
 		compact: { w: 360, h: 38, r: 19 },
 		multi: { w: 372, h: 38, r: 19 },
 		done: { w: 320, h: 38, r: 19 },
@@ -47,6 +48,9 @@
 		const sessions = snapshot.sessions.filter((session) => !session.ended || session.problem);
 		const blocked = sessions.find((session) => session.urgency === "blocking" && session.blocking);
 		if (ui.surface === "gameAlert") {
+			if (blocked && blocked.blocking.answerable && ["permission", "question"].includes(blocked.blocking.kind)) {
+				return { name: "gamePrompt", session: blocked };
+			}
 			return { name: "game", session: blocked, alert: blocked ? null : snapshot.alerts.find((candidate) => candidate.kind === "rateLimit") };
 		}
 		if (blocked && !ui.pinned && !ui.dismissed.includes(blocked.blocking.id)) {

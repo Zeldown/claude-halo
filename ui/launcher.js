@@ -7,13 +7,16 @@
 	const INSTALL_COMMAND = "irm https://claude.ai/install.ps1 | iex";
 	const UPDATE_COMMAND = "claude update";
 	const HISTORY_LIMIT = 50;
+	const EFFORTS = { low: "bar.effort.low", medium: "bar.effort.medium", high: "bar.effort.high", xhigh: "bar.effort.xhigh", max: "bar.effort.max" };
 
 	let tr = new Translator("en", {});
 	let data = { sessions: [], history: [], projects: [], claude: { state: "ready" }, shortcut: "", now: Date.now() };
 	let state = fresh();
+	let conversation = null;
+	let choice = { model: null, effort: null };
 
 	function fresh() {
-		return { query: "", prefix: null, selected: 0, panel: false, panelSelected: 0, recall: -1 };
+		return { query: "", prefix: null, selected: 0, panel: false, panelSelected: 0, recall: -1, view: "list", picker: false, pickerModel: 0, pickerEffort: 0 };
 	}
 
 	const t = (key, values) => tr.t(key, values);
@@ -24,6 +27,9 @@
 	const ICONS = {
 		logo: () => svg("<rect x=\"1.75\" y=\"2.75\" width=\"12.5\" height=\"10.5\" rx=\"3\"/><rect x=\"5\" y=\"5\" width=\"6\" height=\"2\" rx=\"1\" fill=\"currentColor\" stroke=\"none\"/>"),
 		search: () => svg("<circle cx=\"7\" cy=\"7\" r=\"4.25\"/><path d=\"M10.25 10.25 L13.5 13.5\"/>"),
+		chat: () => svg("<path d=\"M3 3.5 H13 V10.5 H8.6 L5.6 13 V10.5 H3 Z\"/>"),
+		stop: () => svg("<circle cx=\"8\" cy=\"8\" r=\"6.25\"/><rect x=\"5.75\" y=\"5.75\" width=\"4.5\" height=\"4.5\" rx=\"0.75\" fill=\"currentColor\" stroke=\"none\"/>"),
+		gauge: () => svg("<path d=\"M2.6 11.5 A5.75 5.75 0 1 1 13.4 11.5\"/><path d=\"M8 9.2 L11 6.2\"/>"),
 		terminal: () => svg("<rect x=\"1.75\" y=\"2.75\" width=\"12.5\" height=\"10.5\" rx=\"2\"/><path d=\"M4.75 6.5 L6.75 8 L4.75 9.5 M8.25 10 H11\"/>"),
 		folder: () => svg("<path d=\"M2 4.5 C2 3.95 2.45 3.5 3 3.5 H6.2 L7.7 5 H13 C13.55 5 14 5.45 14 6 V12 C14 12.55 13.55 13 13 13 H3 C2.45 13 2 12.55 2 12 Z\"/>"),
 		clock: () => svg("<circle cx=\"8\" cy=\"8\" r=\"6\"/><path d=\"M8 4.75 V8 L10.25 9.5\"/>"),
@@ -118,6 +124,18 @@
 		}));
 	}
 
+	function claudeItems(query) {
+		const ready = data.claude && data.claude.state === "ready";
+		const items = [];
+		if (query.trim()) {
+			items.push({ kind: "ask", icon: ICONS.chat(), title: t("bar.ask.title"), sub: query.trim(), primary: { label: t("bar.ask.action"), run: () => startQuestion(query.trim()), disabled: !ready }, more: [] });
+		}
+		if (conversation) {
+			items.push({ kind: "answer", icon: conversation.status === "streaming" ? ICONS.spinner() : ICONS.chat(), title: conversation.turns[0].text, sub: t("bar.ask.current"), primary: { label: t("bar.ask.open"), run: () => showAnswer() }, more: [] });
+		}
+		return items;
+	}
+
 	function helpItems() {
 		return [
 			{ key: [">"], title: t("bar.help.commands"), prefix: ">" },
@@ -154,12 +172,14 @@
 		}
 		if (!query.trim()) {
 			return [
+				{ label: t("bar.group.claude"), items: claudeItems(query) },
 				{ label: t("bar.group.sessions"), items: sessionItems() },
 				{ label: t("bar.group.recent"), items: historyItems().slice(0, 5) },
 				{ label: t("bar.group.commands"), items: commands().slice(0, 3) }
 			];
 		}
 		return [
+			{ label: t("bar.group.claude"), items: claudeItems(query) },
 			{ label: t("bar.group.sessions"), items: filter(sessionItems(), 5) },
 			{ label: t("bar.group.history"), items: filter(historyItems(), 6) },
 			{ label: t("bar.group.projects"), items: filter(projectItems(), 4) },
@@ -201,13 +221,180 @@
 		return "<div class=\"empty\"><div class=\"glyph\">" + glyph + "</div><h2>" + escape(query.trim() ? t("bar.empty.title", { query: query.trim() }) : t("bar.empty.nothing")) + "</h2><p>" + escape(t("bar.empty.hint")) + "</p></div>";
 	}
 
+	function modelLabel() {
+		const models = data.models || [];
+		const model = models.find((entry) => entry.value === choice.model);
+		const name = model ? model.displayName : t("bar.model.default");
+		return choice.effort ? t("bar.model.withEffort", { model: name, effort: t(EFFORTS[choice.effort]) }) : name;
+	}
+
+	function modelChip() {
+		const warn = data.limit !== null && data.limit !== undefined && data.limit >= 80;
+		return "<button class=\"chip model" + (warn ? " warn" : "") + "\" data-picker title=\"" + escape(t("bar.model.change")) + "\">" + (warn ? ICONS.gauge() : "") + "<span>" + escape(modelLabel()) + "</span>" + keys([t("bar.key.ctrl"), "M"]) + "</button>";
+	}
+
+	function pickerHtml() {
+		const models = data.models || [];
+		const model = models[state.pickerModel];
+		const efforts = model ? model.efforts : [];
+		let html = "<div class=\"overlay picker\" role=\"dialog\">";
+		if (data.limit !== null && data.limit !== undefined && data.limit >= 80) {
+			html += "<div class=\"head warn\">" + escape(t("bar.model.limit", { percent: Math.round(data.limit), time: data.limitResets ? tr.time(data.limitResets) : "—" })) + "</div>";
+		}
+		html += "<div class=\"list\">" + [{ value: null, displayName: t("bar.model.default"), description: t("bar.model.defaultHint") }].concat(models.filter((entry) => entry.value !== "default")).map((entry, index) => "<div class=\"row" + (index === state.pickerModel ? " selected" : "") + "\" data-model-index=\"" + index + "\"><span class=\"rtitle\">" + escape(entry.displayName) + "</span><span class=\"rsub\">" + escape(entry.description || "") + "</span></div>").join("") + "</div>";
+		if (efforts.length && state.pickerModel > 0) {
+			html += "<div class=\"efforts\">" + [null].concat(efforts).map((level, index) => "<button class=\"" + (index === state.pickerEffort ? "on" : "") + "\" data-effort-index=\"" + index + "\">" + escape(level ? t(EFFORTS[level]) : t("bar.model.effortDefault")) + "</button>").join("") + "</div>";
+		}
+		return html + "<div class=\"hint\">" + keys(["↑", "↓"]) + "<span>" + escape(t("bar.model.pickModel")) + "</span>" + keys(["←", "→"]) + "<span>" + escape(t("bar.model.pickEffort")) + "</span></div></div>";
+	}
+
+	function pickerModels() {
+		return [{ value: null, efforts: [] }].concat((data.models || []).filter((entry) => entry.value !== "default"));
+	}
+
+	function markdown(text) {
+		const blocks = String(text || "").split(/```/);
+		return blocks.map((block, index) => {
+			if (index % 2 === 1) {
+				return "<pre class=\"code\">" + escape(block.replace(/^[a-zA-Z0-9_-]*\n/, "").replace(/\n$/, "")) + "</pre>";
+			}
+			return block.split(/\n{2,}/).filter((part) => part.trim()).map((part) => {
+				const lines = part.split("\n");
+				if (lines.every((line) => /^\s*([-*]|\d+\.)\s+/.test(line))) {
+					const ordered = /^\s*\d+\./.test(lines[0]);
+					return "<" + (ordered ? "ol" : "ul") + ">" + lines.map((line) => "<li>" + inline(line.replace(/^\s*([-*]|\d+\.)\s+/, "")) + "</li>").join("") + "</" + (ordered ? "ol" : "ul") + ">";
+				}
+				if (/^#{1,6}\s/.test(part)) {
+					return "<p><b>" + inline(part.replace(/^#{1,6}\s+/, "")) + "</b></p>";
+				}
+				return "<p>" + lines.map(inline).join("<br>") + "</p>";
+			}).join("");
+		}).join("");
+	}
+
+	function inline(text) {
+		return escape(text).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1");
+	}
+
+	function renderAnswer() {
+		const statuses = { streaming: ["bar.answer.streaming", "accent"], done: ["bar.answer.done", "green"], error: ["bar.answer.error", "red"], stopped: ["bar.answer.stopped", "text-tertiary"] };
+		const [label, tone] = statuses[conversation.status];
+		let html = "<div class=\"input\"><span class=\"lead\">" + ICONS.chat() + "</span><input id=\"query\" type=\"text\" spellcheck=\"false\" autocomplete=\"off\" aria-label=\"" + escape(t("bar.answer.followUp")) + "\" placeholder=\"" + escape(t(conversation.status === "streaming" ? "bar.answer.wait" : "bar.answer.followUp")) + "\"><span class=\"trail\">" + modelChip() + "</span></div><div class=\"divider\"></div>";
+		html += "<div class=\"content answer\" id=\"answer\" aria-live=\"polite\"><div class=\"state\"><span class=\"status\" style=\"color: var(--" + tone + ");\">" + escape(t(label)) + "</span>" + (conversation.model ? "<span>" + escape(conversation.model) + "</span>" : "") + "</div>";
+		for (const turn of conversation.turns) {
+			if (turn.role === "user") {
+				html += "<div class=\"msg-user\">" + escape(turn.text) + "</div>";
+			} else {
+				html += "<div class=\"msg-ai\">" + turn.tools.map((tool) => "<div class=\"step\">" + ICONS.search() + "<span class=\"text\">" + escape(tool.name + (tool.detail ? " · " + tool.detail : "")) + "</span></div>").join("") + "<div class=\"prose\">" + markdown(turn.text) + (conversation.status === "streaming" && turn === conversation.turns[conversation.turns.length - 1] ? "<span class=\"cursor\"></span>" : "") + "</div>" + (turn.error ? "<div class=\"notice\"><span class=\"text\">" + escape(turn.error) + "</span></div>" : "") + "</div>";
+			}
+		}
+		html += "</div>";
+		if (state.picker) {
+			html += pickerHtml();
+		}
+		html += "<div class=\"footer\"><span class=\"ctx\">" + ICONS.logo() + "<span class=\"text\">" + escape(t("bar.answer.readOnly")) + "</span></span>";
+		html += conversation.status === "streaming" ? "<button class=\"act\" data-stop>" + escape(t("bar.answer.stop")) + keys([t("bar.key.ctrl"), "."]) + "</button>" : "<button class=\"act\" data-follow>" + escape(t("bar.answer.send")) + keys(["↵"]) + "</button>";
+		html += "<span class=\"vsep\"></span><button class=\"act secondary\" data-back>" + escape(t("bar.answer.back")) + keys([t("bar.key.esc")]) + "</button></div>";
+		const previous = document.getElementById("query");
+		const typed = previous ? previous.value : "";
+		const scroller = document.getElementById("answer");
+		const stuck = !scroller || scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 24;
+		bar.innerHTML = html;
+		const input = document.getElementById("query");
+		input.value = typed;
+		input.focus();
+		const content = document.getElementById("answer");
+		if (stuck) {
+			content.scrollTop = content.scrollHeight;
+		}
+	}
+
+	function showAnswer() {
+		state.view = "answer";
+		state.panel = false;
+		render();
+	}
+
+	function startQuestion(text) {
+		rememberInput();
+		conversation = { id: null, status: "streaming", model: null, turns: [{ role: "user", text }, { role: "assistant", text: "", tools: [] }] };
+		showAnswer();
+		invoke("ask_start", { text, model: choice.model, effort: choice.effort }).then((id) => {
+			if (id) {
+				conversation.id = id;
+			} else {
+				conversation.status = "error";
+				conversation.turns[1].error = t("bar.answer.failed");
+				render();
+			}
+		});
+	}
+
+	function followUp(text) {
+		if (!conversation || conversation.status === "streaming" || !text.trim()) {
+			return;
+		}
+		conversation.status = "streaming";
+		conversation.turns.push({ role: "user", text: text.trim() }, { role: "assistant", text: "", tools: [] });
+		document.getElementById("query").value = "";
+		render();
+		invoke("ask_send", { id: conversation.id, text: text.trim() }).then((sent) => {
+			if (!sent) {
+				conversation.status = "error";
+				conversation.turns[conversation.turns.length - 1].error = t("bar.answer.failed");
+				render();
+			}
+		});
+	}
+
+	function stopQuestion() {
+		if (conversation && conversation.status === "streaming" && conversation.id) {
+			invoke("ask_stop", { id: conversation.id });
+			conversation.status = "stopped";
+			render();
+		}
+	}
+
+	function receive(payload) {
+		if (!conversation || payload.id !== conversation.id) {
+			return;
+		}
+		const event = payload.event;
+		const turn = conversation.turns[conversation.turns.length - 1];
+		if (event.kind === "init") {
+			const known = (data.models || []).find((entry) => entry.value !== "default" && (entry.value === choice.model || entry.resolved === event.model));
+			conversation.model = [known ? known.displayName : event.model, choice.effort ? t(EFFORTS[choice.effort]) : null].filter(Boolean).join(" · ");
+		} else if (event.kind === "text") {
+			turn.text += event.text || "";
+		} else if (event.kind === "tools") {
+			turn.tools = turn.tools.concat(event.tools);
+		} else if (event.kind === "result") {
+			conversation.status = event.error ? "error" : "done";
+			if (event.error) {
+				turn.error = event.text || t("bar.answer.failed");
+			} else if (!turn.text && event.text) {
+				turn.text = event.text;
+			}
+		} else if (event.kind === "closed" && conversation.status === "streaming") {
+			conversation.status = "error";
+			turn.error = t("bar.answer.failed");
+		}
+		if (state.view === "answer") {
+			render();
+		}
+	}
+
 	function render() {
+		if (state.view === "answer" && conversation) {
+			renderAnswer();
+			return;
+		}
 		const list = groups();
 		const items = visibleItems(list);
 		state.selected = Math.max(0, Math.min(state.selected, items.length - 1));
 		const current = items[state.selected];
 		const prefixChip = state.prefix ? "<span class=\"chip\">" + ({ ">": ICONS.command(), "@": ICONS.at(), "#": ICONS.hash(), "?": ICONS.help() })[state.prefix] + "<span>" + escape(t({ ">": "bar.prefix.commands", "@": "bar.prefix.projects", "#": "bar.prefix.history", "?": "bar.prefix.help" }[state.prefix])) + "</span></span>" : "";
-		let html = "<div class=\"input\"><span class=\"lead\">" + ICONS.search() + "</span>" + prefixChip + "<input id=\"query\" type=\"text\" spellcheck=\"false\" autocomplete=\"off\" role=\"combobox\" aria-expanded=\"true\" aria-controls=\"results\" aria-label=\"" + escape(t("bar.input.label")) + "\" placeholder=\"" + escape(t(state.prefix ? "bar.input.filter" : "bar.input.placeholder")) + "\"></div><div class=\"divider\"></div>";
+		let html = "<div class=\"input\"><span class=\"lead\">" + ICONS.search() + "</span>" + prefixChip + "<input id=\"query\" type=\"text\" spellcheck=\"false\" autocomplete=\"off\" role=\"combobox\" aria-expanded=\"true\" aria-controls=\"results\" aria-label=\"" + escape(t("bar.input.label")) + "\" placeholder=\"" + escape(t(state.prefix ? "bar.input.filter" : "bar.input.placeholder")) + "\"><span class=\"trail\">" + (state.prefix ? "" : modelChip()) + "</span></div><div class=\"divider\"></div>";
 		html += "<div class=\"content\" id=\"results\" role=\"listbox\">";
 		const notice = !state.prefix && claudeNotice();
 		if (notice) {
@@ -227,6 +414,9 @@
 			html += emptyHtml(state.query);
 		}
 		html += "</div>";
+		if (state.picker) {
+			html += pickerHtml();
+		}
 		if (state.panel && current && current.more.length) {
 			html += "<div class=\"overlay\" role=\"menu\"><div class=\"head\">" + escape(current.title) + "</div><div class=\"list\">" + [{ icon: current.icon || ICONS.command(), label: current.primary.label }].concat(current.more).map((action, index) => "<div class=\"row" + (index === state.panelSelected ? " selected" : "") + "\" role=\"menuitem\" data-action-index=\"" + index + "\"><span class=\"ricon\">" + action.icon + "</span><span class=\"rtitle\">" + escape(action.label) + "</span><span class=\"rspace\"></span>" + (index === 0 ? keys(["↵"]) : "") + "</div>").join("") + "</div></div>";
 		}
@@ -348,7 +538,61 @@
 		render();
 	});
 
+	function pickerKey(event) {
+		const models = pickerModels();
+		const efforts = [null].concat(models[state.pickerModel].efforts);
+		if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+			state.pickerModel = (state.pickerModel + (event.key === "ArrowDown" ? 1 : -1) + models.length) % models.length;
+			state.pickerEffort = 0;
+		} else if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+			state.pickerEffort = (state.pickerEffort + (event.key === "ArrowRight" ? 1 : -1) + efforts.length) % efforts.length;
+		} else if (event.key === "Enter") {
+			choice = { model: models[state.pickerModel].value, effort: efforts[state.pickerEffort] };
+			state.picker = false;
+		} else if (event.key === "Escape") {
+			state.picker = false;
+		} else {
+			return false;
+		}
+		event.preventDefault();
+		render();
+		return true;
+	}
+
+	function openPicker() {
+		const models = pickerModels();
+		state.pickerModel = Math.max(0, models.findIndex((entry) => entry.value === choice.model));
+		state.pickerEffort = Math.max(0, [null].concat(models[state.pickerModel].efforts).indexOf(choice.effort));
+		state.picker = !state.picker;
+		state.panel = false;
+		render();
+	}
+
 	document.addEventListener("keydown", (event) => {
+		if (event.key === "m" && event.ctrlKey) {
+			event.preventDefault();
+			openPicker();
+			return;
+		}
+		if (state.picker && pickerKey(event)) {
+			return;
+		}
+		if (event.key === "." && event.ctrlKey) {
+			event.preventDefault();
+			stopQuestion();
+			return;
+		}
+		if (state.view === "answer" && conversation) {
+			if (event.key === "Enter") {
+				event.preventDefault();
+				followUp(document.getElementById("query").value);
+			} else if (event.key === "Escape") {
+				event.preventDefault();
+				state.view = "list";
+				render();
+			}
+			return;
+		}
 		const item = currentItem();
 		if (event.key === "k" && event.ctrlKey) {
 			event.preventDefault();
@@ -429,6 +673,38 @@
 	});
 
 	bar.addEventListener("click", (event) => {
+		if (event.target.closest("[data-picker]")) {
+			openPicker();
+			return;
+		}
+		const modelRow = event.target.closest("[data-model-index]");
+		if (modelRow) {
+			state.pickerModel = Number(modelRow.dataset.modelIndex);
+			state.pickerEffort = 0;
+			render();
+			return;
+		}
+		const effortButton = event.target.closest("[data-effort-index]");
+		if (effortButton) {
+			const models = pickerModels();
+			choice = { model: models[state.pickerModel].value, effort: [null].concat(models[state.pickerModel].efforts)[Number(effortButton.dataset.effortIndex)] };
+			state.picker = false;
+			render();
+			return;
+		}
+		if (event.target.closest("[data-stop]")) {
+			stopQuestion();
+			return;
+		}
+		if (event.target.closest("[data-follow]")) {
+			followUp(document.getElementById("query").value);
+			return;
+		}
+		if (event.target.closest("[data-back]")) {
+			state.view = "list";
+			render();
+			return;
+		}
 		const item = currentItem();
 		const actionRow = event.target.closest("[data-action-index]");
 		if (actionRow && item) {
@@ -474,6 +750,18 @@
 			data = value;
 			state = fresh();
 			render();
+		},
+		simulate(question, events, picked) {
+			choice = picked || choice;
+			conversation = { id: 1, status: "streaming", model: null, turns: [{ role: "user", text: question }, { role: "assistant", text: "", tools: [] }] };
+			state.view = "answer";
+			for (const event of events) {
+				receive({ id: 1, event });
+			}
+			render();
+		},
+		picker() {
+			openPicker();
 		}
 	};
 
@@ -488,6 +776,7 @@
 				render();
 			});
 			tauri.event.listen("launcher://open", open);
+			tauri.event.listen("launcher://stream", (event) => receive(event.payload));
 			render();
 		} else {
 			tr = await loadTranslator([params.get("lang"), navigator.language]);

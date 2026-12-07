@@ -313,7 +313,8 @@
 			"history": "History",
 			"projects": "Projects",
 			"commands": "Commands",
-			"help": "Prefixes and shortcuts"
+			"help": "Prefixes and shortcuts",
+			"claude": "Claude"
 		},
 		"session": {
 			"waiting": "Waiting for you",
@@ -370,6 +371,42 @@
 		"footer": {
 			"version": "Claude Code {version} · Windows",
 			"noClaude": "Claude Code not found"
+		},
+		"ask": {
+			"title": "Ask Claude",
+			"action": "Ask",
+			"current": "answer in progress",
+			"open": "Open the answer"
+		},
+		"model": {
+			"default": "Account default",
+			"defaultHint": "your account's model and effort",
+			"withEffort": "{model} · {effort}",
+			"change": "Choose the model and effort",
+			"limit": "Limit at {percent}% · resets at {time}",
+			"pickModel": "model",
+			"pickEffort": "effort",
+			"effortDefault": "Default"
+		},
+		"effort": {
+			"low": "low",
+			"medium": "medium",
+			"high": "high",
+			"xhigh": "extra high",
+			"max": "max"
+		},
+		"answer": {
+			"streaming": "Claude is answering…",
+			"done": "Answer complete",
+			"error": "Failed",
+			"stopped": "Stopped",
+			"followUp": "Ask a follow-up…",
+			"wait": "Claude is answering…",
+			"readOnly": "Read and web only",
+			"stop": "Stop",
+			"send": "Send",
+			"back": "Back",
+			"failed": "Claude Code could not answer. Try again, or check that Claude Code is signed in."
 		}
 	},
 	"claudeCode": {

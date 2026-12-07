@@ -313,7 +313,8 @@
 			"history": "Historique",
 			"projects": "Projets",
 			"commands": "Commandes",
-			"help": "Préfixes et raccourcis"
+			"help": "Préfixes et raccourcis",
+			"claude": "Claude"
 		},
 		"session": {
 			"waiting": "Attend ta réponse",
@@ -370,6 +371,42 @@
 		"footer": {
 			"version": "Claude Code {version} · Windows",
 			"noClaude": "Claude Code introuvable"
+		},
+		"ask": {
+			"title": "Demander à Claude",
+			"action": "Demander",
+			"current": "réponse en cours",
+			"open": "Ouvrir la réponse"
+		},
+		"model": {
+			"default": "Défaut du compte",
+			"defaultHint": "le modèle et l'effort de ton compte",
+			"withEffort": "{model} · {effort}",
+			"change": "Choisir le modèle et l'effort",
+			"limit": "Limite à {percent} % · réinitialisation à {time}",
+			"pickModel": "modèle",
+			"pickEffort": "effort",
+			"effortDefault": "Défaut"
+		},
+		"effort": {
+			"low": "faible",
+			"medium": "moyen",
+			"high": "élevé",
+			"xhigh": "très élevé",
+			"max": "max"
+		},
+		"answer": {
+			"streaming": "Claude répond…",
+			"done": "Réponse terminée",
+			"error": "Échec",
+			"stopped": "Arrêtée",
+			"followUp": "Poser une question de suivi…",
+			"wait": "Claude répond…",
+			"readOnly": "Lecture et web seulement",
+			"stop": "Arrêter",
+			"send": "Envoyer",
+			"back": "Retour",
+			"failed": "Claude Code n'a pas pu répondre. Réessaie, ou vérifie la connexion de Claude Code."
 		}
 	},
 	"claudeCode": {

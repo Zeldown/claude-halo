@@ -63,6 +63,9 @@ pub struct LauncherData {
 	history: Vec<HistoryEntry>,
 	projects: Vec<String>,
 	claude: ClaudeInfo,
+	models: Vec<crate::ask::ModelInfo>,
+	limit: Option<f64>,
+	limit_resets: Option<i64>,
 	shortcut: String,
 	now: i64,
 }
@@ -246,8 +249,10 @@ fn detect_claude() -> ClaudeInfo {
 }
 
 #[tauri::command]
-pub fn launcher_data(launcher: State<'_, Arc<Launcher>>, shared: State<'_, Arc<Shared>>) -> LauncherData {
+pub fn launcher_data(launcher: State<'_, Arc<Launcher>>, shared: State<'_, Arc<Shared>>, questions: State<'_, Arc<crate::ask::Questions>>) -> LauncherData {
 	let now = now_ms();
+	let accounts = shared.latest.lock().ok().and_then(|latest| latest.as_ref().map(|payload| payload.snapshot.accounts.clone())).unwrap_or_default();
+	let tightest = accounts.iter().flat_map(|account| [account.five_hour, account.seven_day]).flatten().max_by(|left, right| left.percent.total_cmp(&right.percent));
 	let sessions: Vec<LauncherSession> = shared
 		.latest
 		.lock()
@@ -274,7 +279,7 @@ pub fn launcher_data(launcher: State<'_, Arc<Launcher>>, shared: State<'_, Arc<S
 			projects.push(cwd);
 		}
 	}
-	LauncherData { sessions, history, projects, claude: launcher.claude_info(), shortcut: launcher.shortcut.lock().map(|shortcut| shortcut.clone()).unwrap_or_default(), now }
+	LauncherData { sessions, history, projects, claude: launcher.claude_info(), models: crate::ask::models(&questions), limit: tightest.map(|limit| limit.percent), limit_resets: tightest.and_then(|limit| limit.resets_at), shortcut: launcher.shortcut.lock().map(|shortcut| shortcut.clone()).unwrap_or_default(), now }
 }
 
 #[tauri::command]

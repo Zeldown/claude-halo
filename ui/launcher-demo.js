@@ -22,6 +22,14 @@
 		],
 		projects: ["C:\\Users\\dev\\git\\claude-halo", "C:\\Users\\dev\\git\\api-server", "C:\\Users\\dev\\git\\web-app", "C:\\Users\\dev\\git\\docs-site"],
 		claude: READY,
+		models: [
+			{ value: "default", displayName: "Default (recommended)", description: "Opus 5.5 · Best for everyday, complex tasks", efforts: ["low", "medium", "high", "xhigh", "max"] },
+			{ value: "opus", displayName: "Opus 5.5", resolved: "claude-opus-5-5", description: "For complex work and everyday tasks", efforts: ["low", "medium", "high", "xhigh", "max"] },
+			{ value: "sonnet", displayName: "Sonnet 5.5", description: "Most efficient for simpler tasks", efforts: ["low", "medium", "high", "xhigh", "max"] },
+			{ value: "haiku", displayName: "Haiku 5.5", description: "Fastest for quick answers", efforts: ["low", "medium", "high"] }
+		],
+		limit: 42,
+		limitResets: NOW + 7200000,
 		shortcut: "Alt+Space",
 		now: NOW
 	};
@@ -38,7 +46,12 @@
 		missing: { data: Object.assign({}, DATA, { claude: { state: "missing", version: null, path: null } }) },
 		"signed-out": { data: Object.assign({}, DATA, { claude: Object.assign({}, READY, { state: "signedOut" }) }) },
 		outdated: { data: Object.assign({}, DATA, { claude: { state: "outdated", version: "2.0.9 (Claude Code)", path: READY.path } }) },
-		blank: { data: Object.assign({}, DATA, { sessions: [], history: [], projects: [] }) }
+		blank: { data: Object.assign({}, DATA, { sessions: [], history: [], projects: [] }) },
+		ask: { data: DATA, query: "how do I undo the last commit" },
+		picker: { data: Object.assign({}, DATA, { limit: 86 }), picker: true },
+		streaming: { data: DATA, answer: { question: "How do I undo the last commit without losing my changes?", choice: { model: "opus", effort: "high" }, events: [{ kind: "init", model: "claude-opus-5-5" }, { kind: "text", text: "Use a soft reset: it moves the branch back one commit and keeps your changes staged.\n\n```\ngit reset --soft HEAD~1\n```\n\nThen you can" }] } },
+		answered: { data: DATA, answer: { question: "How do I undo the last commit without losing my changes?", events: [{ kind: "init", model: "claude-opus-5-5" }, { kind: "tools", tools: [{ name: "WebSearch", detail: "git reset soft vs mixed" }] }, { kind: "text", text: "Use a **soft reset**: it moves the branch back one commit and keeps your changes staged.\n\n```\ngit reset --soft HEAD~1\n```\n\n- `--soft` keeps changes staged\n- `--mixed` keeps them unstaged\n- `--hard` throws them away\n\nIf the commit is already pushed, prefer `git revert`." }, { kind: "result", error: false }] } },
+		failed: { data: DATA, answer: { question: "Summarize the release notes", events: [{ kind: "result", error: true, text: "Claude Code could not answer. Try again, or check that Claude Code is signed in." }] } }
 	};
 
 	function type(text) {
@@ -72,6 +85,12 @@
 			}
 			if (state.panel) {
 				press("k", true);
+			}
+			if (state.picker) {
+				launcher.picker();
+			}
+			if (state.answer) {
+				launcher.simulate(state.answer.question, state.answer.events, state.answer.choice);
 			}
 		}
 	};

@@ -142,7 +142,7 @@
 		"pluginNotice": "Une confirmation brève envoyée par un plugin"
 	},
 	"cli": {
-		"usage": "usage : claude-halo setup [--dry-run] [--no-startup] | teardown [--dry-run] [--keep-data] | hook [--wait] | tap | install [--dry-run] [--exe <chemin>] | uninstall [--dry-run] | replay <transcript> | collect | demo | plugin install|update|enable|disable|remove|list",
+		"usage": "usage : claude-halo setup [--dry-run] [--no-startup] | teardown [--dry-run] [--keep-data] | hook [--wait] | tap | install [--dry-run] [--exe <chemin>] [--settings <fichier>] [--answers] | uninstall [--dry-run] | replay <transcript> | collect | demo | plugin install|update|enable|disable|remove|list",
 		"unreadable": "{path} illisible, non modifié : {error}",
 		"unchanged": "{path} : aucun changement",
 		"simulated": "{path} : simulation, rien n'est écrit",

@@ -151,13 +151,21 @@ pub fn tap() -> i32 {
 	0
 }
 
-fn settings_changes(install: bool, exe: &Path) -> Vec<(Change, Option<String>)> {
-	config_dirs()
+pub struct Target {
+	pub settings: Option<PathBuf>,
+	pub answers: bool,
+}
+
+fn settings_changes(install: bool, exe: &Path, target: &Target) -> Vec<(Change, Option<String>)> {
+	let files = match &target.settings {
+		Some(file) => vec![file.clone()],
+		None => config_dirs().into_iter().map(|directory| directory.join("settings.json")).collect(),
+	};
+	files
 		.into_iter()
-		.map(|directory| {
-			let path = directory.join("settings.json");
+		.map(|path| {
 			let text = fs::read_to_string(&path).unwrap_or_default();
-			let plan = if install { plan_install(&path, &text, exe, locale::settings().answers) } else { plan_uninstall(&path, &text) };
+			let plan = if install { plan_install(&path, &text, exe, target.answers) } else { plan_uninstall(&path, &text) };
 			match plan {
 				Ok(change) => (change, None),
 				Err(error) => (Change { path: path.clone(), before: text.clone(), after: text }, Some(format!("{error:?}"))),
@@ -166,11 +174,11 @@ fn settings_changes(install: bool, exe: &Path) -> Vec<(Change, Option<String>)> 
 		.collect()
 }
 
-pub fn install(install: bool, dry_run: bool, exe: Option<PathBuf>) -> i32 {
+pub fn install(install: bool, dry_run: bool, exe: Option<PathBuf>, target: &Target) -> i32 {
 	let exe = exe.unwrap_or_else(installed_exe);
 	let stamp = platform::local_stamp();
 	let mut status = 0;
-	for (change, error) in settings_changes(install, &exe) {
+	for (change, error) in settings_changes(install, &exe, target) {
 		if let Some(error) = error {
 			locale::warn("cli.unreadable", &[("path", &change.path.display()), ("error", &error)]);
 			status = 1;
@@ -456,7 +464,7 @@ pub fn setup(dry_run: bool, startup: bool) -> i32 {
 			return 1;
 		}
 	}
-	let status = install(true, dry_run, Some(target.clone()));
+	let status = install(true, dry_run, Some(target.clone()), &Target { settings: None, answers: locale::settings().answers });
 	if dry_run {
 		locale::say("setup.dryRun", &[]);
 	} else {
@@ -466,7 +474,7 @@ pub fn setup(dry_run: bool, startup: bool) -> i32 {
 }
 
 pub fn teardown(dry_run: bool, keep_data: bool) -> i32 {
-	let mut status = install(false, dry_run, None);
+	let mut status = install(false, dry_run, None, &Target { settings: None, answers: false });
 	if platform::startup_command(STARTUP_NAME).is_some() {
 		locale::say("setup.startupRemoved", &[]);
 		if !dry_run {

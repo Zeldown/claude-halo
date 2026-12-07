@@ -20,7 +20,8 @@ fn main() {
 		Some("tap") => cli::tap(),
 		Some(command @ ("install" | "uninstall")) => {
 			platform::attach_parent_console();
-			cli::install(command == "install", flag("--dry-run"), value("--exe"))
+			let target = cli::Target { settings: value("--settings"), answers: flag("--answers") || locale::settings().answers };
+			cli::install(command == "install", flag("--dry-run"), value("--exe"), &target)
 		}
 		Some("replay") => {
 			platform::attach_parent_console();

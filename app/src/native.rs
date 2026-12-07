@@ -24,12 +24,14 @@ mod imp {
 
 	use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS, HWND, LPARAM, LRESULT, RECT, WPARAM};
 	use windows_sys::Win32::Graphics::Gdi::{CreateRectRgn, CreateRoundRectRgn, GetMonitorInfoW, MonitorFromWindow, SetWindowRgn, MONITORINFO, MONITOR_DEFAULTTONEAREST};
+	use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+	use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
 	use windows_sys::Win32::System::Threading::CreateMutexW;
 	use windows_sys::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
 	use windows_sys::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, VK_SPACE};
 	use windows_sys::Win32::UI::Shell::{DefSubclassProc, SHQueryUserNotificationState, SetWindowSubclass, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN};
 	use windows_sys::Win32::UI::WindowsAndMessaging::{
-		GetClassNameW, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, SetWindowLongPtrW, ShowWindow, EVENT_OBJECT_LOCATIONCHANGE, EVENT_SYSTEM_FOREGROUND,
+		EnumWindows, GetClassNameW, GetForegroundWindow, GetWindow, IsIconic, IsWindow, IsWindowVisible, SetForegroundWindow, GW_OWNER, SW_RESTORE, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, SetWindowLongPtrW, ShowWindow, EVENT_OBJECT_LOCATIONCHANGE, EVENT_SYSTEM_FOREGROUND,
 		EVENT_SYSTEM_MOVESIZEEND, GWL_EXSTYLE, OBJID_WINDOW, SW_HIDE, SW_SHOWNOACTIVATE, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_HOTKEY, WM_POWERBROADCAST, WM_SETTINGCHANGE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 	};
 
@@ -41,6 +43,7 @@ mod imp {
 	const MONITORINFOF_PRIMARY: u32 = 1;
 
 	static WATCHED: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
+	static PREVIOUS: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
 
 	fn wide(text: &str) -> Vec<u16> {
 		text.encode_utf16().chain(std::iter::once(0)).collect()
@@ -118,6 +121,89 @@ mod imp {
 		}
 	}
 
+	pub fn set_keyboard(hwnd: *mut c_void, enabled: bool) {
+		let hwnd = hwnd as HWND;
+		unsafe {
+			let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+			if enabled {
+				let current = GetForegroundWindow();
+				if !std::ptr::eq(current, hwnd) {
+					PREVIOUS.store(current, Ordering::SeqCst);
+				}
+				SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style & !(WS_EX_NOACTIVATE as isize));
+				SetForegroundWindow(hwnd);
+			} else {
+				SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style | WS_EX_NOACTIVATE as isize);
+				let previous = PREVIOUS.swap(null_mut(), Ordering::SeqCst);
+				if std::ptr::eq(GetForegroundWindow(), hwnd) && !previous.is_null() && IsWindow(previous) != 0 {
+					SetForegroundWindow(previous);
+				}
+			}
+		}
+	}
+
+	fn ancestors(pid: u32) -> Vec<u32> {
+		let mut parents = std::collections::HashMap::new();
+		unsafe {
+			let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+			if snapshot == INVALID_HANDLE_VALUE {
+				return vec![pid];
+			}
+			let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+			entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+			if Process32FirstW(snapshot, &mut entry) != 0 {
+				loop {
+					parents.insert(entry.th32ProcessID, entry.th32ParentProcessID);
+					if Process32NextW(snapshot, &mut entry) == 0 {
+						break;
+					}
+				}
+			}
+			CloseHandle(snapshot);
+		}
+		let mut chain = vec![pid];
+		let mut current = pid;
+		while let Some(parent) = parents.get(&current).copied() {
+			if parent == 0 || chain.contains(&parent) || chain.len() > 16 {
+				break;
+			}
+			chain.push(parent);
+			current = parent;
+		}
+		chain
+	}
+
+	unsafe extern "system" fn collect(hwnd: HWND, data: LPARAM) -> i32 {
+		let windows = unsafe { &mut *(data as *mut Vec<(HWND, u32)>) };
+		unsafe {
+			if IsWindowVisible(hwnd) != 0 && GetWindow(hwnd, GW_OWNER).is_null() {
+				let mut process = 0;
+				GetWindowThreadProcessId(hwnd, &mut process);
+				windows.push((hwnd, process));
+			}
+		}
+		1
+	}
+
+	pub fn focus_process(pid: u32) -> bool {
+		let mut windows: Vec<(HWND, u32)> = Vec::new();
+		unsafe {
+			EnumWindows(Some(collect), &mut windows as *mut Vec<(HWND, u32)> as LPARAM);
+		}
+		for process in ancestors(pid) {
+			if let Some((window, _)) = windows.iter().find(|(_, owner)| *owner == process) {
+				unsafe {
+					if IsIconic(*window) != 0 {
+						ShowWindow(*window, SW_RESTORE);
+					}
+					SetForegroundWindow(*window);
+				}
+				return true;
+			}
+		}
+		false
+	}
+
 	fn class_name(hwnd: HWND) -> String {
 		let mut buffer = [0u16; 64];
 		let length = unsafe { GetClassNameW(hwnd, buffer.as_mut_ptr(), buffer.len() as i32) };
@@ -168,9 +254,15 @@ mod imp {
 	pub fn fullscreen_on_primary(_own: *mut c_void) -> bool {
 		false
 	}
+
+	pub fn set_keyboard(_hwnd: *mut c_void, _enabled: bool) {}
+
+	pub fn focus_process(_pid: u32) -> bool {
+		false
+	}
 }
 
-pub use imp::{fullscreen_on_primary, prepare, set_region, show, single_instance};
+pub use imp::{focus_process, fullscreen_on_primary, prepare, set_keyboard, set_region, show, single_instance};
 
 pub fn listen(sink: impl Fn(NativeEvent) + Send + Sync + 'static) {
 	let _ = SINK.set(Box::new(sink));

@@ -3,22 +3,33 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 
-use halo_core::hook::HookInput;
+use halo_core::decision::{hook_output, Decision};
+use halo_core::hook::{HookEvent, HookInput};
 use halo_core::model::Model;
 use halo_core::presence::Presence;
 use halo_core::registry;
 use halo_core::transcript::{apply, Synthesizer, TranscriptCursor};
 use halo_core::view::{snapshot, Snapshot};
 use halo_core::wire::{Envelope, EnvelopeKind, Reply, Responder};
+use serde_json::{Map, Value};
 
 use crate::platform;
 
 const BACKFILL_WINDOW: u64 = 2 * 1024 * 1024;
+const HOLD_MS: i64 = 90_000;
 
 pub enum Input {
 	Envelope(Envelope, Option<Responder>),
 	ProcessExit { config_dir: String, session_id: String },
+	Answer { blocking_id: u64, decision: Decision, answers: Option<Map<String, Value>> },
+	ReleaseAll,
 	Refresh,
+}
+
+struct Waiting {
+	session_id: String,
+	responder: Responder,
+	until: i64,
 }
 
 pub struct Engine {
@@ -26,7 +37,7 @@ pub struct Engine {
 	presence: Presence,
 	token: String,
 	config_dirs: Vec<PathBuf>,
-	waiting: HashMap<u64, Responder>,
+	waiting: HashMap<u64, Waiting>,
 	watched: HashSet<(u32, String)>,
 	sender: Sender<Input>,
 	answers: bool,
@@ -57,6 +68,11 @@ impl Engine {
 				self.model.mark_process_dead(&session_id, now);
 				true
 			}
+			Input::Answer { blocking_id, decision, answers } => self.answer(blocking_id, decision, answers.as_ref()),
+			Input::ReleaseAll => {
+				let ids: Vec<u64> = self.waiting.keys().copied().collect();
+				ids.into_iter().fold(false, |changed, id| self.release(id) | changed)
+			}
 			Input::Refresh => true,
 		};
 		self.release_resolved();
@@ -69,17 +85,43 @@ impl Engine {
 				self.rescan(&directory, now);
 			}
 		}
-		let changed = self.model.tick(now);
+		let expired: Vec<u64> = self.waiting.iter().filter(|(_, waiting)| waiting.until <= now).map(|(id, _)| *id).collect();
+		let mut changed = expired.into_iter().fold(false, |changed, id| self.release(id) | changed);
+		changed |= self.model.tick(now);
 		self.release_resolved();
 		changed | self.presence.update(self.model.live_sessions(), now)
 	}
 
 	pub fn deadline(&self) -> Option<i64> {
-		[self.model.next_deadline(), self.model.orphan_deadline(), self.presence.deadline()].into_iter().flatten().min()
+		let hold = self.waiting.values().map(|waiting| waiting.until).min();
+		[self.model.next_deadline(), self.model.orphan_deadline(), self.presence.deadline(), hold].into_iter().flatten().min()
 	}
 
 	pub fn snapshot(&self, now: i64) -> Snapshot {
 		snapshot(&self.model, now)
+	}
+
+	fn answer(&mut self, blocking_id: u64, decision: Decision, answers: Option<&Map<String, Value>>) -> bool {
+		let Some((_, blocking)) = self.model.blocking(blocking_id) else {
+			return false;
+		};
+		let output = hook_output(blocking, decision, answers);
+		if output.is_none() {
+			return self.release(blocking_id);
+		}
+		let Some(waiting) = self.waiting.remove(&blocking_id) else {
+			return false;
+		};
+		let _ = waiting.responder.reply(&Reply { token: self.token.clone(), output });
+		self.model.resolve_blocking(&waiting.session_id, blocking_id)
+	}
+
+	fn release(&mut self, blocking_id: u64) -> bool {
+		let Some(waiting) = self.waiting.remove(&blocking_id) else {
+			return false;
+		};
+		let _ = waiting.responder.reply(&Reply { token: self.token.clone(), output: None });
+		self.model.mark_answerable(&waiting.session_id, blocking_id, false)
 	}
 
 	fn ingest_envelope(&mut self, envelope: Envelope, responder: Option<Responder>, now: i64) -> bool {
@@ -93,7 +135,7 @@ impl Engine {
 				let before = self.model.last_blocking_id();
 				let changed = self.model.apply_hook(envelope.at, &config_dir, &input);
 				let event = input.event();
-				if matches!(event, halo_core::hook::HookEvent::SessionStart | halo_core::hook::HookEvent::SessionEnd) {
+				if matches!(event, HookEvent::SessionStart | HookEvent::SessionEnd) {
 					self.rescan(Path::new(&config_dir), now);
 				}
 				if let Some(responder) = responder {
@@ -105,7 +147,7 @@ impl Engine {
 					match blocking.filter(|_| self.answers) {
 						Some(id) => {
 							self.model.mark_answerable(&input.session_id, id, true);
-							self.waiting.insert(id, responder);
+							self.waiting.insert(id, Waiting { session_id: input.session_id.clone(), responder, until: now + HOLD_MS });
 						}
 						None => {
 							let _ = responder.reply(&Reply { token: self.token.clone(), output: None });
@@ -121,8 +163,8 @@ impl Engine {
 		let open: HashSet<u64> = self.model.sessions().flat_map(|session| session.blocking.iter().map(|blocking| blocking.id)).collect();
 		let resolved: Vec<u64> = self.waiting.keys().filter(|id| !open.contains(id)).copied().collect();
 		for id in resolved {
-			if let Some(responder) = self.waiting.remove(&id) {
-				let _ = responder.reply(&Reply { token: self.token.clone(), output: None });
+			if let Some(waiting) = self.waiting.remove(&id) {
+				let _ = waiting.responder.reply(&Reply { token: self.token.clone(), output: None });
 			}
 		}
 	}
@@ -175,4 +217,102 @@ impl Engine {
 pub fn find_transcript(config_dir: &Path, session_id: &str) -> Option<PathBuf> {
 	let file = format!("{session_id}.jsonl");
 	fs::read_dir(config_dir.join("projects")).ok()?.flatten().map(|project| project.path().join(&file)).find(|path| path.is_file())
+}
+
+#[cfg(test)]
+mod tests {
+	use std::sync::mpsc;
+	use std::sync::{Arc, Mutex};
+	use std::thread;
+	use std::time::Duration;
+
+	use halo_core::decision::Decision;
+	use halo_core::wire::{self, Envelope, EnvelopeKind, Reply, PROTOCOL_VERSION};
+	use serde_json::{json, Map, Value};
+
+	use super::{Engine, Input, HOLD_MS};
+
+	fn envelope(payload: Value, wait: bool) -> Envelope {
+		Envelope { v: PROTOCOL_VERSION, kind: EnvelopeKind::Hook, at: 0, config_dir: "C:/cfg".to_owned(), claude_pid: None, wait, payload }
+	}
+
+	fn harness(name: &str) -> (Engine, mpsc::Receiver<Input>) {
+		let (sender, receiver) = mpsc::channel();
+		let shared = Arc::new(Mutex::new(sender.clone()));
+		wire::listen(name, move |envelope, responder| {
+			let _ = shared.lock().unwrap().send(Input::Envelope(envelope, responder));
+		})
+		.unwrap();
+		(Engine::new("secret".to_owned(), Vec::new(), sender, true), receiver)
+	}
+
+	fn ask(name: &str, payload: Value) -> mpsc::Receiver<Option<Reply>> {
+		let (sender, receiver) = mpsc::channel();
+		let name = name.to_owned();
+		thread::spawn(move || {
+			let _ = sender.send(wire::deliver(&name, &envelope(payload, true)).ok().flatten());
+		});
+		receiver
+	}
+
+	fn blocking_id(engine: &Engine) -> u64 {
+		engine.snapshot(0).sessions[0].blocking.as_ref().unwrap().id
+	}
+
+	#[test]
+	fn a_permission_is_answered_from_the_island() {
+		let name = format!("claude-halo-engine-{}-a", std::process::id());
+		let (mut engine, inputs) = harness(&name);
+		let reply = ask(&name, json!({ "hook_event_name": "PermissionRequest", "session_id": "s", "tool_name": "Bash", "tool_input": { "command": "npm publish" } }));
+		engine.ingest(inputs.recv_timeout(Duration::from_secs(5)).unwrap(), 0);
+		let id = blocking_id(&engine);
+		assert!(engine.snapshot(0).sessions[0].blocking.as_ref().unwrap().answerable);
+		engine.ingest(Input::Answer { blocking_id: id, decision: Decision::Allow, answers: None }, 1);
+		let reply = reply.recv_timeout(Duration::from_secs(5)).unwrap().unwrap();
+		assert_eq!(reply.token, "secret");
+		assert_eq!(reply.output.unwrap()["hookSpecificOutput"]["decision"]["behavior"], "allow");
+		assert!(engine.snapshot(1).sessions[0].blocking.is_none());
+	}
+
+	#[test]
+	fn a_question_is_answered_with_the_chosen_label() {
+		let name = format!("claude-halo-engine-{}-b", std::process::id());
+		let (mut engine, inputs) = harness(&name);
+		let questions = json!({ "questions": [{ "question": "Quel port ?", "header": "Port", "multiSelect": false, "options": [{ "label": "8080", "description": "" }] }] });
+		let reply = ask(&name, json!({ "hook_event_name": "PreToolUse", "session_id": "s", "tool_name": "AskUserQuestion", "tool_use_id": "q", "tool_input": questions }));
+		engine.ingest(inputs.recv_timeout(Duration::from_secs(5)).unwrap(), 0);
+		let mut answers = Map::new();
+		answers.insert("Quel port ?".to_owned(), Value::String("8080".to_owned()));
+		engine.ingest(Input::Answer { blocking_id: blocking_id(&engine), decision: Decision::Answer, answers: Some(answers) }, 1);
+		let output = reply.recv_timeout(Duration::from_secs(5)).unwrap().unwrap().output.unwrap();
+		assert_eq!(output["hookSpecificOutput"]["updatedInput"]["answers"]["Quel port ?"], "8080");
+	}
+
+	#[test]
+	fn the_terminal_and_the_hold_limit_hand_the_decision_back() {
+		let name = format!("claude-halo-engine-{}-c", std::process::id());
+		let (mut engine, inputs) = harness(&name);
+		let first = ask(&name, json!({ "hook_event_name": "PermissionRequest", "session_id": "s", "tool_name": "Write" }));
+		engine.ingest(inputs.recv_timeout(Duration::from_secs(5)).unwrap(), 0);
+		engine.ingest(Input::Answer { blocking_id: blocking_id(&engine), decision: Decision::Terminal, answers: None }, 1);
+		assert_eq!(first.recv_timeout(Duration::from_secs(5)).unwrap().unwrap().output, None);
+		let session = &engine.snapshot(1).sessions[0];
+		assert!(session.blocking.is_some());
+		assert!(!session.blocking.as_ref().unwrap().answerable);
+		let second = ask(&name, json!({ "hook_event_name": "PermissionRequest", "session_id": "t", "tool_name": "Write" }));
+		engine.ingest(inputs.recv_timeout(Duration::from_secs(5)).unwrap(), 10);
+		assert!(engine.deadline().is_some_and(|deadline| deadline <= 10 + HOLD_MS));
+		engine.tick(10 + HOLD_MS);
+		assert_eq!(second.recv_timeout(Duration::from_secs(5)).unwrap().unwrap().output, None);
+	}
+
+	#[test]
+	fn the_tool_running_releases_a_waiting_hook() {
+		let name = format!("claude-halo-engine-{}-d", std::process::id());
+		let (mut engine, inputs) = harness(&name);
+		let reply = ask(&name, json!({ "hook_event_name": "PermissionRequest", "session_id": "s", "tool_name": "Bash" }));
+		engine.ingest(inputs.recv_timeout(Duration::from_secs(5)).unwrap(), 0);
+		engine.ingest(Input::Envelope(envelope(json!({ "hook_event_name": "PostToolUse", "session_id": "s", "tool_name": "Bash" }), false), None), 1);
+		assert_eq!(reply.recv_timeout(Duration::from_secs(5)).unwrap().unwrap().output, None);
+	}
 }

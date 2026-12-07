@@ -4,8 +4,10 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::thread;
 
+use halo_core::decision::Decision;
 use halo_core::presence::Surface;
 use serde::Serialize;
+use serde_json::{Map, Value};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 use crate::cli;
@@ -75,8 +77,25 @@ fn shape(window: WebviewWindow, shared: State<'_, Arc<Shared>>, width: f64, heig
 }
 
 #[tauri::command]
-fn focus_session(session_id: String) {
-	let _ = session_id;
+fn focus_session(shared: State<'_, Arc<Shared>>, session_id: String) {
+	let pid = shared.latest.lock().ok().and_then(|latest| latest.as_ref().and_then(|payload| payload.snapshot.sessions.iter().find(|session| session.id == session_id).and_then(|session| session.pid)));
+	if let Some(pid) = pid {
+		native::focus_process(pid);
+	}
+}
+
+#[tauri::command]
+fn answer(shared: State<'_, Arc<Shared>>, blocking_id: u64, decision: Decision, answers: Option<Map<String, Value>>) {
+	if let Some(sender) = shared.engine.lock().ok().and_then(|engine| engine.clone()) {
+		let _ = sender.send(Input::Answer { blocking_id, decision, answers });
+	}
+}
+
+#[tauri::command]
+fn keyboard(window: WebviewWindow, enabled: bool) {
+	if let Some(handle) = hwnd(&window) {
+		native::set_keyboard(handle, enabled);
+	}
 }
 
 fn publish(app: &AppHandle, shared: &Shared, payload: Payload) {
@@ -87,8 +106,12 @@ fn publish(app: &AppHandle, shared: &Shared, payload: Payload) {
 }
 
 fn wake_engine(shared: &Shared) {
+	send_engine(shared, Input::Refresh);
+}
+
+fn send_engine(shared: &Shared, input: Input) {
 	if let Some(sender) = shared.engine.lock().ok().and_then(|engine| engine.clone()) {
-		let _ = sender.send(Input::Refresh);
+		let _ = sender.send(input);
 	}
 }
 
@@ -99,7 +122,7 @@ pub fn run(demo: bool) -> i32 {
 	let shared = Arc::new(Shared::default());
 	let result = tauri::Builder::default()
 		.manage(shared.clone())
-		.invoke_handler(tauri::generate_handler![ready, shape, focus_session])
+		.invoke_handler(tauri::generate_handler![ready, shape, focus_session, answer, keyboard])
 		.setup(move |app| {
 			let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(if demo { "index.html?live-demo".into() } else { "index.html".into() }))
 				.title("Claude Halo")
@@ -143,6 +166,9 @@ pub fn run(demo: bool) -> i32 {
 						let fullscreen = native::fullscreen_on_primary(own);
 						if events.fullscreen.swap(fullscreen, Ordering::SeqCst) != fullscreen {
 							let _ = handle.emit("halo://fullscreen", fullscreen);
+							if fullscreen {
+								send_engine(&events, Input::ReleaseAll);
+							}
 							wake_engine(&events);
 						}
 					}
@@ -163,7 +189,7 @@ pub fn run(demo: bool) -> i32 {
 			thread::Builder::new().name("halo-engine".to_owned()).spawn(move || {
 				let ready_shared = loop_shared.clone();
 				let _ = cli::run_loop(
-					false,
+					true,
 					move |sender| {
 						if let Ok(mut engine) = ready_shared.engine.lock() {
 							*engine = Some(sender);

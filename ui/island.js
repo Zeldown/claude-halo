@@ -434,6 +434,9 @@
 	}
 
 	function apply(next) {
+		if (!["permission", "ask", "notice"].includes(next.name)) {
+			setKeyboard(false);
+		}
 		const key = modeKey(next);
 		const sameName = next.name === mode.name;
 		mode = next;
@@ -646,7 +649,43 @@
 		}, 400);
 	});
 
+	let keyboard = false;
+
+	function setKeyboard(enabled) {
+		if (keyboard === enabled) {
+			return;
+		}
+		keyboard = enabled;
+		invoke("keyboard", { enabled });
+	}
+
+	document.addEventListener("keydown", (event) => {
+		if (!keyboard || !mode.session || !mode.session.blocking) {
+			return;
+		}
+		const blocking = mode.session.blocking;
+		if (event.key === "Escape") {
+			handleAction("terminal");
+			return;
+		}
+		if (mode.name !== "ask" || !blocking.answerable) {
+			return;
+		}
+		const question = blocking.toolInput.questions[0];
+		const index = Number(event.key) - 1;
+		if (index >= 0 && index < Math.min(9, (question.options || []).length)) {
+			const current = ui.selections[blocking.id] || [];
+			ui.selections[blocking.id] = question.multiSelect ? (current.includes(index) ? current.filter((value) => value !== index) : current.concat(index)) : [index];
+			apply(mode);
+		} else if (event.key === "Enter" && (ui.selections[blocking.id] || []).length) {
+			handleAction("answer");
+		}
+	});
+
 	island.addEventListener("click", (event) => {
+		if (["permission", "ask", "notice"].includes(mode.name)) {
+			setKeyboard(true);
+		}
 		const option = event.target.closest("[data-option]");
 		if (option && mode.session && mode.session.blocking) {
 			const id = mode.session.blocking.id;
@@ -685,6 +724,7 @@
 		if (action === "terminal") {
 			invoke("focus_session", { sessionId: session.id });
 			if (blocking) {
+				invoke("answer", { blockingId: blocking.id, decision: "terminal", answers: null });
 				ui.dismissed.push(blocking.id);
 				refresh();
 			}
@@ -696,9 +736,9 @@
 		if (action === "answer") {
 			const question = blocking.toolInput.questions[0];
 			const labels = (ui.selections[blocking.id] || []).map((index) => question.options[index].label);
-			invoke("answer", { sessionId: session.id, blockingId: blocking.id, decision: "answer", answers: { [question.question]: labels.join(", ") } });
+			invoke("answer", { blockingId: blocking.id, decision: "answer", answers: { [question.question]: labels.join(", ") } });
 		} else {
-			invoke("answer", { sessionId: session.id, blockingId: blocking.id, decision: action, answers: null });
+			invoke("answer", { blockingId: blocking.id, decision: action, answers: null });
 		}
 		ui.dismissed.push(blocking.id);
 		refresh();

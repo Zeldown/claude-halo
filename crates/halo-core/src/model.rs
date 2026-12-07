@@ -614,6 +614,10 @@ impl Model {
 		self.sessions.get_mut(session_id).is_some_and(|session| session.clear_blocking_where(|blocking| blocking.id == blocking_id))
 	}
 
+	pub fn blocking(&self, blocking_id: u64) -> Option<(&Session, &Blocking)> {
+		self.sessions.values().find_map(|session| session.blocking.iter().find(|blocking| blocking.id == blocking_id).map(|blocking| (session, blocking)))
+	}
+
 	pub fn last_blocking_id(&self) -> u64 {
 		self.next_blocking_id
 	}

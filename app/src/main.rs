@@ -1,0 +1,38 @@
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
+mod cli;
+mod engine;
+mod platform;
+
+use std::path::PathBuf;
+
+fn main() {
+	let arguments: Vec<String> = std::env::args().skip(1).collect();
+	let flag = |name: &str| arguments.iter().any(|argument| argument == name);
+	let value = |name: &str| arguments.iter().position(|argument| argument == name).and_then(|index| arguments.get(index + 1)).map(PathBuf::from);
+	let code = match arguments.first().map(String::as_str) {
+		Some("hook") => cli::hook(flag("--wait")),
+		Some("tap") => cli::tap(),
+		Some(command @ ("install" | "uninstall")) => {
+			platform::attach_parent_console();
+			cli::install(command == "install", flag("--dry-run"), value("--exe"))
+		}
+		Some("replay") => {
+			platform::attach_parent_console();
+			match arguments.get(1) {
+				Some(path) => cli::replay(&PathBuf::from(path)),
+				None => 2,
+			}
+		}
+		Some("collect") => {
+			platform::attach_parent_console();
+			cli::collect()
+		}
+		_ => {
+			platform::attach_parent_console();
+			eprintln!("[Claude Halo] usage : claude-halo hook [--wait] | tap | install [--dry-run] [--exe <chemin>] | uninstall [--dry-run] | replay <transcript> | collect");
+			2
+		}
+	};
+	std::process::exit(code);
+}

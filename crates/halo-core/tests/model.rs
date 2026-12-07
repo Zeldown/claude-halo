@@ -1,0 +1,294 @@
+use halo_core::hook::HookInput;
+use halo_core::model::{Activity, BlockingKind, Model, ProblemKind, Urgency, DONE_DURATION_MS, ORPHAN_GRACE_MS};
+use halo_core::presence::{Presence, Surface};
+use halo_core::registry::RegistryEntry;
+use halo_core::view::snapshot;
+use serde_json::{json, Value};
+
+const CONFIG: &str = "C:\\Users\\dev\\.claude";
+
+fn hook(model: &mut Model, at: i64, payload: Value) -> bool {
+	model.apply_hook(at, CONFIG, &HookInput::from_value(&payload).unwrap())
+}
+
+fn started(model: &mut Model, session: &str) {
+	hook(model, 0, json!({ "hook_event_name": "SessionStart", "session_id": session, "source": "startup", "cwd": "C:\\git\\demo" }));
+	hook(model, 10, json!({ "hook_event_name": "UserPromptSubmit", "session_id": session, "prompt": "go" }));
+}
+
+#[test]
+fn a_turn_goes_from_working_to_done_then_idle() {
+	let mut model = Model::new();
+	started(&mut model, "s");
+	assert_eq!(model.session("s").unwrap().urgency(), Urgency::Working);
+	hook(&mut model, 20, json!({ "hook_event_name": "PreToolUse", "session_id": "s", "tool_name": "Edit", "tool_use_id": "t1", "tool_input": { "file_path": "C:\\git\\demo\\schema.sql" } }));
+	let view = snapshot(&model, 25);
+	assert_eq!(view.sessions[0].tool.as_deref(), Some("Edit"));
+	assert_eq!(view.sessions[0].detail.as_deref(), Some("schema.sql"));
+	assert_eq!(view.sessions[0].project.as_deref(), Some("demo"));
+	hook(&mut model, 30, json!({ "hook_event_name": "PostToolUse", "session_id": "s", "tool_name": "Edit", "tool_use_id": "t1" }));
+	hook(&mut model, 40, json!({ "hook_event_name": "Stop", "session_id": "s", "last_assistant_message": "Terminé, tout est vert." }));
+	assert_eq!(model.session("s").unwrap().urgency(), Urgency::Done);
+	assert_eq!(model.next_deadline(), Some(40 + DONE_DURATION_MS));
+	assert!(!model.tick(40 + DONE_DURATION_MS - 1));
+	assert!(model.tick(40 + DONE_DURATION_MS));
+	assert_eq!(model.session("s").unwrap().urgency(), Urgency::Idle);
+	assert_eq!(model.next_deadline(), None);
+}
+
+#[test]
+fn a_final_question_is_not_blocking() {
+	let mut model = Model::new();
+	started(&mut model, "s");
+	hook(&mut model, 40, json!({ "hook_event_name": "Stop", "session_id": "s", "last_assistant_message": "Tests verts.\n\nJe pousse la branche maintenant ?" }));
+	let session = model.session("s").unwrap();
+	assert_eq!(session.urgency(), Urgency::Question);
+	assert!(matches!(&session.activity, Activity::Question { text, .. } if text == "Je pousse la branche maintenant ?"));
+	hook(&mut model, 50, json!({ "hook_event_name": "UserPromptSubmit", "session_id": "s" }));
+	assert_eq!(model.session("s").unwrap().urgency(), Urgency::Working);
+}
+
+#[test]
+fn permission_blocks_until_the_tool_runs() {
+	let mut model = Model::new();
+	started(&mut model, "s");
+	hook(&mut model, 20, json!({ "hook_event_name": "PreToolUse", "session_id": "s", "tool_name": "Bash", "tool_use_id": "t1", "tool_input": { "command": "npm publish" } }));
+	hook(&mut model, 21, json!({ "hook_event_name": "PermissionRequest", "session_id": "s", "tool_name": "Bash", "tool_input": { "command": "npm publish" }, "permission_suggestions": [{ "type": "addRules" }] }));
+	hook(&mut model, 27, json!({ "hook_event_name": "Notification", "session_id": "s", "notification_type": "permission_prompt", "message": "Claude needs your permission" }));
+	let session = model.session("s").unwrap();
+	assert_eq!(session.urgency(), Urgency::Blocking);
+	assert_eq!(session.blocking.len(), 1);
+	let blocking = &session.blocking[0];
+	assert_eq!(blocking.kind, BlockingKind::Permission);
+	assert_eq!(blocking.tool_use_id.as_deref(), Some("t1"));
+	assert_eq!(blocking.detail.as_deref(), Some("npm publish"));
+	assert!(blocking.suggestions.is_some());
+	assert_eq!(snapshot(&model, 30).blocking, 1);
+	hook(&mut model, 40, json!({ "hook_event_name": "PostToolUse", "session_id": "s", "tool_name": "Bash", "tool_use_id": "t1" }));
+	assert!(model.session("s").unwrap().blocking.is_empty());
+	assert_eq!(model.session("s").unwrap().urgency(), Urgency::Working);
+}
+
+#[test]
+fn a_refused_permission_ends_with_the_turn() {
+	let mut model = Model::new();
+	started(&mut model, "s");
+	hook(&mut model, 21, json!({ "hook_event_name": "PermissionRequest", "session_id": "s", "tool_name": "Write", "tool_input": { "file_path": "a.txt" } }));
+	hook(&mut model, 30, json!({ "hook_event_name": "Stop", "session_id": "s", "last_assistant_message": "D'accord, je n'écris pas le fichier." }));
+	assert!(model.session("s").unwrap().blocking.is_empty());
+	assert_eq!(model.session("s").unwrap().urgency(), Urgency::Done);
+}
+
+#[test]
+fn ask_user_question_blocks_with_its_options() {
+	let mut model = Model::new();
+	started(&mut model, "s");
+	let questions = json!({ "questions": [{ "question": "Quelle position ?", "header": "Position", "multiSelect": false, "options": [{ "label": "En haut", "description": "" }, { "label": "À droite", "description": "" }] }] });
+	hook(&mut model, 20, json!({ "hook_event_name": "PreToolUse", "session_id": "s", "tool_name": "AskUserQuestion", "tool_use_id": "q1", "tool_input": questions }));
+	let session = model.session("s").unwrap();
+	assert_eq!(session.blocking[0].kind, BlockingKind::Question);
+	assert_eq!(session.blocking[0].tool_input.as_ref().unwrap()["questions"][0]["options"][1]["label"], "À droite");
+	hook(&mut model, 30, json!({ "hook_event_name": "PostToolUse", "session_id": "s", "tool_name": "AskUserQuestion", "tool_use_id": "q1" }));
+	assert!(model.session("s").unwrap().blocking.is_empty());
+}
+
+#[test]
+fn subagents_form_a_tree_and_a_blocked_subagent_bubbles_up() {
+	let mut model = Model::new();
+	started(&mut model, "s");
+	hook(&mut model, 20, json!({ "hook_event_name": "PreToolUse", "session_id": "s", "tool_name": "Agent", "tool_use_id": "a", "tool_input": { "subagent_type": "Explore", "description": "Usages du schéma", "run_in_background": true } }));
+	hook(&mut model, 21, json!({ "hook_event_name": "SubagentStart", "session_id": "s", "agent_id": "e1", "agent_type": "Explore" }));
+	hook(&mut model, 22, json!({ "hook_event_name": "PreToolUse", "session_id": "s", "agent_id": "e1", "agent_type": "Explore", "tool_name": "Agent", "tool_use_id": "b", "tool_input": { "subagent_type": "general-purpose", "description": "Compilation" } }));
+	hook(&mut model, 23, json!({ "hook_event_name": "SubagentStart", "session_id": "s", "agent_id": "g1", "agent_type": "general-purpose" }));
+	hook(&mut model, 24, json!({ "hook_event_name": "PermissionRequest", "session_id": "s", "agent_id": "g1", "agent_type": "general-purpose", "tool_name": "Bash", "tool_input": { "command": "npm run build" } }));
+	let view = snapshot(&model, 30);
+	let session = &view.sessions[0];
+	assert_eq!(session.urgency, Urgency::Blocking);
+	assert_eq!(session.active_agents, 2);
+	assert_eq!(session.agents.iter().map(|agent| (agent.id.as_str(), agent.depth)).collect::<Vec<_>>(), [("e1", 0), ("g1", 1)]);
+	assert_eq!(session.agents[0].description.as_deref(), Some("Usages du schéma"));
+	assert!(session.agents[1].blocked);
+	hook(&mut model, 40, json!({ "hook_event_name": "Stop", "session_id": "s", "last_assistant_message": "Agents lancés." }));
+	assert_eq!(model.session("s").unwrap().urgency(), Urgency::Blocking);
+	hook(&mut model, 50, json!({ "hook_event_name": "SubagentStop", "session_id": "s", "agent_id": "g1", "agent_type": "general-purpose" }));
+	assert_eq!(model.session("s").unwrap().urgency(), Urgency::Working);
+	hook(&mut model, 60, json!({ "hook_event_name": "SubagentStop", "session_id": "s", "agent_id": "e1", "agent_type": "Explore" }));
+	assert_eq!(model.session("s").unwrap().urgency(), Urgency::Done);
+}
+
+#[test]
+fn repeated_tool_failures_raise_a_problem_that_clears() {
+	let mut model = Model::new();
+	started(&mut model, "s");
+	for index in 0..3 {
+		hook(&mut model, 20 + index, json!({ "hook_event_name": "PostToolUseFailure", "session_id": "s", "tool_name": "Bash", "error": "exit 1" }));
+	}
+	assert_eq!(model.session("s").unwrap().problem.as_ref().unwrap().kind, ProblemKind::ToolFailures);
+	hook(&mut model, 30, json!({ "hook_event_name": "PostToolUse", "session_id": "s", "tool_name": "Bash" }));
+	assert!(model.session("s").unwrap().problem.is_none());
+}
+
+#[test]
+fn interrupted_tools_do_not_count_as_failures() {
+	let mut model = Model::new();
+	started(&mut model, "s");
+	for index in 0..5 {
+		hook(&mut model, 20 + index, json!({ "hook_event_name": "PostToolUseFailure", "session_id": "s", "tool_name": "Bash", "is_interrupt": true }));
+	}
+	assert!(model.session("s").unwrap().problem.is_none());
+}
+
+#[test]
+fn a_shared_outage_gives_a_single_alert() {
+	let mut model = Model::new();
+	for session in ["a", "b", "c"] {
+		started(&mut model, session);
+		hook(&mut model, 30, json!({ "hook_event_name": "StopFailure", "session_id": session, "error": "server_error", "last_assistant_message": "API Error: Can't reach the API server (ENOTFOUND)" }));
+	}
+	started(&mut model, "d");
+	hook(&mut model, 31, json!({ "hook_event_name": "StopFailure", "session_id": "d", "error": "rate_limit", "last_assistant_message": "API Error: Rate limit reached" }));
+	let view = snapshot(&model, 40);
+	assert_eq!(view.alerts.len(), 2);
+	let offline = view.alerts.iter().find(|alert| alert.kind == ProblemKind::Offline).unwrap();
+	assert_eq!(offline.sessions.len(), 3);
+	hook(&mut model, 50, json!({ "hook_event_name": "UserPromptSubmit", "session_id": "a" }));
+	assert!(model.session("a").unwrap().problem.is_none());
+}
+
+#[test]
+fn a_dead_process_without_session_end_is_a_crash_kept_ten_minutes() {
+	let mut model = Model::new();
+	started(&mut model, "s");
+	assert!(model.mark_process_dead("s", 100));
+	let session = model.session("s").unwrap();
+	assert_eq!(session.problem.as_ref().unwrap().kind, ProblemKind::Crashed);
+	assert_eq!(model.live_sessions(), 0);
+	assert!(!model.mark_process_dead("s", 200));
+	model.tick(100 + 10 * 60_000 - 1);
+	assert!(model.session("s").is_some());
+	model.tick(100 + 10 * 60_000);
+	assert!(model.session("s").is_none());
+}
+
+#[test]
+fn session_end_removes_the_session() {
+	let mut model = Model::new();
+	started(&mut model, "s");
+	hook(&mut model, 30, json!({ "hook_event_name": "SessionEnd", "session_id": "s", "reason": "prompt_input_exit" }));
+	assert_eq!(model.live_sessions(), 0);
+	model.tick(31);
+	assert!(model.session("s").is_none());
+	assert!(!hook(&mut model, 40, json!({ "hook_event_name": "SessionEnd", "session_id": "unknown" })));
+}
+
+#[test]
+fn registry_adopts_running_sessions_and_sees_exits() {
+	let mut model = Model::new();
+	let entry = RegistryEntry::parse(r#"{"pid":42,"sessionId":"r1","cwd":"C:\\git\\web-app","startedAt":5,"entrypoint":"claude-desktop","name":"Refacto","status":"busy","statusUpdatedAt":7}"#).unwrap();
+	assert!(model.apply_registry(10, CONFIG, &[entry]));
+	let view = snapshot(&model, 11);
+	assert_eq!(view.sessions[0].title, "Refacto");
+	assert_eq!(view.sessions[0].origin, "Claude Desktop");
+	assert_eq!(view.sessions[0].urgency, Urgency::Working);
+	assert_eq!(view.sessions[0].pid, Some(42));
+	assert!(model.apply_registry(20, CONFIG, &[]));
+	assert_eq!(model.live_sessions(), 0);
+}
+
+#[test]
+fn a_session_known_only_by_hooks_ends_when_absent_from_the_registry() {
+	let mut model = Model::new();
+	started(&mut model, "s");
+	assert_eq!(model.orphan_deadline(), Some(10 + ORPHAN_GRACE_MS));
+	assert!(!model.apply_registry(10 + ORPHAN_GRACE_MS - 1, CONFIG, &[]));
+	assert_eq!(model.live_sessions(), 1);
+	assert!(model.apply_registry(10 + ORPHAN_GRACE_MS, CONFIG, &[]));
+	assert_eq!(model.live_sessions(), 0);
+	assert_eq!(model.orphan_deadline(), None);
+}
+
+#[test]
+fn statusline_feeds_quotas_and_warns_at_ninety_percent() {
+	let mut model = Model::new();
+	started(&mut model, "s");
+	model.apply_statusline(30, CONFIG, &json!({
+		"session_id": "s",
+		"model": { "display_name": "Opus" },
+		"context_window": { "used_percentage": 42 },
+		"rate_limits": { "five_hour": { "used_percentage": 91.5, "resets_at": 1_800_000_000 }, "seven_day": { "used_percentage": 18 } }
+	}));
+	let view = snapshot(&model, 40);
+	let account = &view.accounts[0];
+	assert_eq!(account.five_hour.unwrap().percent, 91.5);
+	assert_eq!(account.five_hour.unwrap().resets_at, Some(1_800_000_000_000));
+	assert_eq!(view.alerts[0].kind, ProblemKind::QuotaHigh);
+	assert_eq!(model.session("s").unwrap().model.as_deref(), Some("Opus"));
+}
+
+#[test]
+fn several_accounts_label_their_sessions() {
+	let mut model = Model::new();
+	started(&mut model, "s");
+	model.apply_hook(0, "C:\\Users\\dev\\.claude-perso", &HookInput::from_value(&json!({ "hook_event_name": "UserPromptSubmit", "session_id": "p" })).unwrap());
+	model.account_mut("C:\\Users\\dev\\.claude-perso").email = Some("perso@example.com".to_owned());
+	let view = snapshot(&model, 10);
+	assert_eq!(view.accounts.len(), 2);
+	let personal = view.sessions.iter().find(|session| session.id == "p").unwrap();
+	assert_eq!(personal.account.as_deref(), Some("perso"));
+}
+
+#[test]
+fn urgency_orders_the_sessions() {
+	let mut model = Model::new();
+	for session in ["idle", "working", "blocked", "asking"] {
+		started(&mut model, session);
+	}
+	hook(&mut model, 20, json!({ "hook_event_name": "Stop", "session_id": "idle" }));
+	model.tick(20 + DONE_DURATION_MS);
+	hook(&mut model, 21, json!({ "hook_event_name": "PermissionRequest", "session_id": "blocked", "tool_name": "Bash" }));
+	hook(&mut model, 22, json!({ "hook_event_name": "Stop", "session_id": "asking", "last_assistant_message": "On continue ?" }));
+	let order: Vec<String> = snapshot(&model, 30).sessions.into_iter().map(|session| session.id).collect();
+	assert_eq!(order, ["blocked", "asking", "working", "idle"]);
+}
+
+#[test]
+fn the_island_appears_and_disappears_with_sessions() {
+	let mut model = Model::new();
+	let mut presence = Presence::new();
+	presence.update(model.live_sessions(), 0);
+	assert_eq!(presence.surface(false, false), Surface::Hidden);
+	started(&mut model, "s");
+	assert!(presence.update(model.live_sessions(), 10));
+	assert_eq!(presence.surface(false, false), Surface::Island);
+	hook(&mut model, 20, json!({ "hook_event_name": "SessionEnd", "session_id": "s", "reason": "other" }));
+	model.tick(20);
+	assert!(!presence.update(model.live_sessions(), 20));
+	assert_eq!(presence.surface(false, false), Surface::Island);
+	started(&mut model, "t");
+	assert!(!presence.update(model.live_sessions(), 1_000));
+	hook(&mut model, 2_000, json!({ "hook_event_name": "SessionEnd", "session_id": "t" }));
+	model.tick(2_000);
+	presence.update(model.live_sessions(), 2_000);
+	assert!(presence.update(model.live_sessions(), 5_000));
+	assert_eq!(presence.surface(false, false), Surface::Hidden);
+}
+
+#[test]
+fn a_crash_also_counts_as_the_end_of_the_session_for_presence() {
+	let mut model = Model::new();
+	let mut presence = Presence::new();
+	started(&mut model, "s");
+	presence.update(model.live_sessions(), 0);
+	model.mark_process_dead("s", 100);
+	presence.update(model.live_sessions(), 100);
+	assert!(presence.update(model.live_sessions(), 3_100));
+	assert_eq!(presence.surface(false, true), Surface::Hidden);
+}
+
+#[test]
+fn unknown_events_change_nothing() {
+	let mut model = Model::new();
+	assert!(!hook(&mut model, 0, json!({ "hook_event_name": "FutureEvent", "session_id": "s" })));
+	assert!(!hook(&mut model, 0, json!({ "hook_event_name": "Stop", "session_id": "" })));
+	assert_eq!(model.sessions().count(), 0);
+}

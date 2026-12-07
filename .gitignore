@@ -1,4 +1,7 @@
 /target
-/ui/node_modules
 /app/gen
 /captures
+node_modules/
+*.log
+.DS_Store
+Thumbs.db

@@ -36,7 +36,7 @@
 		]
 	});
 	const ASKING = session("b", "Design du tableau de bord", "question", { project: "claude-halo", question: "Garde-t-on la barre latérale repliée par défaut ?", since: BASE - 120000 });
-	const REFACTO = session("c", "Refactor auth middleware", "working", { project: "web-app", branch: "feat/auth", origin: "Claude Desktop", tool: "Bash", detail: "npm test", since: BASE - 1104000 });
+	const REFACTO = session("c", "Refonte du middleware d'auth", "working", { project: "web-app", branch: "feat/auth", origin: "Claude Desktop", tool: "Bash", detail: "npm test", since: BASE - 1104000 });
 	const DONE = session("d", "Notes de version 2.0", "done", { project: "docs-site", account: "compte perso", since: BASE - 3000 });
 	const IDLE = session("e", "Notes de version 2.0", "idle", { project: "docs-site", since: BASE - 180000 });
 	const LONG = session("f", "Migration complète du système de permissions vers le nouveau registre unifié avec compatibilité ascendante", "working", { project: "Extremely-Long-Monorepo-Package-Name-For-Testing", branch: "feature/very-long-branch-name-for-testing", tool: "Bash", detail: "npm run test -- --filter=@acme/permissions --reporter=verbose --coverage --runInBand", since: BASE - 4000000 });

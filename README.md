@@ -1,0 +1,91 @@
+# Claude Halo
+
+A Dynamic Island for [Claude Code](https://code.claude.com) on Windows. A small black shape at the top of your screen shows what every Claude session is doing, morphs when one of them needs you, and lets you answer permissions and questions without switching windows.
+
+![Transitions](docs/images/transitions.gif)
+
+> The interface is in French. Claude Halo is an independent project, not affiliated with Anthropic.
+
+## What it shows
+
+| | |
+|---|---|
+| ![Compact](docs/images/compact.png) | **Working**: the current tool, running subagents and elapsed time. |
+| ![Multi](docs/images/multi.png) | **Several sessions**: the most urgent one in the middle, the next one in a bubble. |
+| ![Permission](docs/images/permission.png) | **Permission requested**: opens by itself, without stealing focus. The answer buttons (allow, deny, always allow) are being wired; until then the island sends you to the terminal. |
+| ![Question](docs/images/ask.png) | **Blocking question** (`AskUserQuestion`): pick an option and answer. |
+| ![Problem](docs/images/problem.png) | **Problem**: rate limit, outage, crashed session, repeated tool failures. An outage shared by several sessions gives a single alert. |
+| ![Done](docs/images/done.png) | **Done**: a short confirmation, then back to rest. |
+
+Hovering the island expands it: account, 5-hour and 7-day usage, every session with its project, branch and origin (terminal or Claude Desktop), and the tree of subagents.
+
+![Expanded](docs/images/expanded.png)
+
+## Behaviour
+
+- **Nothing on screen without a session.** The island fades in with the first Claude session and fades out a few seconds after the last one ends. With sessions open and nothing to report, it is a thin pill.
+- **Never steals focus.** The window cannot be activated; clicks outside the shape go through to the window below.
+- **Games and full screen.** When a full-screen app covers the main display, everything is hidden except a small amber pill if a blocking question is waiting.
+- **Almost free at rest.** No polling: hooks, process handles and window events wake it up. Animations run only while something moves, with a fixed-step spring that looks the same at 60 Hz and 240 Hz.
+- **Several accounts.** Each Claude configuration directory (`CLAUDE_CONFIG_DIR`) is an account; sessions keep their account.
+- **Robust.** Hooks never block Claude: if Claude Halo is closed, events are spooled and replayed at start. Crashed sessions, truncated transcripts, display and DPI changes and sleep are handled.
+- `Ctrl` `Alt` `Space` pins the expanded view.
+
+## How it works
+
+```
+Claude Code ── hooks ──────► claude-halo hook ──► named pipe ──┐
+            └─ status line ► claude-halo tap ─────────────────┤
+                                                              ▼
+                       session registry + transcripts ──► collector (Rust) ──► island (WebView2)
+```
+
+- **Hooks** (the official contract) carry sessions, tools, permissions, questions, subagents and failures.
+- The **status line** is wrapped by `claude-halo tap`, which passes its input unchanged to your existing status line command and reads the usage limits from it.
+- The **session registry** and **transcripts** are only read, to find running processes, titles, branches and API errors.
+
+## Build
+
+Requirements: Windows 10 or 11, [Rust](https://rustup.rs) (MSVC toolchain), and the WebView2 runtime (included in Windows 11).
+
+```sh
+cargo build --release -p claude-halo
+cargo test --workspace
+node --test tests-ui/mode.test.js
+```
+
+The binary is `target/release/claude-halo.exe`.
+
+## Install
+
+Claude Halo adds its hooks and wraps the status line in the `settings.json` of each Claude configuration directory. Always look at the diff first:
+
+```sh
+claude-halo install --dry-run
+claude-halo install
+```
+
+Installing backs up every `settings.json`, keeps your other hooks untouched, and is idempotent. `claude-halo uninstall` removes exactly what was added and restores your status line command. Then start `claude-halo` (no arguments).
+
+Other commands:
+
+| Command | |
+|---|---|
+| `claude-halo demo` | Runs the island with test data, driven by state names on stdin. |
+| `claude-halo collect` | Headless collector, prints the model as JSON lines. |
+| `claude-halo replay <transcript.jsonl>` | Replays a transcript through the model. |
+
+## Development
+
+- `crates/halo-core`: hook contract, session model, transcript reader, settings installer, IPC. No UI, fully tested.
+- `app`: the Tauri application and the command line.
+- `ui`: the island (plain HTML, CSS and JavaScript). Open `ui/index.html?state=expanded` in a browser to see a state with test data.
+- `tools/capture.mjs` renders every state and the transition video with headless Chrome; `tools/check-clip.mjs` checks frame by frame that no content leaves the animated shape.
+
+## Plugins
+
+A plugin API (sandboxed plugins that add sources, items and actions to the island) is in progress.
+
+## License
+
+[MIT](LICENSE). The Inter font is distributed under the SIL Open Font License (`ui/fonts/LICENSE.txt`).

@@ -79,6 +79,47 @@ if (mode === "stills") {
 		console.log(file, info);
 		index++;
 	}
+} else if (mode === "phase") {
+	await open(page + "?state=tree" + language, 900, 900, 1);
+	const result = await evaluate(`new Promise((done) => {
+		const base = window.HaloDemo.STATES.tree.payload;
+		let samples = 0;
+		let jumps = 0;
+		let spinners = 0;
+		let updates = 0;
+		const started = performance.now();
+		const timer = setInterval(() => {
+			updates++;
+			const payload = JSON.parse(JSON.stringify(base));
+			payload.snapshot.sessions.forEach((session) => session.agents.forEach((agent, index) => { agent.tool = "Bash · step " + updates + "." + index; }));
+			window.HaloIsland.update(payload);
+		}, 200);
+		const sample = () => {
+			const now = document.timeline.currentTime;
+			const step = Math.floor((now % 800) / 100);
+			const edge = (now % 100) < 6 || (now % 100) > 94;
+			for (const spinner of document.querySelectorAll("#island .spin")) {
+				const matrix = new DOMMatrix(getComputedStyle(spinner).transform);
+				const angle = (Math.round(Math.atan2(matrix.b, matrix.a) * 180 / Math.PI / 45) * 45 + 360) % 360;
+				spinners++;
+				if (!edge && angle !== step * 45) {
+					jumps++;
+				}
+			}
+			samples++;
+			if (now - started < 10000) {
+				requestAnimationFrame(sample);
+			} else {
+				clearInterval(timer);
+				done(JSON.stringify({ samples, spinners, updates, jumps }));
+			}
+		};
+		requestAnimationFrame(sample);
+	})`);
+	console.log("[Claude Halo] spinner phase " + result);
+	if (JSON.parse(result).jumps > 0) {
+		process.exitCode = 1;
+	}
 } else {
 	const frames = join(output, "frames");
 	rmSync(frames, { recursive: true, force: true });
@@ -101,5 +142,5 @@ if (errors.length) {
 }
 socket.close();
 chrome.kill();
-await sleep(800);
+await sleep(1500);
 rmSync(profile, { recursive: true, force: true });

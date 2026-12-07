@@ -420,6 +420,16 @@
 		return "<svg class=\"tree\" width=\"" + (TREE_LEFT + TREE_INDENT * Math.max(...depths)) + "\" height=\"" + height + "\" fill=\"none\" stroke-width=\"" + stroke + "\">" + paths.join("") + "</svg>";
 	}
 
+	function lockPhases(element) {
+		for (const spinner of element.querySelectorAll(".spin")) {
+			for (const animation of spinner.getAnimations ? spinner.getAnimations() : []) {
+				if (animation.startTime !== 0) {
+					animation.startTime = 0;
+				}
+			}
+		}
+	}
+
 	function animateTrees(element) {
 		for (const path of element.querySelectorAll("path[data-tree]")) {
 			const key = path.getAttribute("data-tree");
@@ -697,8 +707,9 @@
 		const renderer = RENDERERS[current.name];
 		const html = renderer ? renderer(current) : "";
 		element.innerHTML = html;
-		animateTrees(element);
 		island.appendChild(element);
+		animateTrees(element);
+		lockPhases(element);
 		return { html, element, name: current.name, opacity: new Spring(0, 0.3, 1), since: nowMs() / 1000, w: SIZES[current.name].w, h: SIZES[current.name].h || 1 };
 	}
 
@@ -750,6 +761,7 @@
 		bubbleShow.target = next.name === "multi" ? 1 : 0;
 		if (next.name === "multi") {
 			bubble.innerHTML = next.nextItem ? pluginIcon(next.nextItem.icon || "dot", next.nextItem.tone) : sessionIcon(next.next);
+			lockPhases(bubble);
 		}
 		const active = layers.find((layer) => layer.opacity.target === 1);
 		if (sameName && active && key === currentKey) {
@@ -760,6 +772,7 @@
 			active.html = html;
 			active.element.innerHTML = html;
 			animateTrees(active.element);
+			lockPhases(active.element);
 			const target = sizeFor(next, active);
 			active.w = target.w;
 			active.h = target.h;
@@ -825,6 +838,8 @@
 		const h = height.value;
 		const shown = Math.max(0, Math.min(1, presence.value));
 		island.style.display = shown < 0.002 && presence.target === 0 ? "none" : "block";
+		lockPhases(island);
+		lockPhases(bubble);
 		island.style.width = w + "px";
 		island.style.height = h + "px";
 		island.style.marginLeft = (-w / 2) + "px";

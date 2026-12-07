@@ -633,3 +633,20 @@ pub fn teardown(dry_run: bool, keep_data: bool) -> i32 {
 	}
 	status
 }
+
+#[cfg(test)]
+mod interactive_tests {
+	use serde_json::json;
+
+	#[test]
+	fn only_a_registered_interactive_top_level_session_waits() {
+		let directory = tempfile::tempdir().unwrap();
+		std::fs::create_dir_all(directory.path().join("sessions")).unwrap();
+		std::fs::write(directory.path().join("sessions").join("8404.json"), r#"{"pid":8404,"sessionId":"ae8c78ea-fa26-453e-8c0c-e0caa139c73a","cwd":"C:/x","startedAt":1796676913027,"procStart":"134411505115952941","version":"2.1.337","peerProtocol":1,"peerFeatures":["notify_idle"],"kind":"interactive","entrypoint":"cli","status":"idle"}"#).unwrap();
+		std::env::set_var("CLAUDE_CONFIG_DIR", directory.path());
+		std::env::remove_var("ATHENA_AGENT");
+		assert!(super::interactive(&json!({ "session_id": "ae8c78ea-fa26-453e-8c0c-e0caa139c73a" })));
+		assert!(!super::interactive(&json!({ "session_id": "ae8c78ea-fa26-453e-8c0c-e0caa139c73a", "agent_id": "a1" })));
+		assert!(!super::interactive(&json!({ "session_id": "unknown" })));
+	}
+}

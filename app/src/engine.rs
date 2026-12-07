@@ -271,11 +271,11 @@ impl Engine {
 		changed
 	}
 
-	fn settle_idle(&mut self, session_id: &str, now: i64) {
+	fn settle_idle(&mut self, session_id: &str, idle_since: i64, now: i64) {
 		let Some(session) = self.model.session(session_id) else {
 			return;
 		};
-		if !matches!(session.activity, halo_core::model::Activity::Working { .. }) {
+		if !matches!(session.activity, halo_core::model::Activity::Working { .. }) || !session.blocking.is_empty() || idle_since <= session.last_event_at {
 			return;
 		}
 		let interrupted = session.transcript_path.as_deref().and_then(|path| halo_core::transcript::last_turn_interrupted(Path::new(path)));
@@ -294,7 +294,7 @@ impl Engine {
 		}
 		self.model.apply_registry(now, &key, &scan.entries);
 		for entry in scan.entries.iter().filter(|entry| entry.status.as_deref() == Some("idle")) {
-			self.settle_idle(&entry.session_id, now);
+			self.settle_idle(&entry.session_id, entry.status_updated_at.unwrap_or(0), now);
 		}
 		if halo_core::install::wsl_distro(&key).is_some() {
 			return;
@@ -448,6 +448,41 @@ mod tests {
 		engine.ingest(inputs.recv_timeout(Duration::from_secs(5)).unwrap(), 3);
 		engine.ingest(Input::ReleaseAll, 4);
 		assert_eq!(released.recv_timeout(Duration::from_secs(5)).unwrap().unwrap().output, None);
+	}
+
+	#[test]
+	fn an_idle_registry_never_releases_a_pending_ask() {
+		let name = format!("claude-halo-engine-{}-g", std::process::id());
+		let (mut engine, inputs) = harness(&name);
+		let directory = tempfile::tempdir().unwrap();
+		std::fs::create_dir_all(directory.path().join("sessions")).unwrap();
+		let pid = std::process::id();
+		std::fs::write(directory.path().join("sessions").join(format!("{pid}.json")), format!(r#"{{"pid":{pid},"sessionId":"s","cwd":"C:/x","startedAt":1,"kind":"interactive","entrypoint":"cli","status":"idle","statusUpdatedAt":9999999999999}}"#)).unwrap();
+		let reply = ask(&name, json!({ "hook_event_name": "PermissionRequest", "session_id": "s", "tool_name": "Bash", "tool_input": { "command": "echo manual" } }));
+		engine.ingest(inputs.recv_timeout(Duration::from_secs(5)).unwrap(), 10);
+		engine.ingest(Input::RegistryChanged(directory.path().to_path_buf()), 20);
+		assert!(engine.snapshot(20).sessions[0].blocking.as_ref().unwrap().answerable);
+		assert!(reply.recv_timeout(Duration::from_millis(300)).is_err());
+		engine.ingest(Input::Answer { blocking_id: blocking_id(&engine), decision: Decision::Deny, answers: None }, 30);
+		assert_eq!(reply.recv_timeout(Duration::from_secs(5)).unwrap().unwrap().output.unwrap()["hookSpecificOutput"]["decision"]["behavior"], "deny");
+	}
+
+	#[test]
+	fn a_second_permission_after_a_finished_turn_is_held() {
+		let name = format!("claude-halo-engine-{}-h", std::process::id());
+		let (mut engine, inputs) = harness(&name);
+		let first = ask(&name, json!({ "hook_event_name": "PermissionRequest", "session_id": "s", "tool_name": "Bash", "tool_input": { "command": "echo allow-test > allow.txt" } }));
+		engine.ingest(inputs.recv_timeout(Duration::from_secs(5)).unwrap(), 10);
+		engine.ingest(Input::Answer { blocking_id: blocking_id(&engine), decision: Decision::Allow, answers: None }, 20);
+		assert!(first.recv_timeout(Duration::from_secs(5)).unwrap().unwrap().output.is_some());
+		for (at, event) in [(30, json!({ "hook_event_name": "PostToolUse", "session_id": "s", "tool_name": "Bash", "tool_use_id": "t1" })), (40, json!({ "hook_event_name": "Stop", "session_id": "s" }))] {
+			engine.ingest(Input::Envelope(envelope(event, false), None), at);
+		}
+		let second = ask(&name, json!({ "hook_event_name": "PermissionRequest", "session_id": "s", "tool_name": "Bash", "tool_input": { "command": "echo manual > m.txt" }, "cwd": "x" }));
+		engine.ingest(inputs.recv_timeout(Duration::from_secs(5)).unwrap(), 200_000);
+		engine.tick(200_001);
+		assert!(second.recv_timeout(Duration::from_millis(300)).is_err());
+		assert!(engine.snapshot(200_001).sessions[0].blocking.as_ref().unwrap().answerable);
 	}
 
 	#[test]

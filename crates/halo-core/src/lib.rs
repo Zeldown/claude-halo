@@ -1,3 +1,4 @@
+pub mod decision;
 pub mod hook;
 pub mod install;
 pub mod model;

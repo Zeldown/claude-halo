@@ -80,7 +80,7 @@ mod imp {
 		let previous = WATCHED.swap(null_mut(), Ordering::SeqCst);
 		if !previous.is_null() {
 			unsafe {
-				UnhookWinEvent(previous as HWINEVENTHOOK);
+				UnhookWinEvent(previous);
 			}
 		}
 		if window.is_null() {
@@ -89,7 +89,7 @@ mod imp {
 		let mut process = 0;
 		let thread = unsafe { GetWindowThreadProcessId(window, &mut process) };
 		let hook = unsafe { SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, null_mut(), Some(moved), process, thread, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS) };
-		WATCHED.store(hook as *mut c_void, Ordering::SeqCst);
+		WATCHED.store(hook, Ordering::SeqCst);
 	}
 
 	pub fn prepare(hwnd: *mut c_void) {

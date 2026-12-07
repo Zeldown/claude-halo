@@ -59,7 +59,7 @@ body.demo.light { --desktop: #E4E5E8; }
 .alert { padding: 16px 18px; }
 .alert .head { height: 18px; gap: 8px; }
 .label { font-size: 12px; font-weight: 600; letter-spacing: 0.1px; white-space: nowrap; flex: none; }
-.question { font-size: 15px; font-weight: 560; letter-spacing: -0.15px; line-height: 21px; margin-top: 12px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.question { font-size: 15px; font-weight: 560; letter-spacing: -0.15px; line-height: 21px; margin-top: 12px; max-height: 147px; overflow-y: auto; overflow-wrap: anywhere; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.18) transparent; }
 .code { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--surface); font-family: "Cascadia Mono", "Consolas", monospace; font-size: 12.5px; line-height: 18px; color: var(--text); white-space: pre-wrap; word-break: break-all; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
 .code .dim { color: var(--text-secondary); }
 .actions { margin-top: 14px; gap: 8px; }

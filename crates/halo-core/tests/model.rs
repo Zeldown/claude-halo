@@ -466,3 +466,17 @@ fn the_title_age_counts_from_the_first_known_start() {
 	model.set_custom_title("s", "Mine");
 	assert_eq!(model.session("s").unwrap().title().as_deref(), Some("Mine"));
 }
+
+#[test]
+fn a_question_answered_in_the_terminal_is_lifted_at_once() {
+	let mut model = Model::new();
+	started(&mut model, "s");
+	let questions = json!({ "questions": [{ "question": "Ship it?", "header": "Ship", "multiSelect": false, "options": [{ "label": "Yes", "description": "" }, { "label": "No", "description": "" }] }] });
+	hook(&mut model, 20, json!({ "hook_event_name": "PreToolUse", "session_id": "s", "tool_name": "AskUserQuestion", "tool_use_id": "q1", "tool_input": questions }));
+	assert_eq!(model.session("s").unwrap().urgency(), Urgency::Blocking);
+	hook(&mut model, 30, json!({ "hook_event_name": "PostToolUse", "session_id": "s", "tool_name": "AskUserQuestion", "tool_use_id": "q1", "tool_response": { "answers": { "Ship it?": "Yes" } } }));
+	assert!(model.session("s").unwrap().blocking.is_empty());
+	assert_eq!(model.session("s").unwrap().urgency(), Urgency::Working);
+	hook(&mut model, 40, json!({ "hook_event_name": "PreToolUse", "session_id": "s", "tool_name": "Bash", "tool_use_id": "b1", "tool_input": { "command": "cargo build" } }));
+	assert!(model.session("s").unwrap().blocking.is_empty());
+}

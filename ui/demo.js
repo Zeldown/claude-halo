@@ -142,6 +142,7 @@
 		"mini-few": { payload: { snapshot: snapshot([Object.assign({}, WORKING, { activeAgents: 3 })]), surface: "island" }, age: 6000, caption: "demo.mini" },
 		"mini-many": { payload: { snapshot: snapshot([Object.assign({}, WORKING, { activeAgents: 12 })]), surface: "island" }, age: 6000, caption: "demo.mini" },
 		long: { payload: { snapshot: snapshot([LONG, IDLE]), surface: "island" }, caption: "demo.long" },
+		"long-ask": { payload: { snapshot: snapshot([Object.assign({}, ASK, { blocking: Object.assign({}, ASK.blocking, { answerable: false, handback: "timeout", toolInput: Object.assign({}, ASK.blocking.toolInput, { questions: [Object.assign({}, ASK.blocking.toolInput.questions[0], { question: "We ship version 1.41.0 (automatic tidy-up of the folders, the new arrange command, the import fixes and the three translation updates) to every server tonight, after the nightly backup and before the morning restart, or do we wait for the full regression run that finishes tomorrow around noon and ship it with the next batch?" })] }) }) })]), surface: "island" }, caption: "demo.longPermission" },
 		"long-permission": { payload: { snapshot: snapshot([LONG_PERMISSION]), surface: "island" }, caption: "demo.longPermission" },
 		tree: { payload: { snapshot: snapshot([TREE_ONE, TREE_TWO, TREE_DEEP]), surface: "island" }, hover: true, caption: "demo.longExpanded" },
 		"long-expanded": { payload: { snapshot: snapshot([LONG, WORKING, ASKING, REFACTO, DONE, IDLE, session("g", "Seventh session", "idle")]), surface: "island" }, hover: true, caption: "demo.longExpanded" }

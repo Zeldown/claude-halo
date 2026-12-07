@@ -18,6 +18,7 @@ const BACKFILL_WINDOW: u64 = 2 * 1024 * 1024;
 pub enum Input {
 	Envelope(Envelope, Option<Responder>),
 	ProcessExit { config_dir: String, session_id: String },
+	Refresh,
 }
 
 pub struct Engine {
@@ -56,6 +57,7 @@ impl Engine {
 				self.model.mark_process_dead(&session_id, now);
 				true
 			}
+			Input::Refresh => true,
 		};
 		self.release_resolved();
 		changed | self.presence.update(self.model.live_sessions(), now)

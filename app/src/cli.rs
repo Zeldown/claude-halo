@@ -20,6 +20,7 @@ use crate::engine::{Engine, Input};
 const DELIVERY_TIMEOUT: Duration = Duration::from_millis(1500);
 const TAP_TIMEOUT: Duration = Duration::from_millis(300);
 const CONNECT_RETRIES: usize = 8;
+const PIPE_BUSY: i32 = 231;
 const STDIN_LIMIT: u64 = 8 * 1024 * 1024;
 
 pub fn install_dir() -> PathBuf {
@@ -82,7 +83,7 @@ fn deliver_within(envelope: Envelope, timeout: Option<Duration>) -> Option<wire:
 	thread::spawn(move || {
 		let mut result = wire::deliver(&name, &sent);
 		for _ in 0..CONNECT_RETRIES {
-			if result.is_ok() {
+			if !matches!(&result, Err(error) if error.raw_os_error() == Some(PIPE_BUSY)) {
 				break;
 			}
 			thread::sleep(Duration::from_millis(40));
@@ -215,7 +216,7 @@ pub fn replay(path: &Path) -> i32 {
 	}
 }
 
-pub fn run_loop(answers: bool, mut on_change: impl FnMut(&Engine, i64)) -> io::Result<()> {
+pub fn run_loop(answers: bool, on_ready: impl FnOnce(mpsc::Sender<Input>), mut on_change: impl FnMut(&Engine, i64)) -> io::Result<()> {
 	let data = wire::data_dir();
 	let token = wire::new_token();
 	wire::write_token(&data, &token)?;
@@ -226,6 +227,7 @@ pub fn run_loop(answers: bool, mut on_change: impl FnMut(&Engine, i64)) -> io::R
 			let _ = sender.send(Input::Envelope(envelope, responder));
 		}
 	})?;
+	on_ready(sender.clone());
 	let mut engine = Engine::new(token, config_dirs(), sender, answers);
 	let now = now_ms();
 	engine.start(now);
@@ -258,7 +260,7 @@ pub fn run_loop(answers: bool, mut on_change: impl FnMut(&Engine, i64)) -> io::R
 }
 
 pub fn collect() -> i32 {
-	let result = run_loop(false, |engine, now| {
+	let result = run_loop(false, |_| {}, |engine, now| {
 		let view = engine.snapshot(now);
 		let line = serde_json::json!({
 			"at": now,

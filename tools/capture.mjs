@@ -1,0 +1,100 @@
+import { spawn } from "node:child_process";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { tmpdir } from "node:os";
+
+const root = resolve(process.argv[2] || ".");
+const output = resolve(process.argv[3] || join(root, "captures"));
+const mode = process.argv[4] || "stills";
+const page = pathToFileURL(join(root, "ui", "index.html")).href;
+const profile = join(tmpdir(), "claude-halo-capture-" + process.pid);
+const port = 9300 + (process.pid % 500);
+const chrome = spawn("C:/Program Files/Google/Chrome/Application/chrome.exe", [
+	"--headless=new", "--remote-debugging-port=" + port, "--user-data-dir=" + profile,
+	"--hide-scrollbars", "--no-first-run", "--no-default-browser-check", "--allow-file-access-from-files", "about:blank"
+], { windowsHide: true, stdio: "ignore" });
+
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+let target;
+for (let i = 0; i < 75 && !target; i++) {
+	await sleep(200);
+	try {
+		const list = await (await fetch("http://127.0.0.1:" + port + "/json")).json();
+		target = list.find((entry) => entry.type === "page");
+	} catch {
+	}
+}
+const socket = new WebSocket(target.webSocketDebuggerUrl);
+await new Promise((done) => socket.addEventListener("open", done));
+let id = 0;
+const pending = new Map();
+const errors = [];
+socket.addEventListener("message", (event) => {
+	const message = JSON.parse(event.data);
+	if (message.id && pending.has(message.id)) {
+		pending.get(message.id)(message);
+		pending.delete(message.id);
+	}
+	if (message.method === "Runtime.exceptionThrown") {
+		errors.push(message.params.exceptionDetails.exception?.description || message.params.exceptionDetails.text);
+	}
+	if (message.method === "Runtime.consoleAPICalled" && message.params.type === "error") {
+		errors.push(message.params.args.map((arg) => arg.value || arg.description).join(" "));
+	}
+});
+const send = (method, params = {}) => new Promise((done) => {
+	id++;
+	pending.set(id, done);
+	socket.send(JSON.stringify({ id, method, params }));
+});
+const evaluate = async (expression) => (await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true })).result?.result?.value;
+const open = async (url, width, height, scale) => {
+	await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: scale, mobile: false });
+	await send("Page.navigate", { url });
+	for (let i = 0; i < 100 && !(await evaluate("window.__ready === true")); i++) {
+		await sleep(50);
+	}
+	await sleep(100);
+};
+const shot = async (file) => {
+	const result = await send("Page.captureScreenshot", { format: "png" });
+	writeFileSync(file, Buffer.from(result.result.data, "base64"));
+};
+
+await send("Page.enable");
+await send("Runtime.enable");
+mkdirSync(output, { recursive: true });
+if (mode === "stills") {
+	const stills = (process.argv[5] || "hidden,idle,compact,multi,expanded,permission,ask,problem,done,game,long,long-permission,long-expanded").split(",");
+	let index = 1;
+	for (const state of stills) {
+		const light = state.endsWith("@light");
+		const name = state.replace("@light", "");
+		await open(page + "?state=" + name + (light ? "&light" : ""), 900, 640, 2);
+		const file = String(index).padStart(2, "0") + "-" + name + (light ? "-clair" : "") + ".png";
+		await shot(join(output, file));
+		const info = await evaluate("JSON.stringify(window.HaloIsland.state())");
+		console.log(file, info);
+		index++;
+	}
+} else {
+	const frames = join(output, "frames");
+	rmSync(frames, { recursive: true, force: true });
+	mkdirSync(frames, { recursive: true });
+	await open(page + "?capture", 960, 600, 1);
+	const end = await evaluate("window.__end");
+	const fps = 30;
+	for (let frame = 0; frame < end * fps; frame++) {
+		await evaluate("window.__advance(" + (1 / fps) + ")");
+		await shot(join(frames, String(frame).padStart(5, "0") + ".png"));
+	}
+	console.log("frames", Math.round(end * fps));
+}
+if (errors.length) {
+	console.log("ERRORS", JSON.stringify(errors));
+}
+socket.close();
+chrome.kill();
+await sleep(800);
+rmSync(profile, { recursive: true, force: true });

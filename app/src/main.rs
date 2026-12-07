@@ -2,6 +2,8 @@
 
 mod cli;
 mod engine;
+mod gui;
+mod native;
 mod platform;
 
 use std::path::PathBuf;
@@ -28,6 +30,7 @@ fn main() {
 			platform::attach_parent_console();
 			cli::collect()
 		}
+		None => gui::run(),
 		_ => {
 			platform::attach_parent_console();
 			eprintln!("[Claude Halo] usage : claude-halo hook [--wait] | tap | install [--dry-run] [--exe <chemin>] | uninstall [--dry-run] | replay <transcript> | collect");

@@ -1,0 +1,53 @@
+const test = require("node:test");
+const assert = require("node:assert");
+const { deriveMode, SIZES } = require("../ui/mode.js");
+
+const ui = (extra) => Object.assign({ surface: "island", hover: false, pinned: false, dismissed: [], dismissedAlerts: [] }, extra || {});
+
+function session(id, urgency, extra) {
+	return Object.assign({ id, title: id, urgency, ended: false, problem: null, blocking: null, activeAgents: 0 }, extra || {});
+}
+
+function snapshot(sessions, alerts) {
+	return { sessions, alerts: alerts || [], accounts: [], liveSessions: sessions.length, activeAgents: 0, blocking: 0 };
+}
+
+test("nothing is shown without any session", () => {
+	assert.strictEqual(deriveMode(snapshot([]), ui({ surface: "hidden" })).name, "hidden");
+	assert.strictEqual(deriveMode(null, ui()).name, "hidden");
+});
+
+test("open sessions with nothing to report give the thin pill", () => {
+	assert.strictEqual(deriveMode(snapshot([session("a", "idle")]), ui()).name, "idle");
+	assert.strictEqual(SIZES.idle.h, 8);
+});
+
+test("one active session is compact, several are multi with a bubble", () => {
+	assert.strictEqual(deriveMode(snapshot([session("a", "working"), session("b", "idle")]), ui()).name, "compact");
+	const multi = deriveMode(snapshot([session("a", "working"), session("b", "question")]), ui());
+	assert.strictEqual(multi.name, "multi");
+	assert.strictEqual(multi.next.id, "b");
+});
+
+test("blocking wins over hover and alerts, and can be dismissed to the terminal", () => {
+	const blocked = session("a", "blocking", { blocking: { id: 7, kind: "permission" } });
+	const alert = { kind: "offline", at: 1, sessions: ["b"] };
+	assert.strictEqual(deriveMode(snapshot([blocked], [alert]), ui({ hover: true })).name, "permission");
+	assert.strictEqual(deriveMode(snapshot([session("a", "blocking", { blocking: { id: 8, kind: "question" } })]), ui()).name, "ask");
+	assert.strictEqual(deriveMode(snapshot([session("a", "blocking", { blocking: { id: 9, kind: "plan" } })]), ui()).name, "notice");
+	assert.strictEqual(deriveMode(snapshot([blocked], [alert]), ui({ dismissed: [7] })).name, "problem");
+});
+
+test("hover expands, an alert shows until dismissed, done confirms", () => {
+	assert.strictEqual(deriveMode(snapshot([session("a", "working")]), ui({ hover: true })).name, "expanded");
+	const alert = { kind: "rateLimit", at: 5, sessions: ["a"] };
+	assert.strictEqual(deriveMode(snapshot([session("a", "idle")], [alert]), ui()).name, "problem");
+	assert.strictEqual(deriveMode(snapshot([session("a", "idle")], [alert]), ui({ dismissedAlerts: ["rateLimit:5"] })).name, "idle");
+	assert.strictEqual(deriveMode(snapshot([session("a", "done")]), ui()).name, "done");
+});
+
+test("game mode only shows the amber pill", () => {
+	const blocked = session("a", "blocking", { blocking: { id: 7, kind: "permission" } });
+	assert.strictEqual(deriveMode(snapshot([blocked]), ui({ surface: "gameAlert" })).name, "game");
+	assert.strictEqual(deriveMode(snapshot([blocked]), ui({ surface: "hidden" })).name, "hidden");
+});

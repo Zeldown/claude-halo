@@ -1,0 +1,180 @@
+use std::ffi::c_void;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex};
+use std::thread;
+
+use halo_core::presence::Surface;
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+
+use crate::cli;
+use crate::engine::Input;
+use crate::native::{self, NativeEvent};
+
+const WINDOW_WIDTH: f64 = 720.0;
+const WINDOW_HEIGHT: f64 = 600.0;
+const LABEL: &str = "island";
+
+#[derive(Clone, Serialize)]
+struct Payload {
+	snapshot: halo_core::view::Snapshot,
+	surface: Surface,
+}
+
+#[derive(Default)]
+struct Shared {
+	latest: Mutex<Option<Payload>>,
+	engine: Mutex<Option<Sender<Input>>>,
+	fullscreen: AtomicBool,
+	shown: AtomicBool,
+}
+
+fn hwnd(window: &WebviewWindow) -> Option<*mut c_void> {
+	window.hwnd().ok().map(|handle| handle.0)
+}
+
+fn place(window: &WebviewWindow) {
+	let Ok(Some(monitor)) = window.primary_monitor() else {
+		return;
+	};
+	let scale = monitor.scale_factor();
+	let width = (WINDOW_WIDTH * scale).round() as u32;
+	let height = (WINDOW_HEIGHT * scale).round() as u32;
+	let origin = monitor.position();
+	let size = monitor.size();
+	let _ = window.set_size(PhysicalSize::new(width, height));
+	let _ = window.set_position(PhysicalPosition::new(origin.x + (size.width as i32 - width as i32) / 2, origin.y));
+}
+
+#[tauri::command]
+fn ready(app: AppHandle, shared: State<'_, Arc<Shared>>) {
+	if let Some(payload) = shared.latest.lock().ok().and_then(|latest| latest.clone()) {
+		let _ = app.emit("halo://snapshot", payload);
+	}
+}
+
+#[tauri::command]
+fn shape(window: WebviewWindow, shared: State<'_, Arc<Shared>>, width: f64, height: f64, radius: f64, top: f64) {
+	let Some(handle) = hwnd(&window) else {
+		return;
+	};
+	let scale = window.scale_factor().unwrap_or(1.0);
+	let window_width = window.inner_size().map(|size| size.width as f64).unwrap_or(WINDOW_WIDTH * scale);
+	let visible = width > 0.0 && height > 0.0;
+	if visible {
+		let left = ((window_width - width * scale) / 2.0).floor() as i32;
+		let top = (top * scale).floor() as i32;
+		native::set_region(handle, left, top, left + (width * scale).ceil() as i32, top + (height * scale).ceil() as i32, (radius * 2.0 * scale).round() as i32);
+	} else {
+		native::set_region(handle, 0, 0, 0, 0, 0);
+	}
+	if shared.shown.swap(visible, Ordering::SeqCst) != visible {
+		native::show(handle, visible);
+	}
+}
+
+#[tauri::command]
+fn focus_session(session_id: String) {
+	let _ = session_id;
+}
+
+fn publish(app: &AppHandle, shared: &Shared, payload: Payload) {
+	if let Ok(mut latest) = shared.latest.lock() {
+		*latest = Some(payload.clone());
+	}
+	let _ = app.emit("halo://snapshot", payload);
+}
+
+fn wake_engine(shared: &Shared) {
+	if let Some(sender) = shared.engine.lock().ok().and_then(|engine| engine.clone()) {
+		let _ = sender.send(Input::Refresh);
+	}
+}
+
+pub fn run() -> i32 {
+	if !native::single_instance() {
+		return 0;
+	}
+	let shared = Arc::new(Shared::default());
+	let result = tauri::Builder::default()
+		.manage(shared.clone())
+		.invoke_handler(tauri::generate_handler![ready, shape, focus_session])
+		.setup(move |app| {
+			let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html".into()))
+				.title("Claude Halo")
+				.transparent(true)
+				.decorations(false)
+				.shadow(false)
+				.resizable(false)
+				.always_on_top(true)
+				.skip_taskbar(true)
+				.focused(false)
+				.focusable(false)
+				.visible(false)
+				.inner_size(WINDOW_WIDTH, WINDOW_HEIGHT)
+				.build()?;
+			place(&window);
+			if let Some(handle) = hwnd(&window) {
+				native::prepare(handle);
+				native::set_region(handle, 0, 0, 0, 0, 0);
+			}
+			let handle = app.handle().clone();
+			let events = shared.clone();
+			native::listen(move |event| {
+				let Some(window) = handle.get_webview_window(LABEL) else {
+					return;
+				};
+				match event {
+					NativeEvent::Hotkey => {
+						let _ = handle.emit("halo://pin", ());
+					}
+					NativeEvent::DisplayChanged => {
+						let target = window.clone();
+						let _ = handle.run_on_main_thread(move || place(&target));
+					}
+					NativeEvent::Resumed => {
+						let target = window.clone();
+						let _ = handle.run_on_main_thread(move || place(&target));
+						wake_engine(&events);
+					}
+					NativeEvent::Foreground => {
+						let own = hwnd(&window).unwrap_or(std::ptr::null_mut());
+						let fullscreen = native::fullscreen_on_primary(own);
+						if events.fullscreen.swap(fullscreen, Ordering::SeqCst) != fullscreen {
+							wake_engine(&events);
+						}
+					}
+				}
+			});
+			let own = hwnd(&window).unwrap_or(std::ptr::null_mut());
+			shared.fullscreen.store(native::fullscreen_on_primary(own), Ordering::SeqCst);
+			let app_handle = app.handle().clone();
+			let loop_shared = shared.clone();
+			thread::Builder::new().name("halo-engine".to_owned()).spawn(move || {
+				let ready_shared = loop_shared.clone();
+				let _ = cli::run_loop(
+					false,
+					move |sender| {
+						if let Ok(mut engine) = ready_shared.engine.lock() {
+							*engine = Some(sender);
+						}
+					},
+					|engine, now| {
+						let snapshot = engine.snapshot(now);
+						let surface = engine.presence().surface(loop_shared.fullscreen.load(Ordering::SeqCst), snapshot.blocking > 0);
+						publish(&app_handle, &loop_shared, Payload { snapshot, surface });
+					},
+				);
+			})?;
+			Ok(())
+		})
+		.run(tauri::generate_context!());
+	match result {
+		Ok(()) => 0,
+		Err(error) => {
+			eprintln!("[Claude Halo] {error}");
+			1
+		}
+	}
+}

@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -48,11 +49,16 @@ pub struct Engine {
 	answers: bool,
 	plugins: BTreeMap<String, Vec<PluginItem>>,
 	notices: Vec<Notice>,
+	reload_plugins: Cell<bool>,
 }
 
 impl Engine {
 	pub fn new(token: String, config_dirs: Vec<PathBuf>, sender: Sender<Input>, answers: bool) -> Engine {
-		Engine { model: Model::new(), presence: Presence::new(), token, config_dirs, waiting: HashMap::new(), watched: HashSet::new(), sender, answers, plugins: BTreeMap::new(), notices: Vec::new() }
+		Engine { model: Model::new(), presence: Presence::new(), token, config_dirs, waiting: HashMap::new(), watched: HashSet::new(), sender, answers, plugins: BTreeMap::new(), notices: Vec::new(), reload_plugins: Cell::new(false) }
+	}
+
+	pub fn take_plugin_reload(&self) -> bool {
+		self.reload_plugins.replace(false)
 	}
 
 	pub fn presence(&self) -> &Presence {
@@ -61,6 +67,7 @@ impl Engine {
 
 	pub fn start(&mut self, now: i64) {
 		for directory in self.config_dirs.clone() {
+			self.refresh_account(&directory);
 			self.backfill(&directory, now);
 			self.rescan(&directory, now);
 		}
@@ -153,6 +160,12 @@ impl Engine {
 		let config_dir = envelope.config_dir.clone();
 		match envelope.kind {
 			EnvelopeKind::Statusline => self.model.apply_statusline(envelope.at, &config_dir, &envelope.payload),
+			EnvelopeKind::Control => {
+				if envelope.payload.get("reload").and_then(Value::as_str) == Some("plugins") {
+					self.reload_plugins.set(true);
+				}
+				true
+			}
 			EnvelopeKind::Hook => {
 				let Some(input) = HookInput::from_value(&envelope.payload) else {
 					return false;
@@ -162,6 +175,9 @@ impl Engine {
 				let event = input.event();
 				if matches!(event, HookEvent::SessionStart | HookEvent::SessionEnd) {
 					self.rescan(Path::new(&config_dir), now);
+				}
+				if event == HookEvent::SessionStart {
+					self.refresh_account(Path::new(&config_dir));
 				}
 				if let Some(responder) = responder {
 					let created = self.model.last_blocking_id();
@@ -192,6 +208,19 @@ impl Engine {
 				let _ = waiting.responder.reply(&Reply { token: self.token.clone(), output: None });
 			}
 		}
+	}
+
+	fn refresh_account(&mut self, config_dir: &Path) -> bool {
+		let key = config_dir.display().to_string();
+		let home = halo_core::wire::home_dir();
+		let profile_file = if config_dir == home.join(".claude") { home.join(".claude.json") } else { config_dir.join(".claude.json") };
+		let mut changed = false;
+		if let Some(profile) = fs::read_to_string(profile_file).ok().and_then(|text| serde_json::from_str::<Value>(&text).ok()).and_then(|value| value.get("oauthAccount").cloned()) {
+			changed |= self.model.set_profile(&key, &profile);
+		}
+		let settings = fs::read_to_string(config_dir.join("settings.json")).unwrap_or_default();
+		changed |= self.model.set_hooks_missing(&key, !halo_core::install::is_installed(&settings) || halo_core::install::hooks_disabled(&settings));
+		changed
 	}
 
 	fn rescan(&mut self, config_dir: &Path, now: i64) {

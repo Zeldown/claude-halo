@@ -144,6 +144,7 @@
 		billing: "problem.billing",
 		authStorage: "problem.authStorage",
 		toolFailures: "problem.toolFailures",
+		hooksMissing: "problem.hooksMissing",
 		crashed: "problem.crashed",
 		unknown: "problem.unknown"
 	};
@@ -560,6 +561,9 @@
 		const resets = alert.resetsAt || zonedTimestamp(alert.resets, nowMs());
 		if (resets) {
 			parts.push(t(alert.kind === "quotaHigh" ? "limit.resets" : "problem.resumes", { time: tr.moment(resets, nowMs()) }));
+		}
+		if (alert.kind === "hooksMissing") {
+			parts.push(t("problem.hooksHint"));
 		} else if (alert.message && !usage && alert.kind !== "rateLimit") {
 			parts.push(alert.message);
 		}
@@ -1026,6 +1030,7 @@
 				await applyLocale(info);
 			}
 			tauri.event.listen("halo://language", (event) => applyLocale(event.payload));
+			tauri.event.listen("halo://plugins", async () => applyLocale(await invoke("locale_info")));
 		} else {
 			tr = await loadTranslator([params.get("lang"), navigator.language]);
 			for (const [plugin, catalogs] of Object.entries((window.HaloDemo && window.HaloDemo.pluginLocales) || {})) {

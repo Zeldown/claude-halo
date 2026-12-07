@@ -161,4 +161,4 @@ cp target/release/hello-plugin.exe examples/hello-plugin/plugin/
 claude-halo plugin install examples/hello-plugin/plugin
 ```
 
-Then restart Claude Halo: installed plugins are loaded at start.
+A running Claude Halo loads, reloads or stops the plugin right away.

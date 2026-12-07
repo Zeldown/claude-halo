@@ -370,3 +370,19 @@ fn unknown_limits_show_nothing() {
 	assert_eq!(view.accounts[0].five_hour, None);
 	assert_eq!(view.accounts[0].seven_day, None);
 }
+
+#[test]
+fn accounts_take_their_profile_and_flag_missing_hooks() {
+	let mut model = Model::new();
+	started(&mut model, "s");
+	assert!(model.set_profile(CONFIG, &json!({ "accountUuid": "u1", "emailAddress": "alex@example.com", "displayName": "Alex", "planDisplayName": "Max" })));
+	assert!(!model.set_profile(CONFIG, &json!({ "accountUuid": "u1", "emailAddress": "alex@example.com", "displayName": "Alex", "planDisplayName": "Max" })));
+	let view = snapshot(&model, 10);
+	assert_eq!(view.accounts[0].label, "Alex");
+	assert_eq!(view.accounts[0].plan.as_deref(), Some("Max"));
+	assert!(model.set_hooks_missing(CONFIG, true));
+	assert_eq!(snapshot(&model, 10).alerts[0].kind, ProblemKind::HooksMissing);
+	hook(&mut model, 20, json!({ "hook_event_name": "SessionEnd", "session_id": "s" }));
+	model.tick(21);
+	assert!(snapshot(&model, 22).alerts.is_empty());
+}

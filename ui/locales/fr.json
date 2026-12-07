@@ -113,7 +113,9 @@
 			"one": "{count} session en pause",
 			"other": "{count} sessions en pause"
 		},
-		"resumes": "reprise à {time}"
+		"resumes": "reprise à {time}",
+		"hooksMissing": "Claude Halo n'est pas branché",
+		"hooksHint": "lance claude-halo install pour suivre tes sessions en direct"
 	},
 	"demo": {
 		"hidden": "Aucune session : rien n'est affiché",
@@ -140,7 +142,7 @@
 		"pluginNotice": "Une confirmation brève envoyée par un plugin"
 	},
 	"cli": {
-		"usage": "usage : claude-halo hook [--wait] | tap | install [--dry-run] [--exe <chemin>] | uninstall [--dry-run] | replay <transcript> | collect | demo | plugin install|update|enable|disable|remove|list",
+		"usage": "usage : claude-halo setup [--dry-run] [--no-startup] | teardown [--dry-run] [--keep-data] | hook [--wait] | tap | install [--dry-run] [--exe <chemin>] | uninstall [--dry-run] | replay <transcript> | collect | demo | plugin install|update|enable|disable|remove|list",
 		"unreadable": "{path} illisible, non modifié : {error}",
 		"unchanged": "{path} : aucun changement",
 		"simulated": "{path} : simulation, rien n'est écrit",
@@ -173,7 +175,7 @@
 	"extensions": {
 		"confirm": "Installer {name} {version} ({id}) ? Il demande :",
 		"prompt": "Accepter et installer ? [o/N]",
-		"installed": "{name} {version} installé. Redémarre Claude Halo pour le charger.",
+		"installed": "{name} {version} installé.",
 		"cancelled": "Installation annulée.",
 		"removed": "{id} supprimé, avec ses données.",
 		"enabled": "{id} activé.",
@@ -200,5 +202,14 @@
 			"disabled": "désactivé",
 			"crashed": "arrêté après des échecs répétés"
 		}
+	},
+	"setup": {
+		"copy": "Copier {from} vers {to}",
+		"startup": "Démarrage avec Windows : {command}",
+		"startupRemoved": "Ne plus démarrer avec Windows",
+		"delete": "Supprimer {path}",
+		"deleteLater": "{path} est utilisé : supprime-le après avoir fermé Claude Halo",
+		"dryRun": "Simulation : rien n'a été modifié.",
+		"done": "Claude Halo est installé. Il démarre avec Windows ; pour le lancer tout de suite : {command}"
 	}
 }

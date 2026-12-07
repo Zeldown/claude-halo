@@ -213,6 +213,9 @@ pub fn snapshot(model: &Model, now: i64) -> Snapshot {
 		}
 		alerts.push(Alert { kind: problem.kind, message: problem.message.clone(), sessions: vec![session.id.clone()], at: problem.at, resets_at: None, percent: None, window: None, threshold: None, resets: None });
 	}
+	for _ in accounts.iter().filter(|account| account.hooks_missing && model.sessions().any(|session| session.config_dir == account.config_dir && session.is_live())) {
+		alerts.push(Alert { kind: ProblemKind::HooksMissing, message: None, sessions: Vec::new(), at: 0, resets_at: None, percent: None, window: None, threshold: None, resets: None });
+	}
 	for account in &accounts {
 		if let Some(reached) = &account.reached {
 			let index = match alerts.iter().position(|alert| alert.kind == ProblemKind::RateLimit) {

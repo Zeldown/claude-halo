@@ -72,6 +72,7 @@ pub enum ProblemKind {
 	ToolFailures,
 	Crashed,
 	QuotaHigh,
+	HooksMissing,
 	Unknown,
 }
 
@@ -319,6 +320,24 @@ impl Model {
 
 	pub fn live_sessions(&self) -> usize {
 		self.sessions.values().filter(|session| session.is_live()).count()
+	}
+
+	pub fn set_profile(&mut self, config_dir: &str, profile: &serde_json::Value) -> bool {
+		let account = self.account_mut(config_dir);
+		let text = |key: &str| profile.get(key).and_then(Value::as_str).filter(|value| !value.is_empty()).map(str::to_owned);
+		let before = (account.account_uuid.clone(), account.email.clone(), account.display_name.clone(), account.plan.clone());
+		account.account_uuid = text("accountUuid");
+		account.email = text("emailAddress");
+		account.display_name = text("displayName");
+		account.plan = text("planDisplayName");
+		before != (account.account_uuid.clone(), account.email.clone(), account.display_name.clone(), account.plan.clone())
+	}
+
+	pub fn set_hooks_missing(&mut self, config_dir: &str, missing: bool) -> bool {
+		let account = self.account_mut(config_dir);
+		let changed = account.hooks_missing != missing;
+		account.hooks_missing = missing;
+		changed
 	}
 
 	pub fn account_mut(&mut self, config_dir: &str) -> &mut Account {

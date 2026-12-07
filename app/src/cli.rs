@@ -17,6 +17,7 @@ use serde_json::Value;
 
 use crate::engine::{Engine, Input};
 use crate::locale;
+use crate::platform;
 use crate::plugins;
 
 const DELIVERY_TIMEOUT: Duration = Duration::from_millis(1500);
@@ -360,7 +361,19 @@ fn install_plugin(source: &str, expected: Option<&str>, assume_yes: bool) -> i32
 	}
 }
 
+fn notify_plugins_changed() {
+	let _ = wire::deliver(&wire::pipe_name(), &envelope(EnvelopeKind::Control, serde_json::json!({ "reload": "plugins" }), false));
+}
+
 pub fn plugin(arguments: &[String]) -> i32 {
+	let code = plugin_command(arguments);
+	if code == 0 && arguments.first().is_some_and(|command| command != "list") {
+		notify_plugins_changed();
+	}
+	code
+}
+
+fn plugin_command(arguments: &[String]) -> i32 {
 	let flag = |name: &str| arguments.iter().any(|argument| argument == name);
 	let value = |name: &str| arguments.iter().position(|argument| argument == name).and_then(|index| arguments.get(index + 1)).cloned();
 	let target = arguments.get(1).filter(|argument| !argument.starts_with("--")).cloned();
@@ -418,4 +431,80 @@ pub fn plugin(arguments: &[String]) -> i32 {
 			2
 		}
 	}
+}
+
+const STARTUP_NAME: &str = "Claude Halo";
+
+fn startup_value(exe: &Path) -> String {
+	format!("\"{}\"", exe.display())
+}
+
+pub fn setup(dry_run: bool, startup: bool) -> i32 {
+	let target = installed_exe();
+	let current = std::env::current_exe().unwrap_or_else(|_| target.clone());
+	if current != target {
+		locale::say("setup.copy", &[("from", &current.display()), ("to", &target.display())]);
+		if !dry_run {
+			if let Err(error) = fs::create_dir_all(install_dir()).and_then(|_| fs::copy(&current, &target)) {
+				locale::warn("cli.writeFailed", &[("path", &target.display()), ("error", &error)]);
+				return 1;
+			}
+		}
+	}
+	if startup {
+		let value = startup_value(&target);
+		locale::say("setup.startup", &[("command", &value)]);
+		if !dry_run && !platform::set_startup(STARTUP_NAME, Some(&value)) {
+			locale::warn("cli.writeFailed", &[("path", &r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run"), ("error", &"registry")]);
+			return 1;
+		}
+	}
+	let status = install(true, dry_run, Some(target.clone()));
+	if dry_run {
+		locale::say("setup.dryRun", &[]);
+	} else {
+		locale::say("setup.done", &[("command", &startup_value(&target))]);
+	}
+	status
+}
+
+pub fn teardown(dry_run: bool, keep_data: bool) -> i32 {
+	let mut status = install(false, dry_run, None);
+	if platform::startup_command(STARTUP_NAME).is_some() {
+		locale::say("setup.startupRemoved", &[]);
+		if !dry_run {
+			platform::set_startup(STARTUP_NAME, None);
+		}
+	}
+	for record in plugins::Registry::load().plugins {
+		locale::say("extensions.removed", &[("id", &record.id)]);
+		if !dry_run && plugins::remove(&record.id).is_err() {
+			status = 1;
+		}
+	}
+	let local = std::env::var("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|_| wire::home_dir());
+	let roaming = std::env::var("APPDATA").map(PathBuf::from).unwrap_or_else(|_| wire::home_dir());
+	let mut folders = vec![local.join("dev.claudehalo")];
+	if !keep_data {
+		folders.push(wire::data_dir());
+		folders.push(roaming.join("ClaudeHalo"));
+	}
+	let current = std::env::current_exe().ok();
+	let running_installed = current.as_deref().is_some_and(|path| path.starts_with(install_dir()));
+	if !running_installed {
+		folders.push(install_dir());
+	}
+	for folder in folders.into_iter().filter(|folder| folder.exists()) {
+		locale::say("setup.delete", &[("path", &folder.display())]);
+		if !dry_run && fs::remove_dir_all(&folder).is_err() {
+			status = 1;
+		}
+	}
+	if running_installed {
+		locale::say("setup.deleteLater", &[("path", &install_dir().display())]);
+	}
+	if dry_run {
+		locale::say("setup.dryRun", &[]);
+	}
+	status
 }

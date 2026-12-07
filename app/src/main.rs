@@ -29,6 +29,14 @@ fn main() {
 				None => 2,
 			}
 		}
+		Some("setup") => {
+			platform::attach_parent_console();
+			cli::setup(flag("--dry-run"), !flag("--no-startup"))
+		}
+		Some("teardown") => {
+			platform::attach_parent_console();
+			cli::teardown(flag("--dry-run"), flag("--keep-data"))
+		}
 		Some("plugin") => {
 			platform::attach_parent_console();
 			cli::plugin(&arguments[1..])

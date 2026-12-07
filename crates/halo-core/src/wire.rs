@@ -17,6 +17,7 @@ pub const SPOOL_LIMIT_BYTES: u64 = 5 * 1024 * 1024;
 pub enum EnvelopeKind {
 	Hook,
 	Statusline,
+	Control,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

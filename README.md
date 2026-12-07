@@ -59,14 +59,16 @@ The binary is `target/release/claude-halo.exe`.
 
 ## Install
 
-Claude Halo adds its hooks and wraps the status line in the `settings.json` of each Claude configuration directory. Always look at the diff first:
+Build it, then let it install itself. Always look at the dry run first: it prints every change, including the diff of each `settings.json`.
 
 ```sh
-claude-halo install --dry-run
-claude-halo install
+claude-halo setup --dry-run
+claude-halo setup
 ```
 
-Installing backs up every `settings.json`, keeps your other hooks untouched, and is idempotent. `claude-halo uninstall` removes exactly what was added and restores your status line command. Then start `claude-halo` (no arguments).
+`setup` copies the program to `%LOCALAPPDATA%\Programs\Claude Halo`, starts it with Windows (`--no-startup` to skip) and connects it to Claude: it adds its hooks and wraps the status line in the `settings.json` of each Claude configuration directory. Every `settings.json` is backed up first, your other hooks are left untouched, and running it again changes nothing.
+
+`claude-halo teardown` (with `--dry-run` first, and `--keep-data` to keep settings and plugins) removes exactly what was added: hooks, status line wrapper, start with Windows, plugins and data. `claude-halo install` and `uninstall` only connect or disconnect Claude.
 
 Other commands:
 

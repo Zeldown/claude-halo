@@ -113,7 +113,9 @@
 			"one": "{count} session paused",
 			"other": "{count} sessions paused"
 		},
-		"resumes": "resumes at {time}"
+		"resumes": "resumes at {time}",
+		"hooksMissing": "Claude Halo is not connected",
+		"hooksHint": "run claude-halo install to follow your sessions live"
 	},
 	"demo": {
 		"hidden": "No session: nothing is shown",
@@ -140,7 +142,7 @@
 		"pluginNotice": "A short confirmation sent by a plugin"
 	},
 	"cli": {
-		"usage": "usage: claude-halo hook [--wait] | tap | install [--dry-run] [--exe <path>] | uninstall [--dry-run] | replay <transcript> | collect | demo | plugin install|update|enable|disable|remove|list",
+		"usage": "usage: claude-halo setup [--dry-run] [--no-startup] | teardown [--dry-run] [--keep-data] | hook [--wait] | tap | install [--dry-run] [--exe <path>] | uninstall [--dry-run] | replay <transcript> | collect | demo | plugin install|update|enable|disable|remove|list",
 		"unreadable": "{path} is unreadable and was left unchanged: {error}",
 		"unchanged": "{path}: no change",
 		"simulated": "{path}: dry run, nothing written",
@@ -173,7 +175,7 @@
 	"extensions": {
 		"confirm": "Install {name} {version} ({id})? It asks for:",
 		"prompt": "Accept and install? [y/N]",
-		"installed": "{name} {version} installed. Restart Claude Halo to load it.",
+		"installed": "{name} {version} installed.",
 		"cancelled": "Installation cancelled.",
 		"removed": "{id} removed, with its data.",
 		"enabled": "{id} enabled.",
@@ -200,5 +202,14 @@
 			"disabled": "disabled",
 			"crashed": "stopped after repeated failures"
 		}
+	},
+	"setup": {
+		"copy": "Copy {from} to {to}",
+		"startup": "Start with Windows: {command}",
+		"startupRemoved": "Stop starting with Windows",
+		"delete": "Delete {path}",
+		"deleteLater": "{path} is in use: delete it after closing Claude Halo",
+		"dryRun": "Dry run: nothing was changed.",
+		"done": "Claude Halo is installed. It starts with Windows; to start it now, run {command}"
 	}
 }

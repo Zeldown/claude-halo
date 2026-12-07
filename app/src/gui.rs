@@ -250,6 +250,12 @@ pub fn run(demo: bool) -> i32 {
 						let snapshot = engine.snapshot(now);
 						let surface = engine.presence().surface(loop_shared.fullscreen.load(Ordering::SeqCst), snapshot.blocking > 0 || snapshot.limit_reached);
 						loop_shared.plugins.sessions_changed(&snapshot);
+						if engine.take_plugin_reload() {
+							if let Some(sender) = loop_shared.engine.lock().ok().and_then(|engine| engine.clone()) {
+								loop_shared.plugins.reload(sender, locale::language());
+							}
+							let _ = app_handle.emit("halo://plugins", ());
+						}
 						publish(&app_handle, &loop_shared, Payload { snapshot, surface });
 					},
 				);

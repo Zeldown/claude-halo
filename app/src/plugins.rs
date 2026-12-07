@@ -223,6 +223,7 @@ fn http(params: &Value, url: &str) -> Result<Value, (i64, String)> {
 pub struct Handle {
 	writer: Arc<Mutex<Option<File>>>,
 	sessions: bool,
+	stopped: std::sync::atomic::AtomicBool,
 }
 
 impl Handle {
@@ -252,7 +253,7 @@ impl Plugins {
 			let Ok(manifest) = load_manifest(&plugin_dir(&record.id)) else {
 				continue;
 			};
-			let handle = Arc::new(Handle { writer: Arc::new(Mutex::new(None)), sessions: manifest.reads_sessions() && record.granted.sessions.as_deref() == Some("read") });
+			let handle = Arc::new(Handle { writer: Arc::new(Mutex::new(None)), sessions: manifest.reads_sessions() && record.granted.sessions.as_deref() == Some("read"), stopped: std::sync::atomic::AtomicBool::new(false) });
 			if let Ok(mut handles) = self.handles.lock() {
 				handles.insert(record.id.clone(), handle.clone());
 			}
@@ -261,6 +262,22 @@ impl Plugins {
 			let granted = record.clone();
 			let _ = thread::Builder::new().name(format!("halo-plugin-{}", record.id)).spawn(move || supervise(manifest, granted, handle, engine, language));
 		}
+	}
+
+	pub fn stop(&self) {
+		let Ok(mut handles) = self.handles.lock() else {
+			return;
+		};
+		for handle in handles.values() {
+			handle.stopped.store(true, std::sync::atomic::Ordering::SeqCst);
+			handle.send(&notification("shutdown", json!({})));
+		}
+		handles.clear();
+	}
+
+	pub fn reload(&self, engine: Sender<Input>, language: String) {
+		self.stop();
+		self.start(engine, language);
 	}
 
 	pub fn broadcast(&self, method: &str, params: Value) {
@@ -325,6 +342,9 @@ fn supervise(manifest: Manifest, record: Record, handle: Arc<Handle>, engine: Se
 		let started = Instant::now();
 		run_once(&manifest, &handle, &engine, &language);
 		let _ = engine.send(Input::PluginItems { plugin: manifest.id.clone(), name: manifest.name.clone(), priority: manifest.priority, items: Vec::new() });
+		if handle.stopped.load(std::sync::atomic::Ordering::SeqCst) {
+			return;
+		}
 		crashes.push_back(Instant::now());
 		while crashes.front().is_some_and(|at| at.elapsed() > CRASH_WINDOW) {
 			crashes.pop_front();
@@ -443,6 +463,10 @@ fn run_once(manifest: &Manifest, handle: &Handle, engine: &Sender<Input>, langua
 			handle.send(&request(next_id, "ping", json!({})));
 			pending.insert(next_id, Instant::now());
 			last_ping = Instant::now();
+		}
+		if handle.stopped.load(std::sync::atomic::Ordering::SeqCst) {
+			thread::sleep(Duration::from_millis(500));
+			break;
 		}
 		let line = match receiver.recv_timeout(Duration::from_secs(1)) {
 			Ok(Event::Line(line)) => line,

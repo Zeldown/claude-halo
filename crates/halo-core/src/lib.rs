@@ -3,6 +3,7 @@ pub mod hook;
 pub mod i18n;
 pub mod install;
 pub mod model;
+pub mod plugin;
 pub mod presence;
 pub mod question;
 pub mod registry;

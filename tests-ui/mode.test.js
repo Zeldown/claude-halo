@@ -26,7 +26,8 @@ test("one active session is compact, several are multi with a bubble", () => {
 	assert.strictEqual(deriveMode(snapshot([session("a", "working"), session("b", "idle")]), ui()).name, "compact");
 	const multi = deriveMode(snapshot([session("a", "working"), session("b", "question")]), ui());
 	assert.strictEqual(multi.name, "multi");
-	assert.strictEqual(multi.next.id, "b");
+	assert.strictEqual(multi.session.id, "b");
+	assert.strictEqual(multi.next.id, "a");
 });
 
 test("blocking wins over hover and alerts, and can be dismissed to the terminal", () => {
@@ -61,4 +62,20 @@ test("usage alerts escalate and only a reached limit stays in game mode", () => 
 	const game = deriveMode(snapshot([session("a", "idle")], [reached]), ui({ surface: "gameAlert" }));
 	assert.strictEqual(game.name, "game");
 	assert.strictEqual(game.alert.kind, "rateLimit");
+});
+
+test("plugin items take their place by urgency, after sessions at the same level", () => {
+	const status = { plugin: "dev.example", id: "build", template: "status", urgency: "working", title: "Build" };
+	const alone = deriveMode(Object.assign(snapshot([session("a", "idle")]), { plugins: [status] }), ui());
+	assert.strictEqual(alone.name, "compact");
+	assert.strictEqual(alone.item.id, "build");
+	const both = deriveMode(Object.assign(snapshot([session("a", "working")]), { plugins: [status] }), ui());
+	assert.strictEqual(both.name, "multi");
+	assert.strictEqual(both.session.id, "a");
+	assert.strictEqual(both.nextItem.id, "build");
+	const alert = { plugin: "dev.example", id: "deploy", template: "alert", urgency: "problem", title: "Deploy failed" };
+	assert.strictEqual(deriveMode(Object.assign(snapshot([session("a", "working")]), { plugins: [alert] }), ui()).name, "pluginAlert");
+	assert.strictEqual(deriveMode(Object.assign(snapshot([session("a", "working")]), { plugins: [alert] }), ui({ dismissedItems: ["dev.example/deploy"] })).name, "compact");
+	const notice = { plugin: "dev.example", at: 5, notice: { title: "Done" } };
+	assert.strictEqual(deriveMode(Object.assign(snapshot([session("a", "idle")]), { notices: [notice] }), ui()).name, "pluginNotice");
 });

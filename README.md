@@ -103,13 +103,22 @@ Every text lives in `ui/locales/<language>.json`, one file per language, English
 - Dates, relative times and durations use `Intl` in the selected language.
 - A missing key falls back to English.
 
-**To add a language**, copy `ui/locales/en.json` to `ui/locales/<code>.json` (for example `de.json`), translate the values and set `language.name`. No code change is needed. Then run `node --test tests-ui/i18n.test.js`: it fails if a key is missing or extra, if a translation uses different parameters or plural shape than English, if a key is unused, or if text is hardcoded in the island or the command line.
+**To add a language**, copy `ui/locales/en.json` to `ui/locales/<code>.json` (for example `de.json`), translate the values and set `locale.name`. No code change is needed. Then run `node --test tests-ui/i18n.test.js`: it fails if a key is missing or extra, if a translation uses different parameters or plural shape than English, if a key is unused, or if text is hardcoded in the island or the command line.
 
 Plugins will ship their own locale files, translated in their own namespace (`<plugin-id>:key`), with the same English fallback.
 
 ## Plugins
 
-A plugin API (sandboxed plugins that add sources, items and actions to the island) is in progress.
+Plugins add their own items to the island (a build, a review, a deployment, a metric) and their own buttons, in Halo's templates so they look native. Each plugin runs in its own process inside a Windows AppContainer with no capabilities: it reaches the network, files and commands only through Halo, which allows exactly what its manifest declares and the user accepted. A plugin that crashes or uses too much is stopped without taking Halo down.
+
+```sh
+claude-halo plugin install <folder | file.zip | https://…/plugin.zip>
+claude-halo plugin list
+claude-halo plugin disable <id>
+claude-halo plugin remove <id>
+```
+
+Write your own with the [plugin API](docs/plugins.md) and the [example](examples/hello-plugin).
 
 ## License
 

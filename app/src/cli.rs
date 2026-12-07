@@ -17,6 +17,7 @@ use serde_json::Value;
 
 use crate::engine::{Engine, Input};
 use crate::locale;
+use crate::plugins;
 
 const DELIVERY_TIMEOUT: Duration = Duration::from_millis(1500);
 const TAP_TIMEOUT: Duration = Duration::from_millis(300);
@@ -284,6 +285,137 @@ pub fn collect() -> i32 {
 		Err(error) => {
 			locale::warn("cli.collectorFailed", &[("error", &error)]);
 			1
+		}
+	}
+}
+
+fn describe_permissions(manifest: &halo_core::plugin::Manifest) -> Vec<String> {
+	let permissions = &manifest.permissions;
+	let mut lines = Vec::new();
+	if !permissions.network.is_empty() {
+		lines.push(locale::t("extensions.permission.network", &[("hosts", &permissions.network.join(", "))]));
+	}
+	if !permissions.read.is_empty() {
+		lines.push(locale::t("extensions.permission.read", &[("paths", &permissions.read.join(", "))]));
+	}
+	if !permissions.exec.is_empty() {
+		lines.push(locale::t("extensions.permission.exec", &[("commands", &permissions.exec.join(", "))]));
+	}
+	if manifest.reads_sessions() {
+		lines.push(locale::t("extensions.permission.sessions", &[]));
+	}
+	lines.push(locale::t("extensions.permission.memory", &[("mb", &manifest.memory_mb())]));
+	let urgency = match manifest.max_urgency {
+		halo_core::model::Urgency::Blocking => "extensions.urgency.blocking",
+		halo_core::model::Urgency::Problem => "extensions.urgency.problem",
+		halo_core::model::Urgency::Question => "extensions.urgency.question",
+		halo_core::model::Urgency::Working => "extensions.urgency.working",
+		halo_core::model::Urgency::Done | halo_core::model::Urgency::Idle => "extensions.urgency.quiet",
+	};
+	lines.push(locale::t(urgency, &[]));
+	lines
+}
+
+fn confirm(assume_yes: bool) -> bool {
+	if assume_yes {
+		return true;
+	}
+	print!("{} ", locale::t("extensions.prompt", &[]));
+	let _ = io::stdout().flush();
+	let mut answer = String::new();
+	let _ = io::stdin().read_line(&mut answer);
+	matches!(answer.trim().to_lowercase().as_str(), "y" | "yes" | "o" | "oui")
+}
+
+fn install_plugin(source: &str, expected: Option<&str>, assume_yes: bool) -> i32 {
+	let prepared = match plugins::prepare(source, expected) {
+		Ok(prepared) => prepared,
+		Err(error) => {
+			locale::warn("extensions.invalid", &[("error", &error)]);
+			return 1;
+		}
+	};
+	let manifest = &prepared.manifest;
+	let previous = plugins::Registry::load().get(&manifest.id).cloned();
+	let consent = previous.as_ref().is_none_or(|record| manifest.widens(&record.granted, record.granted_urgency));
+	if consent {
+		locale::say("extensions.confirm", &[("name", &manifest.name), ("version", &manifest.version), ("id", &manifest.id)]);
+		for line in describe_permissions(manifest) {
+			println!("  - {line}");
+		}
+		if !confirm(assume_yes) {
+			locale::say("extensions.cancelled", &[]);
+			return 1;
+		}
+	}
+	match plugins::commit(&prepared, source) {
+		Ok(()) => {
+			locale::say("extensions.installed", &[("name", &manifest.name), ("version", &manifest.version)]);
+			0
+		}
+		Err(error) => {
+			locale::warn("extensions.invalid", &[("error", &error)]);
+			1
+		}
+	}
+}
+
+pub fn plugin(arguments: &[String]) -> i32 {
+	let flag = |name: &str| arguments.iter().any(|argument| argument == name);
+	let value = |name: &str| arguments.iter().position(|argument| argument == name).and_then(|index| arguments.get(index + 1)).cloned();
+	let target = arguments.get(1).filter(|argument| !argument.starts_with("--")).cloned();
+	match (arguments.first().map(String::as_str), target) {
+		(Some("install"), Some(source)) => install_plugin(&source, value("--sha256").as_deref(), flag("--yes")),
+		(Some("update"), Some(id)) => match plugins::Registry::load().get(&id).cloned() {
+			Some(record) => install_plugin(&record.source, value("--sha256").as_deref(), flag("--yes")),
+			None => {
+				locale::warn("extensions.notFound", &[("id", &id)]);
+				1
+			}
+		},
+		(Some(command @ ("enable" | "disable")), Some(id)) => match plugins::set_enabled(&id, command == "enable") {
+			Ok(true) => {
+				locale::say(if command == "enable" { "extensions.enabled" } else { "extensions.disabled" }, &[("id", &id)]);
+				0
+			}
+			_ => {
+				locale::warn("extensions.notFound", &[("id", &id)]);
+				1
+			}
+		},
+		(Some("remove"), Some(id)) => match plugins::remove(&id) {
+			Ok(true) => {
+				locale::say("extensions.removed", &[("id", &id)]);
+				0
+			}
+			_ => {
+				locale::warn("extensions.notFound", &[("id", &id)]);
+				1
+			}
+		},
+		(Some("list"), _) => {
+			let registry = plugins::Registry::load();
+			if registry.plugins.is_empty() {
+				locale::say("extensions.none", &[]);
+			}
+			for record in &registry.plugins {
+				let state = locale::t(
+					if record.crashed {
+						"extensions.state.crashed"
+					} else if record.enabled {
+						"extensions.state.enabled"
+					} else {
+						"extensions.state.disabled"
+					},
+					&[],
+				);
+				println!("{} {} · {state}", record.id, record.version);
+			}
+			0
+		}
+		_ => {
+			locale::warn("cli.usage", &[]);
+			2
 		}
 	}
 }

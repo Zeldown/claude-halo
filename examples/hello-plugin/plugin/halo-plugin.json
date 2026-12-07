@@ -1,0 +1,11 @@
+{
+	"api": 1,
+	"id": "dev.claudehalo.hello",
+	"name": "Hello",
+	"version": "1.0.0",
+	"description": "A minimal Claude Halo plugin.",
+	"entry": { "command": "hello-plugin.exe" },
+	"maxUrgency": "working",
+	"priority": 10,
+	"locales": { "en": "locales/en.json", "fr": "locales/fr.json" }
+}

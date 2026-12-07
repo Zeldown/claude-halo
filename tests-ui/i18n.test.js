@@ -117,7 +117,7 @@ test("plurals, interpolation, fallback and namespaces", () => {
 	assert.strictEqual(french.t("dev.example:greeting", { name: "Ada" }), "Bonjour Ada");
 	const german = new Translator("de", all).register("dev.example", { en: { greeting: "Hello {name}" } });
 	assert.strictEqual(german.t("dev.example:greeting", { name: "Ada" }), "Hello Ada");
-	assert.strictEqual(german.t("action.allow"), "Allow");
+	assert.strictEqual(german.t("button.allow"), "Allow");
 });
 
 test("dates and durations follow the language", () => {

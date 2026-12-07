@@ -53,7 +53,7 @@ pub fn languages() -> Vec<Language> {
 		.iter()
 		.map(|(code, _)| Language {
 			code: (*code).to_owned(),
-			name: source(code).and_then(|messages| messages.get("language.name").and_then(Value::as_str).map(str::to_owned)).unwrap_or_else(|| (*code).to_owned()),
+			name: source(code).and_then(|messages| messages.get("locale.name").and_then(Value::as_str).map(str::to_owned)).unwrap_or_else(|| (*code).to_owned()),
 		})
 		.collect()
 }

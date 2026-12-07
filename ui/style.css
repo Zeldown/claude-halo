@@ -75,6 +75,8 @@ body.demo.light { --desktop: #E4E5E8; }
 .btn.primary:hover { background: #FFFFFF; }
 .btn.ghost { background: transparent; color: var(--text-secondary); padding: 0 4px; }
 .btn.ghost:hover { color: var(--text); }
+.metrics { margin-top: 10px; justify-content: flex-end; }
+.line1 .btn.chip { margin: 0 0 0 4px; color: var(--text); }
 .btn.chip { height: 20px; padding: 0 8px; border-radius: 10px; font-size: 11px; color: var(--text-secondary); margin-right: 12px; }
 .btn[disabled] { opacity: 0.4; cursor: default; }
 .options { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; }

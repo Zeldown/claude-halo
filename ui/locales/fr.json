@@ -1,5 +1,5 @@
 {
-	"language": {
+	"locale": {
 		"name": "Français",
 		"system": "Système"
 	},
@@ -89,14 +89,15 @@
 		"plan": "Claude a préparé un plan et attend ta validation.",
 		"input": "Claude attend une saisie dans le terminal."
 	},
-	"action": {
+	"button": {
 		"terminal": "Ouvrir le terminal",
 		"deny": "Refuser",
 		"always": "Toujours",
 		"allow": "Autoriser",
 		"answer": "Répondre",
 		"details": "Détails",
-		"answerInTerminal": "Réponds dans le terminal"
+		"answerInTerminal": "Réponds dans le terminal",
+		"dismiss": "Ignorer"
 	},
 	"problem": {
 		"rateLimit": "Limite d'usage atteinte",
@@ -132,10 +133,14 @@
 		"limitWarning": "Presque atteinte : une alerte visible à 95 %",
 		"limitReached": "Limite atteinte : l'heure de reprise",
 		"limitGame": "Jeu en plein écran : seule une limite atteinte s'affiche",
-		"limitExpanded": "Au repos : des jauges fines et l'heure de réinitialisation"
+		"limitExpanded": "Au repos : des jauges fines et l'heure de réinitialisation",
+		"pluginCompact": "Un élément de plugin dans la vue compacte",
+		"pluginAlert": "Une alerte de plugin avec ses propres actions",
+		"pluginExpanded": "Éléments de plugin, une liste et une mesure dans l'étendu",
+		"pluginNotice": "Une confirmation brève envoyée par un plugin"
 	},
 	"cli": {
-		"usage": "usage : claude-halo hook [--wait] | tap | install [--dry-run] [--exe <chemin>] | uninstall [--dry-run] | replay <transcript> | collect | demo",
+		"usage": "usage : claude-halo hook [--wait] | tap | install [--dry-run] [--exe <chemin>] | uninstall [--dry-run] | replay <transcript> | collect | demo | plugin install|update|enable|disable|remove|list",
 		"unreadable": "{path} illisible, non modifié : {error}",
 		"unchanged": "{path} : aucun changement",
 		"simulated": "{path} : simulation, rien n'est écrit",
@@ -164,5 +169,36 @@
 		"reached": "{window} atteinte",
 		"asOf": "à {time}",
 		"resets": "réinitialisation {time}"
+	},
+	"extensions": {
+		"confirm": "Installer {name} {version} ({id}) ? Il demande :",
+		"prompt": "Accepter et installer ? [o/N]",
+		"installed": "{name} {version} installé. Redémarre Claude Halo pour le charger.",
+		"cancelled": "Installation annulée.",
+		"removed": "{id} supprimé, avec ses données.",
+		"enabled": "{id} activé.",
+		"disabled": "{id} désactivé.",
+		"notFound": "{id} n'est pas installé.",
+		"invalid": "Plugin invalide : {error}",
+		"none": "Aucun plugin installé.",
+		"permission": {
+			"network": "Accès réseau à {hosts}",
+			"read": "Lire des fichiers : {paths}",
+			"exec": "Lancer des commandes : {commands}",
+			"sessions": "Voir tes sessions Claude",
+			"memory": "Jusqu'à {mb} Mo de mémoire"
+		},
+		"urgency": {
+			"blocking": "Peut te demander d'agir, comme une permission",
+			"problem": "Peut afficher des alertes",
+			"question": "Peut poser des questions non bloquantes",
+			"working": "Peut afficher son activité",
+			"quiet": "N'affiche que des informations dans l'étendu"
+		},
+		"state": {
+			"enabled": "activé",
+			"disabled": "désactivé",
+			"crashed": "arrêté après des échecs répétés"
+		}
 	}
 }

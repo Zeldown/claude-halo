@@ -14,6 +14,7 @@ use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, 
 use crate::cli;
 use crate::engine::Input;
 use crate::locale;
+use crate::plugins::{self, Plugins};
 use crate::native::{self, NativeEvent};
 
 const WINDOW_WIDTH: f64 = 720.0;
@@ -32,6 +33,7 @@ struct Shared {
 	engine: Mutex<Option<Sender<Input>>>,
 	fullscreen: AtomicBool,
 	shown: AtomicBool,
+	plugins: Plugins,
 }
 
 fn hwnd(window: &WebviewWindow) -> Option<*mut c_void> {
@@ -122,8 +124,21 @@ fn set_language(app: AppHandle, language: Option<String>) -> LocaleInfo {
 	let _ = locale::save(&settings);
 	locale::apply(&settings);
 	let info = locale_info();
+	if let Some(shared) = app.try_state::<Arc<Shared>>() {
+		shared.plugins.broadcast("language.changed", serde_json::json!({ "language": info.language }));
+	}
 	let _ = app.emit("halo://language", &info);
 	info
+}
+
+#[tauri::command]
+fn plugin_action(shared: State<'_, Arc<Shared>>, plugin: String, item: String, action: String) {
+	shared.plugins.invoke(&plugin, &item, &action);
+}
+
+#[tauri::command]
+fn plugin_locales() -> Value {
+	plugins::locales()
 }
 
 #[tauri::command]
@@ -157,7 +172,7 @@ pub fn run(demo: bool) -> i32 {
 	let shared = Arc::new(Shared::default());
 	let result = tauri::Builder::default()
 		.manage(shared.clone())
-		.invoke_handler(tauri::generate_handler![ready, shape, focus_session, answer, keyboard, locale_info, set_language])
+		.invoke_handler(tauri::generate_handler![ready, shape, focus_session, answer, keyboard, locale_info, set_language, plugin_action, plugin_locales])
 		.setup(move |app| {
 			let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(if demo { "index.html?live-demo".into() } else { "index.html".into() }))
 				.title("Claude Halo")
@@ -226,6 +241,7 @@ pub fn run(demo: bool) -> i32 {
 				let _ = cli::run_loop(
 					true,
 					move |sender| {
+						ready_shared.plugins.start(sender.clone(), locale::language());
 						if let Ok(mut engine) = ready_shared.engine.lock() {
 							*engine = Some(sender);
 						}
@@ -233,6 +249,7 @@ pub fn run(demo: bool) -> i32 {
 					|engine, now| {
 						let snapshot = engine.snapshot(now);
 						let surface = engine.presence().surface(loop_shared.fullscreen.load(Ordering::SeqCst), snapshot.blocking > 0 || snapshot.limit_reached);
+						loop_shared.plugins.sessions_changed(&snapshot);
 						publish(&app_handle, &loop_shared, Payload { snapshot, surface });
 					},
 				);

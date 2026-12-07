@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
@@ -9,7 +9,8 @@ use halo_core::model::Model;
 use halo_core::presence::Presence;
 use halo_core::registry;
 use halo_core::transcript::{apply, Synthesizer, TranscriptCursor};
-use halo_core::view::{snapshot, Snapshot};
+use halo_core::plugin::{Item, PluginItem};
+use halo_core::view::{snapshot, Notice, Snapshot};
 use halo_core::wire::{Envelope, EnvelopeKind, Reply, Responder};
 use serde_json::{Map, Value};
 
@@ -18,12 +19,15 @@ use crate::platform;
 
 const BACKFILL_WINDOW: u64 = 2 * 1024 * 1024;
 const HOLD_MS: i64 = 90_000;
+const NOTICE_MS: i64 = 4_000;
 
 pub enum Input {
 	Envelope(Envelope, Option<Responder>),
 	ProcessExit { config_dir: String, session_id: String },
 	Answer { blocking_id: u64, decision: Decision, answers: Option<Map<String, Value>> },
 	ReleaseAll,
+	PluginItems { plugin: String, name: String, priority: i32, items: Vec<Item> },
+	PluginNotice { plugin: String, name: String, notice: Value },
 	Refresh,
 }
 
@@ -42,11 +46,13 @@ pub struct Engine {
 	watched: HashSet<(u32, String)>,
 	sender: Sender<Input>,
 	answers: bool,
+	plugins: BTreeMap<String, Vec<PluginItem>>,
+	notices: Vec<Notice>,
 }
 
 impl Engine {
 	pub fn new(token: String, config_dirs: Vec<PathBuf>, sender: Sender<Input>, answers: bool) -> Engine {
-		Engine { model: Model::new(), presence: Presence::new(), token, config_dirs, waiting: HashMap::new(), watched: HashSet::new(), sender, answers }
+		Engine { model: Model::new(), presence: Presence::new(), token, config_dirs, waiting: HashMap::new(), watched: HashSet::new(), sender, answers, plugins: BTreeMap::new(), notices: Vec::new() }
 	}
 
 	pub fn presence(&self) -> &Presence {
@@ -74,6 +80,16 @@ impl Engine {
 				let ids: Vec<u64> = self.waiting.keys().copied().collect();
 				ids.into_iter().fold(false, |changed, id| self.release(id) | changed)
 			}
+			Input::PluginItems { plugin, name, priority, items } => {
+				let entries: Vec<PluginItem> = items.into_iter().map(|item| PluginItem { plugin: plugin.clone(), plugin_name: name.clone(), priority, item }).collect();
+				let changed = self.plugins.get(&plugin) != Some(&entries);
+				self.plugins.insert(plugin, entries);
+				changed
+			}
+			Input::PluginNotice { plugin, name, notice } => {
+				self.notices.push(Notice { plugin, plugin_name: name, at: now, notice });
+				true
+			}
 			Input::Refresh => true,
 		};
 		self.release_resolved();
@@ -89,17 +105,25 @@ impl Engine {
 		let expired: Vec<u64> = self.waiting.iter().filter(|(_, waiting)| waiting.until <= now).map(|(id, _)| *id).collect();
 		let mut changed = expired.into_iter().fold(false, |changed, id| self.release(id) | changed);
 		changed |= self.model.tick(now);
+		let before = self.notices.len();
+		self.notices.retain(|notice| now - notice.at < NOTICE_MS);
+		changed |= before != self.notices.len();
 		self.release_resolved();
 		changed | self.presence.update(self.model.live_sessions(), now)
 	}
 
 	pub fn deadline(&self) -> Option<i64> {
 		let hold = self.waiting.values().map(|waiting| waiting.until).min();
-		[self.model.next_deadline(), self.model.orphan_deadline(), self.presence.deadline(), hold].into_iter().flatten().min()
+		let notice = self.notices.iter().map(|notice| notice.at + NOTICE_MS).min();
+		[self.model.next_deadline(), self.model.orphan_deadline(), self.presence.deadline(), hold, notice].into_iter().flatten().min()
 	}
 
 	pub fn snapshot(&self, now: i64) -> Snapshot {
-		snapshot(&self.model, now)
+		let mut view = snapshot(&self.model, now);
+		view.plugins = self.plugins.values().flatten().cloned().collect();
+		view.plugins.sort_by(|left, right| left.item.urgency.cmp(&right.item.urgency).then(right.priority.cmp(&left.priority)).then(left.plugin.cmp(&right.plugin)));
+		view.notices = self.notices.clone();
+		view
 	}
 
 	fn answer(&mut self, blocking_id: u64, decision: Decision, answers: Option<&Map<String, Value>>) -> bool {

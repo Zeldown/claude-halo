@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/halo-core", "app"]
+members = ["crates/halo-core", "app", "examples/hello-plugin"]
 
 [workspace.package]
 version = "0.1.0"

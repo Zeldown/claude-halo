@@ -83,6 +83,12 @@
 	const REACHED = { kind: "rateLimit", message: null, sessions: ["a", "c"], at: BASE - 2000, resetsAt: null, percent: null, window: "sevenDay", threshold: null, resets: { hour: 6, minute: 0, month: 12, day: 9, zone: "Europe/Paris" } };
 	const LIMITED = [{ configDir: "C:/Users/dev/.claude", label: "alex", plan: "Max", fiveHour: { percent: 82.4, resetsAt: BASE + 7440000 }, sevenDay: { percent: 96.2, resetsAt: BASE + 302400000 }, limitsAt: BASE - 60000, sessions: 2 }];
 
+	const BUILD = { plugin: "dev.example.builds", pluginName: "Builds", priority: 50, id: "build-42", template: "progress", urgency: "working", icon: "spinner", tone: "neutral", title: { key: "build.title", params: { number: 42 } }, meta: "web-app · main", value: 0.64, rows: [], actions: [{ id: "open", label: { key: "build.open" }, style: "primary" }] };
+	const REVIEWS = { plugin: "dev.example.builds", pluginName: "Builds", priority: 50, id: "reviews", template: "list", urgency: "idle", icon: "chat", tone: "accent", title: { key: "build.reviews" }, rows: [{ icon: "dot", tone: "warning", title: "Add retry to the deploy step", meta: "2 h" }, { icon: "dot", tone: "success", title: "Cache npm in CI", meta: "1 d" }], actions: [] };
+	const COVERAGE = { plugin: "dev.example.builds", pluginName: "Builds", priority: 50, id: "coverage", template: "metric", urgency: "idle", title: { key: "build.coverage" }, value: 0.87, rows: [], actions: [] };
+	const DEPLOY = { plugin: "dev.example.builds", pluginName: "Builds", priority: 50, id: "deploy", template: "alert", urgency: "problem", icon: "warn", tone: "danger", title: { key: "build.failed" }, message: "Step \"migrate\" exited with code 1 on production-eu.", rows: [], actions: [{ id: "logs", label: { key: "build.logs" }, style: "primary" }, { id: "retry", label: { key: "build.retry" }, style: "secondary" }] };
+	const WAVED = { plugin: "dev.example.builds", pluginName: "Builds", at: BASE - 500, notice: { title: { key: "build.passed" }, icon: "check", tone: "success" } };
+
 	const STATES = {
 		hidden: { payload: { snapshot: snapshot([]), surface: "hidden" }, caption: "demo.hidden" },
 		idle: { payload: { snapshot: snapshot([IDLE]), surface: "island" }, caption: "demo.idle" },
@@ -99,6 +105,10 @@
 		"limit-reached": { payload: { snapshot: snapshot([WORKING, REFACTO], { alerts: [REACHED], accounts: LIMITED, limitReached: true }), surface: "island" }, caption: "demo.limitReached" },
 		"limit-game": { payload: { snapshot: snapshot([WORKING], { alerts: [REACHED], limitReached: true }), surface: "gameAlert" }, caption: "demo.limitGame" },
 		"limit-expanded": { payload: { snapshot: snapshot([WORKING, ASKING], { accounts: LIMITED }), surface: "island" }, hover: true, caption: "demo.limitExpanded" },
+		"plugin-compact": { payload: { snapshot: snapshot([IDLE], { plugins: [BUILD] }), surface: "island" }, caption: "demo.pluginCompact" },
+		"plugin-alert": { payload: { snapshot: snapshot([WORKING], { plugins: [DEPLOY, BUILD] }), surface: "island" }, caption: "demo.pluginAlert" },
+		"plugin-expanded": { payload: { snapshot: snapshot([WORKING, ASKING], { plugins: [BUILD, REVIEWS, COVERAGE] }), surface: "island" }, hover: true, caption: "demo.pluginExpanded" },
+		"plugin-notice": { payload: { snapshot: snapshot([IDLE], { notices: [WAVED] }), surface: "island" }, caption: "demo.pluginNotice" },
 		long: { payload: { snapshot: snapshot([LONG, IDLE]), surface: "island" }, caption: "demo.long" },
 		"long-permission": { payload: { snapshot: snapshot([LONG_PERMISSION]), surface: "island" }, caption: "demo.longPermission" },
 		"long-expanded": { payload: { snapshot: snapshot([LONG, WORKING, ASKING, REFACTO, DONE, IDLE, session("g", "Seventh session", "idle")]), surface: "island" }, hover: true, caption: "demo.longExpanded" }
@@ -143,6 +153,12 @@
 
 	window.HaloDemo = {
 		STATES,
+		pluginLocales: {
+			"dev.example.builds": {
+				en: { build: { title: "Build #{number}", open: "Open", reviews: "Reviews waiting for you", coverage: "Coverage", failed: "Deploy failed", logs: "View logs", retry: "Retry", passed: "Build passed" } },
+				fr: { build: { title: "Build n° {number}", open: "Ouvrir", reviews: "Revues qui t'attendent", coverage: "Couverture", failed: "Échec du déploiement", logs: "Voir les journaux", retry: "Relancer", passed: "Build réussi" } }
+			}
+		},
 		show,
 		setFullscreen(island, value) {
 			fullscreen = value;

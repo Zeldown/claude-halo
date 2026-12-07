@@ -6,6 +6,8 @@ mod gui;
 mod locale;
 mod native;
 mod platform;
+mod plugins;
+mod sandbox;
 
 use std::path::PathBuf;
 
@@ -26,6 +28,10 @@ fn main() {
 				Some(path) => cli::replay(&PathBuf::from(path)),
 				None => 2,
 			}
+		}
+		Some("plugin") => {
+			platform::attach_parent_console();
+			cli::plugin(&arguments[1..])
 		}
 		Some("collect") => {
 			platform::attach_parent_console();

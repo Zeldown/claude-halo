@@ -1,6 +1,7 @@
 use serde::Serialize;
 
 use crate::model::{Account, Activity, Agent, Blocking, Limit, Model, Problem, ProblemKind, Session, Urgency};
+use crate::plugin::PluginItem;
 use crate::usage::{Window, ZonedTime, NOTICE_PERCENT, WARNING_PERCENT};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -10,10 +11,21 @@ pub struct Snapshot {
 	pub sessions: Vec<SessionView>,
 	pub accounts: Vec<AccountView>,
 	pub alerts: Vec<Alert>,
+	pub plugins: Vec<PluginItem>,
+	pub notices: Vec<Notice>,
 	pub live_sessions: usize,
 	pub limit_reached: bool,
 	pub active_agents: usize,
 	pub blocking: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Notice {
+	pub plugin: String,
+	pub plugin_name: String,
+	pub at: i64,
+	pub notice: serde_json::Value,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -258,6 +270,8 @@ pub fn snapshot(model: &Model, now: i64) -> Snapshot {
 		.collect();
 	Snapshot {
 		now,
+		plugins: Vec::new(),
+		notices: Vec::new(),
 		live_sessions: model.live_sessions(),
 		limit_reached: alerts.iter().any(|alert| alert.kind == ProblemKind::RateLimit),
 		active_agents: model.sessions().map(Session::live_agents).sum(),

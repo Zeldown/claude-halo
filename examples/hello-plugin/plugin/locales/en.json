@@ -1,0 +1,8 @@
+{
+	"hello": {
+		"title": "Hello from a plugin",
+		"count": { "one": "waved {count} time", "other": "waved {count} times" },
+		"wave": "Wave",
+		"waved": "Waved back"
+	}
+}

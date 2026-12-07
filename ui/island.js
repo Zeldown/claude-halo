@@ -45,7 +45,7 @@
 	const bubbleShow = new Spring(0, 0.38, 0.78);
 	const springs = [width, height, radius, presence, bubbleShow];
 
-	const ui = { surface: "hidden", hover: false, pinned: false, dismissed: [], dismissedAlerts: [], selections: {} };
+	const ui = { surface: "hidden", hover: false, pinned: false, dismissed: [], dismissedAlerts: [], dismissedItems: [], selections: {} };
 	let snapshot = null;
 	let mode = { name: "hidden" };
 	let currentKey = "hidden";
@@ -217,7 +217,96 @@
 		}
 	}
 
+	const TONES = { neutral: "#EDEEF0", accent: "#7C86F2", success: "#4CB782", warning: "#F2B84B", danger: "#EB5757" };
+
+	function pluginIcon(name, tone, small) {
+		const color = TONES[tone] || TONES.neutral;
+		const open = "<svg class=\"icon" + (small ? " small" : "") + "\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"" + color + "\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\">";
+		const shapes = {
+			dot: "<circle cx=\"8\" cy=\"8\" r=\"3\" fill=\"" + color + "\" stroke=\"none\"/>",
+			check: "<circle cx=\"8\" cy=\"8\" r=\"6.25\"/><path d=\"M5.3 8.2 L7.2 10 L10.8 6.2\"/>",
+			question: "<circle cx=\"8\" cy=\"8\" r=\"6.25\"/><path d=\"M6.3 6.4 C6.3 5.4 7.1 4.8 8 4.8 C8.9 4.8 9.7 5.4 9.7 6.3 C9.7 7.4 8 7.5 8 8.8\"/><circle cx=\"8\" cy=\"11\" r=\"0.6\"/>",
+			warn: "<path d=\"M8 2 L14.5 13.5 H1.5 Z\"/><path d=\"M8 6.4 V9.4\"/><circle cx=\"8\" cy=\"11.5\" r=\"0.6\"/>",
+			shield: "<path d=\"M8 1.6 L13.4 3.6 V7.6 C13.4 10.9 11.1 13.3 8 14.4 C4.9 13.3 2.6 10.9 2.6 7.6 V3.6 Z\"/>",
+			chat: "<path d=\"M3 3.5 H13 V10.5 H8.6 L5.6 13 V10.5 H3 Z\"/>",
+			plan: "<rect x=\"3\" y=\"2.75\" width=\"10\" height=\"11\" rx=\"2\"/><path d=\"M5.75 6.5 H10.25 M5.75 9.5 H9\"/>",
+			pause: "<circle cx=\"8\" cy=\"8\" r=\"6.25\"/><path d=\"M6.5 6 V10 M9.5 6 V10\"/>",
+			download: "<path d=\"M8 2.5 V10 M4.8 7 L8 10.2 L11.2 7 M3 13.25 H13\"/>",
+			clock: "<circle cx=\"8\" cy=\"8\" r=\"6.25\"/><path d=\"M8 4.8 V8 L10.2 9.4\"/>"
+		};
+		if (name === "spinner") {
+			return ICONS.spinner(small);
+		}
+		return open + (shapes[name] || shapes.dot) + "</svg>";
+	}
+
+	function pt(plugin, text) {
+		if (text === null || text === undefined) {
+			return "";
+		}
+		if (typeof text === "string") {
+			return text;
+		}
+		return t(plugin + ":" + text.key, text.params || {});
+	}
+
+	function itemProgress(item) {
+		if (item.template !== "progress" || item.value === null || item.value === undefined) {
+			return "";
+		}
+		return "<span class=\"bar\"><i style=\"width: " + Math.round(item.value * 100) + "%;\"></i></span><span class=\"meta keep\">" + escape(tr.number(item.value, { style: "percent", maximumFractionDigits: 0 })) + "</span>";
+	}
+
+	function itemPill(item) {
+		const meta = pt(item.plugin, item.meta);
+		return "<div class=\"row pill\">" + pluginIcon(item.icon || "dot", item.tone) + "<span class=\"title grow\">" + escape(pt(item.plugin, item.title)) + "</span>" + (meta ? "<span class=\"meta\" style=\"max-width: 140px;\">" + escape(meta) + "</span>" : "") + itemProgress(item) + "</div>";
+	}
+
+	function itemActions(item, compact) {
+		return (item.actions || []).map((action) => "<button class=\"btn " + (compact ? "chip" : action.style === "primary" ? "primary" : action.style === "ghost" ? "ghost" : "") + "\" data-plugin=\"" + escape(item.plugin) + "\" data-item=\"" + escape(item.id) + "\" data-plugin-action=\"" + escape(action.id) + "\">" + escape(pt(item.plugin, action.label)) + "</button>").join("");
+	}
+
+	function renderPluginAlert(current) {
+		const item = current.item;
+		const message = pt(item.plugin, item.message);
+		const icon = pluginIcon(item.icon || "warn", item.tone || (item.urgency === "blocking" ? "warning" : "danger"));
+		return "<div class=\"alert\"><div class=\"row head\">" + icon + "<span class=\"label\" style=\"color: " + (TONES[item.tone] || TONES.danger) + ";\">" + escape(pt(item.plugin, item.title)) + "</span><span class=\"meta dim\">· " + escape(item.pluginName) + "</span></div>" + (message ? "<div class=\"question\">" + escape(message) + "</div>" : "") + "<div class=\"row actions\"><button class=\"btn ghost\" data-action=\"dismiss\">" + escape(t("button.dismiss")) + "</button><span class=\"grow\"></span>" + itemActions(item, false) + "</div></div>";
+	}
+
+	function renderPluginNotice(current) {
+		const notice = current.notice;
+		const body = notice.notice || {};
+		return "<div class=\"row pill\">" + pluginIcon(body.icon || "check", body.tone || "success") + "<span class=\"title\" style=\"flex: none; color: " + (TONES[body.tone] || TONES.success) + ";\">" + escape(pt(notice.plugin, body.title)) + "</span><span class=\"meta grow\">" + escape(notice.pluginName) + "</span></div>";
+	}
+
+	function renderPluginSection() {
+		const items = (snapshot.plugins || []).filter((item) => item.template !== "metric");
+		if (!items.length) {
+			return "";
+		}
+		return "<div class=\"divider\"></div>" + items.map((item) => {
+			const meta = pt(item.plugin, item.meta);
+			let html = "<div class=\"session\" data-row><div class=\"row line1\">" + pluginIcon(item.icon || "dot", item.tone) + "<span class=\"title grow\">" + escape(pt(item.plugin, item.title)) + "</span>" + itemProgress(item) + (meta ? "<span class=\"meta\">" + escape(meta) + "</span>" : "") + itemActions(item, true) + "</div><div class=\"row line2\"><span class=\"meta dim\">" + escape(item.pluginName) + "</span></div>";
+			for (const row of (item.rows || []).slice(0, 8)) {
+				const rowMeta = pt(item.plugin, row.meta);
+				html += "<div class=\"row agent\"><span class=\"branch\"></span>" + pluginIcon(row.icon || "dot", row.tone, true) + "<span class=\"desc grow\" style=\"color: var(--text);\">" + escape(pt(item.plugin, row.title)) + "</span>" + (rowMeta ? "<span class=\"time\">" + escape(rowMeta) + "</span>" : "") + "</div>";
+			}
+			return html + "</div>";
+		}).join("");
+	}
+
+	function renderMetrics() {
+		const metrics = (snapshot.plugins || []).filter((item) => item.template === "metric" && item.value !== null && item.value !== undefined).slice(0, 3);
+		if (!metrics.length) {
+			return "";
+		}
+		return "<div class=\"row head metrics\">" + metrics.map((item) => limitBar(pt(item.plugin, item.title), { percent: item.value * 100, resetsAt: null }, false, true)).join("<span class=\"sep\"></span>") + "</div>";
+	}
+
 	function renderCompact(current) {
+		if (current.item) {
+			return itemPill(current.item);
+		}
 		const session = current.session;
 		let middle = "";
 		if (session.urgency === "question") {
@@ -240,8 +329,12 @@
 	}
 
 	function renderMulti(current) {
-		const working = current.active.filter((session) => session.urgency === "working" || session.urgency === "blocking").length;
-		const questions = current.active.filter((session) => session.urgency === "question").length;
+		if (current.item) {
+			return itemPill(current.item);
+		}
+		const sessions = current.active.filter((entry) => entry.session).map((entry) => entry.session);
+		const working = current.active.filter((entry) => entry.item || ["working", "blocking"].includes(entry.session.urgency)).length;
+		const questions = sessions.filter((session) => session.urgency === "question").length;
 		let meta = "<span class=\"meta keep\">" + escape(t("island.running", { count: working })) + "</span>";
 		if (questions > 0) {
 			meta += "<span class=\"sep\"></span><span class=\"meta keep\" style=\"color: var(--accent);\">" + escape(t("island.questions", { count: questions })) + "</span>";
@@ -254,9 +347,9 @@
 		return "<div class=\"row pill\">" + ICONS.check() + "<span class=\"title\" style=\"color: var(--green); flex: none;\">" + escape(t("status.done")) + "</span><span class=\"meta grow\">" + escape(titleOf(session)) + "</span></div>";
 	}
 
-	function limitBar(label, limit, resets) {
+	function limitBar(label, limit, resets, plain) {
 		const percent = Math.max(0, Math.min(100, Math.floor(limit.percent)));
-		const level = percent >= 100 ? "full" : percent >= 80 ? "warn" : "";
+		const level = plain ? "" : percent >= 100 ? "full" : percent >= 80 ? "warn" : "";
 		let html = "<span class=\"row usage\"><span class=\"meta keep\">" + escape(label) + "</span><span class=\"bar\"><i class=\"" + level + "\" style=\"width: " + percent + "%;\"></i></span><span class=\"meta keep\" style=\"color: var(--text);\">" + escape(tr.number(percent / 100, { style: "percent", maximumFractionDigits: 0 })) + "</span>";
 		if (resets && limit.resetsAt) {
 			html += "<span class=\"meta dim keep\">" + escape(t("island.until", { time: tr.moment(limit.resetsAt, nowMs()) })) + "</span>";
@@ -297,7 +390,7 @@
 		if (primary && primary.limitsAt && (primary.fiveHour || primary.sevenDay) && nowMs() - primary.limitsAt > 600000) {
 			head += "<span class=\"meta dim keep\">" + escape(t("limit.asOf", { time: clockTime(primary.limitsAt) })) + "</span>";
 		}
-		head += "</div><div class=\"divider\"></div>";
+		head += "</div>" + renderMetrics() + "<div class=\"divider\"></div>";
 		const sessions = snapshot.sessions;
 		const shown = sessions.slice(0, 5);
 		let rows = shown.map((session) => {
@@ -308,6 +401,7 @@
 			const second = session.question ? "« " + session.question + " »" : session.urgency === "problem" && session.problem.message ? session.problem.message : where;
 			return "<div class=\"session" + (faded ? " faded" : "") + "\" data-row data-session=\"" + escape(session.id) + "\"><div class=\"row line1\">" + sessionIcon(session) + "<span class=\"title grow\">" + escape(titleOf(session)) + "</span>" + statusMeta(session) + time + "</div><div class=\"row line2\"><span class=\"meta dim\">" + escape(second) + "</span></div>" + renderAgents(session) + "</div>";
 		}).join("");
+		rows += renderPluginSection();
 		if (sessions.length > shown.length) {
 			rows += "<div class=\"row more\" data-row><span class=\"meta dim\">" + escape(t("island.moreSessions", { count: sessions.length - shown.length })) + "</span></div>";
 		}
@@ -316,7 +410,7 @@
 		}
 		const summary = [t("island.accounts", { count: accounts.length || 1 }), t("island.sessions", { count: snapshot.liveSessions }), t("island.activeAgents", { count: snapshot.activeAgents })].join(" · ");
 		const current = languages.find((language) => language.code === languageSetting);
-		const languageLabel = languageSetting ? (current ? current.name : languageSetting) : t("language.system");
+		const languageLabel = languageSetting ? (current ? current.name : languageSetting) : t("locale.system");
 		const switcher = languages.length > 1 ? "<button class=\"btn chip\" data-action=\"language\" title=\"" + escape(t("island.language")) + "\">" + escape(languageLabel) + "</button>" : "";
 		const shortcut = "<span class=\"kbd\">" + escape(t("keys.ctrl")) + "</span> <span class=\"kbd\">" + escape(t("keys.alt")) + "</span> <span class=\"kbd\">" + escape(t("keys.space")) + "</span> " + escape(t(ui.pinned ? "island.unpin" : "island.pin"));
 		const foot = "<div class=\"row foot\"><span class=\"meta dim\">" + escape(summary) + "</span><span class=\"grow\"></span>" + switcher + "<span class=\"meta dim keep\">" + shortcut + "</span></div>";
@@ -336,7 +430,7 @@
 	}
 
 	function terminalButton() {
-		return "<button class=\"btn ghost\" data-action=\"terminal\">" + escape(t("action.terminal")) + "</button>";
+		return "<button class=\"btn ghost\" data-action=\"terminal\">" + escape(t("button.terminal")) + "</button>";
 	}
 
 	function renderPermission(current) {
@@ -351,13 +445,13 @@
 		}
 		html += "<div class=\"row actions\">" + terminalButton() + "<span class=\"grow\"></span>";
 		if (blocking.answerable) {
-			html += "<button class=\"btn\" data-action=\"deny\">" + escape(t("action.deny")) + "</button>";
+			html += "<button class=\"btn\" data-action=\"deny\">" + escape(t("button.deny")) + "</button>";
 			if (blocking.suggestions && blocking.suggestions.length) {
-				html += "<button class=\"btn\" data-action=\"always\">" + escape(t("action.always")) + "</button>";
+				html += "<button class=\"btn\" data-action=\"always\">" + escape(t("button.always")) + "</button>";
 			}
-			html += "<button class=\"btn primary\" data-action=\"allow\">" + escape(t("action.allow")) + "</button>";
+			html += "<button class=\"btn primary\" data-action=\"allow\">" + escape(t("button.allow")) + "</button>";
 		} else {
-			html += "<span class=\"note\">" + escape(t("action.answerInTerminal")) + "</span>";
+			html += "<span class=\"note\">" + escape(t("button.answerInTerminal")) + "</span>";
 		}
 		return html + "</div></div>";
 	}
@@ -382,9 +476,9 @@
 		});
 		html += "</div><div class=\"row actions\">" + terminalButton() + "<span class=\"grow\"></span>";
 		if (blocking.answerable && questions.length === 1) {
-			html += "<button class=\"btn primary\" data-action=\"answer\"" + (selected.length ? "" : " disabled") + ">" + escape(t("action.answer")) + "</button>";
+			html += "<button class=\"btn primary\" data-action=\"answer\"" + (selected.length ? "" : " disabled") + ">" + escape(t("button.answer")) + "</button>";
 		} else {
-			html += "<span class=\"note\">" + escape(t("action.answerInTerminal")) + "</span>";
+			html += "<span class=\"note\">" + escape(t("button.answerInTerminal")) + "</span>";
 		}
 		return html + "</div></div>";
 	}
@@ -395,7 +489,7 @@
 		const plan = blocking.kind === "plan";
 		const label = t(plan ? "status.plan" : "status.input");
 		const text = plan ? t("notice.plan") : blocking.message || t("notice.input");
-		return "<div class=\"alert\">" + alertHead(plan ? ICONS.plan(true) : ICONS.shield(true), label, session, blocking) + "<div class=\"question\">" + escape(text) + "</div><div class=\"row actions\">" + terminalButton() + "<span class=\"grow\"></span><span class=\"note\">" + escape(t("action.answerInTerminal")) + "</span></div></div>";
+		return "<div class=\"alert\">" + alertHead(plan ? ICONS.plan(true) : ICONS.shield(true), label, session, blocking) + "<div class=\"question\">" + escape(text) + "</div><div class=\"row actions\">" + terminalButton() + "<span class=\"grow\"></span><span class=\"note\">" + escape(t("button.answerInTerminal")) + "</span></div></div>";
 	}
 
 	const WINDOWS = {
@@ -471,14 +565,14 @@
 		}
 		const color = alert.kind === "quotaHigh" ? "var(--amber)" : "var(--red)";
 		const title = usage ? limitTitle(alert) : problemTitle(alert.kind);
-		return "<div class=\"alert\"><div class=\"row\" style=\"gap: 12px;\">" + (alert.kind === "quotaHigh" ? ICONS.gauge() : ICONS.warn()) + "<div class=\"grow\"><div class=\"title\" style=\"color: " + color + ";\">" + escape(title) + "</div><div class=\"meta\" style=\"margin-top: 3px;\">" + escape(parts.join(" · ")) + "</div></div><button class=\"btn\" data-action=\"details\">" + escape(t("action.details")) + "</button></div></div>";
+		return "<div class=\"alert\"><div class=\"row\" style=\"gap: 12px;\">" + (alert.kind === "quotaHigh" ? ICONS.gauge() : ICONS.warn()) + "<div class=\"grow\"><div class=\"title\" style=\"color: " + color + ";\">" + escape(title) + "</div><div class=\"meta\" style=\"margin-top: 3px;\">" + escape(parts.join(" · ")) + "</div></div><button class=\"btn\" data-action=\"details\">" + escape(t("button.details")) + "</button></div></div>";
 	}
 
 	function renderGame(current) {
 		return "<div class=\"row\" style=\"width: 38px; height: 38px; justify-content: center;\">" + (current.session ? ICONS.shield() : ICONS.warn()) + "</div>";
 	}
 
-	const RENDERERS = { compact: renderCompact, multi: renderMulti, done: renderDone, expanded: renderExpanded, permission: renderPermission, ask: renderAsk, notice: renderNotice, problem: renderProblem, game: renderGame };
+	const RENDERERS = { compact: renderCompact, multi: renderMulti, done: renderDone, expanded: renderExpanded, permission: renderPermission, ask: renderAsk, notice: renderNotice, problem: renderProblem, game: renderGame, pluginAlert: renderPluginAlert, pluginNotice: renderPluginNotice };
 
 	function createLayer(current) {
 		const element = document.createElement("div");
@@ -530,7 +624,7 @@
 		presence.target = visible ? 1 : 0;
 		bubbleShow.target = next.name === "multi" ? 1 : 0;
 		if (next.name === "multi") {
-			bubble.innerHTML = sessionIcon(next.next);
+			bubble.innerHTML = next.nextItem ? pluginIcon(next.nextItem.icon || "dot", next.nextItem.tone) : sessionIcon(next.next);
 		}
 		const active = layers.find((layer) => layer.opacity.target === 1);
 		if (sameName && active && key === currentKey) {
@@ -782,6 +876,11 @@
 			apply(mode);
 			return;
 		}
+		const pluginAction = event.target.closest("[data-plugin-action]");
+		if (pluginAction) {
+			invoke("plugin_action", { plugin: pluginAction.dataset.plugin, item: pluginAction.dataset.item, action: pluginAction.dataset.pluginAction });
+			return;
+		}
 		const action = event.target.closest("[data-action]");
 		if (action) {
 			handleAction(action.dataset.action);
@@ -799,6 +898,11 @@
 			const order = [null].concat(languages.map((language) => language.code));
 			const next = order[(order.indexOf(languageSetting) + 1) % order.length];
 			invoke("set_language", { language: next }).then((info) => info && applyLocale(info));
+			return;
+		}
+		if (action === "dismiss" && mode.item) {
+			ui.dismissedItems.push(window.HaloMode.itemKey(mode.item));
+			refresh();
 			return;
 		}
 		if (action === "details") {
@@ -902,6 +1006,10 @@
 		languages = info.languages || [];
 		languageSetting = info.setting || null;
 		tr = await loadTranslator([resolveLanguage(info.language, languages.map((language) => language.code).concat("en"))]);
+		const pluginLocales = await invoke("plugin_locales");
+		for (const [plugin, catalogs] of Object.entries(pluginLocales || {})) {
+			tr.register(plugin, catalogs);
+		}
 		document.documentElement.lang = tr.language;
 		currentKey = "";
 		refresh();
@@ -920,6 +1028,9 @@
 			tauri.event.listen("halo://language", (event) => applyLocale(event.payload));
 		} else {
 			tr = await loadTranslator([params.get("lang"), navigator.language]);
+			for (const [plugin, catalogs] of Object.entries((window.HaloDemo && window.HaloDemo.pluginLocales) || {})) {
+				tr.register(plugin, catalogs);
+			}
 			document.documentElement.lang = tr.language;
 		}
 		window.HaloIsland.t = t;

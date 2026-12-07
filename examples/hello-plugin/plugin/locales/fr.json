@@ -1,0 +1,8 @@
+{
+	"hello": {
+		"title": "Bonjour depuis un plugin",
+		"count": { "one": "{count} salut", "other": "{count} saluts" },
+		"wave": "Saluer",
+		"waved": "Salut rendu"
+	}
+}

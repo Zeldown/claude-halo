@@ -1,5 +1,5 @@
 {
-	"language": {
+	"locale": {
 		"name": "English",
 		"system": "System"
 	},
@@ -89,14 +89,15 @@
 		"plan": "Claude prepared a plan and is waiting for your review.",
 		"input": "Claude is waiting for input in the terminal."
 	},
-	"action": {
+	"button": {
 		"terminal": "Open terminal",
 		"deny": "Deny",
 		"always": "Always",
 		"allow": "Allow",
 		"answer": "Answer",
 		"details": "Details",
-		"answerInTerminal": "Answer in the terminal"
+		"answerInTerminal": "Answer in the terminal",
+		"dismiss": "Dismiss"
 	},
 	"problem": {
 		"rateLimit": "Usage limit reached",
@@ -132,10 +133,14 @@
 		"limitWarning": "Almost there: a visible alert at 95%",
 		"limitReached": "Limit reached: when work resumes",
 		"limitGame": "Full-screen game: only a reached limit is shown",
-		"limitExpanded": "At rest: thin gauges and reset times"
+		"limitExpanded": "At rest: thin gauges and reset times",
+		"pluginCompact": "A plugin item in the compact view",
+		"pluginAlert": "A plugin alert with its own actions",
+		"pluginExpanded": "Plugin items, a list and a metric in the expanded view",
+		"pluginNotice": "A short confirmation sent by a plugin"
 	},
 	"cli": {
-		"usage": "usage: claude-halo hook [--wait] | tap | install [--dry-run] [--exe <path>] | uninstall [--dry-run] | replay <transcript> | collect | demo",
+		"usage": "usage: claude-halo hook [--wait] | tap | install [--dry-run] [--exe <path>] | uninstall [--dry-run] | replay <transcript> | collect | demo | plugin install|update|enable|disable|remove|list",
 		"unreadable": "{path} is unreadable and was left unchanged: {error}",
 		"unchanged": "{path}: no change",
 		"simulated": "{path}: dry run, nothing written",
@@ -164,5 +169,36 @@
 		"reached": "{window} reached",
 		"asOf": "as of {time}",
 		"resets": "resets {time}"
+	},
+	"extensions": {
+		"confirm": "Install {name} {version} ({id})? It asks for:",
+		"prompt": "Accept and install? [y/N]",
+		"installed": "{name} {version} installed. Restart Claude Halo to load it.",
+		"cancelled": "Installation cancelled.",
+		"removed": "{id} removed, with its data.",
+		"enabled": "{id} enabled.",
+		"disabled": "{id} disabled.",
+		"notFound": "{id} is not installed.",
+		"invalid": "Invalid plugin: {error}",
+		"none": "No plugin installed.",
+		"permission": {
+			"network": "Network access to {hosts}",
+			"read": "Read files: {paths}",
+			"exec": "Run commands: {commands}",
+			"sessions": "See your Claude sessions",
+			"memory": "Up to {mb} MB of memory"
+		},
+		"urgency": {
+			"blocking": "May ask you to act, like a permission",
+			"problem": "May show alerts",
+			"question": "May ask non-blocking questions",
+			"working": "May show its activity",
+			"quiet": "Only shows information in the expanded view"
+		},
+		"state": {
+			"enabled": "enabled",
+			"disabled": "disabled",
+			"crashed": "stopped after repeated failures"
+		}
 	}
 }

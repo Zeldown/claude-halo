@@ -113,10 +113,7 @@ pub fn hook(wait_flag: bool) -> i32 {
 		return 0;
 	};
 	let event = HookEvent::parse(payload.get("hook_event_name").and_then(Value::as_str).unwrap_or(""));
-	let waits = event.waits_for_decision(payload.get("tool_name").and_then(Value::as_str));
-	if waits != wait_flag {
-		return 0;
-	}
+	let waits = event.waits_for_decision(payload.get("tool_name").and_then(Value::as_str)) && wait_flag;
 	if !waits {
 		deliver_within(envelope(EnvelopeKind::Hook, payload, false), Some(DELIVERY_TIMEOUT));
 		return 0;
@@ -160,7 +157,7 @@ fn settings_changes(install: bool, exe: &Path) -> Vec<(Change, Option<String>)> 
 		.map(|directory| {
 			let path = directory.join("settings.json");
 			let text = fs::read_to_string(&path).unwrap_or_default();
-			let plan = if install { plan_install(&path, &text, exe) } else { plan_uninstall(&path, &text) };
+			let plan = if install { plan_install(&path, &text, exe, locale::settings().answers) } else { plan_uninstall(&path, &text) };
 			match plan {
 				Ok(change) => (change, None),
 				Err(error) => (Change { path: path.clone(), before: text.clone(), after: text }, Some(format!("{error:?}"))),
@@ -171,7 +168,7 @@ fn settings_changes(install: bool, exe: &Path) -> Vec<(Change, Option<String>)> 
 
 pub fn install(install: bool, dry_run: bool, exe: Option<PathBuf>) -> i32 {
 	let exe = exe.unwrap_or_else(installed_exe);
-	let stamp = format!("{}", now_ms());
+	let stamp = platform::local_stamp();
 	let mut status = 0;
 	for (change, error) in settings_changes(install, &exe) {
 		if let Some(error) = error {

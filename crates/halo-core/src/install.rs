@@ -43,7 +43,7 @@ impl Change {
 		let mut backup = None;
 		if self.path.exists() {
 			let file_name = self.path.file_name().and_then(|name| name.to_str()).unwrap_or("settings.json");
-			let target = self.path.with_file_name(format!("{file_name}.bkp-claude-halo-{stamp}"));
+			let target = self.path.with_file_name(format!("{file_name}.bkp-{stamp}"));
 			fs::copy(&self.path, &target)?;
 			backup = Some(target);
 		}
@@ -74,15 +74,15 @@ fn is_tap(command: &str) -> bool {
 	}
 }
 
-fn hook_entries(exe: &Path) -> Vec<(HookEvent, Option<&'static str>, Value)> {
+fn hook_entries(exe: &Path, answers: bool) -> Vec<(HookEvent, Option<&'static str>, Value)> {
 	let reference = exe_reference(exe);
 	let quiet = json!({ "type": "command", "command": format!("{reference} hook"), "timeout": 5, "async": true });
 	let waiting = json!({ "type": "command", "command": format!("{reference} hook --wait"), "timeout": 86_400 });
 	let mut entries = Vec::new();
 	for event in HookEvent::INSTALLED {
 		match event {
-			HookEvent::PermissionRequest => entries.push((event, None, waiting.clone())),
-			HookEvent::PreToolUse => {
+			HookEvent::PermissionRequest if answers => entries.push((event, None, waiting.clone())),
+			HookEvent::PreToolUse if answers => {
 				entries.push((event, None, quiet.clone()));
 				entries.push((event, Some("AskUserQuestion"), waiting.clone()));
 			}
@@ -154,7 +154,7 @@ fn strip_statusline(map: &mut Map<String, Value>) {
 	}
 }
 
-pub fn plan_install(path: &Path, text: &str, exe: &Path) -> Result<Change, InstallError> {
+pub fn plan_install(path: &Path, text: &str, exe: &Path, answers: bool) -> Result<Change, InstallError> {
 	let mut map = parse(text)?;
 	strip_hooks(&mut map);
 	strip_statusline(&mut map);
@@ -163,7 +163,7 @@ pub fn plan_install(path: &Path, text: &str, exe: &Path) -> Result<Change, Insta
 		*hooks = Value::Object(Map::new());
 	}
 	let hooks = hooks.as_object_mut().expect("hooks is an object");
-	for (event, matcher, command) in hook_entries(exe) {
+	for (event, matcher, command) in hook_entries(exe, answers) {
 		let groups = hooks.entry(event.name()).or_insert_with(|| Value::Array(Vec::new()));
 		if !groups.is_array() {
 			*groups = Value::Array(Vec::new());
@@ -234,7 +234,7 @@ mod tests {
 
 	#[test]
 	fn install_keeps_foreign_hooks_and_wraps_statusline() {
-		let change = plan_install(Path::new("settings.json"), EXISTING, Path::new(EXE)).unwrap();
+		let change = plan_install(Path::new("settings.json"), EXISTING, Path::new(EXE), true).unwrap();
 		let after = settings(&change.after);
 		assert_eq!(after["hooks"]["Stop"][0]["hooks"][0]["command"], "my-hook stop");
 		assert!(after["hooks"]["Stop"][1]["hooks"][0]["command"].as_str().unwrap().ends_with("claude-halo.exe\" hook"));
@@ -251,16 +251,27 @@ mod tests {
 	}
 
 	#[test]
+	fn follow_only_install_never_holds_a_decision() {
+		let change = plan_install(Path::new("settings.json"), EXISTING, Path::new(EXE), false).unwrap();
+		assert!(!change.after.contains("hook --wait"));
+		let after = settings(&change.after);
+		assert!(after["hooks"]["PermissionRequest"][0]["hooks"][0]["async"].as_bool().unwrap());
+		assert_eq!(after["hooks"]["PreToolUse"].as_array().unwrap().len(), 1);
+		assert!(is_installed(&change.after));
+		assert_eq!(plan_uninstall(Path::new("s"), &change.after).unwrap().after, EXISTING);
+	}
+
+	#[test]
 	fn install_is_idempotent() {
-		let first = plan_install(Path::new("s"), EXISTING, Path::new(EXE)).unwrap();
-		let second = plan_install(Path::new("s"), &first.after, Path::new(EXE)).unwrap();
+		let first = plan_install(Path::new("s"), EXISTING, Path::new(EXE), true).unwrap();
+		let second = plan_install(Path::new("s"), &first.after, Path::new(EXE), true).unwrap();
 		assert!(second.is_empty());
 	}
 
 	#[test]
 	fn reinstall_from_another_path_replaces_entries() {
-		let first = plan_install(Path::new("s"), EXISTING, Path::new(EXE)).unwrap();
-		let moved = plan_install(Path::new("s"), &first.after, Path::new("D:\\Tools\\claude-halo.exe")).unwrap();
+		let first = plan_install(Path::new("s"), EXISTING, Path::new(EXE), true).unwrap();
+		let moved = plan_install(Path::new("s"), &first.after, Path::new("D:\\Tools\\claude-halo.exe"), true).unwrap();
 		let after = settings(&moved.after);
 		assert_eq!(after["hooks"]["Stop"].as_array().unwrap().len(), 2);
 		assert_eq!(after["statusLine"]["command"], "\"D:/Tools/claude-halo.exe\" tap | C:/Users/dev/bin/mystatus");
@@ -268,14 +279,14 @@ mod tests {
 
 	#[test]
 	fn uninstall_restores_the_original_exactly() {
-		let installed = plan_install(Path::new("s"), EXISTING, Path::new(EXE)).unwrap();
+		let installed = plan_install(Path::new("s"), EXISTING, Path::new(EXE), true).unwrap();
 		let removed = plan_uninstall(Path::new("s"), &installed.after).unwrap();
 		assert_eq!(removed.after, EXISTING);
 	}
 
 	#[test]
 	fn install_on_empty_settings_and_uninstall() {
-		let installed = plan_install(Path::new("s"), "", Path::new(EXE)).unwrap();
+		let installed = plan_install(Path::new("s"), "", Path::new(EXE), true).unwrap();
 		assert_eq!(settings(&installed.after)["statusLine"]["command"], "\"C:/Users/dev/AppData/Local/Programs/Claude Halo/claude-halo.exe\" tap");
 		let removed = plan_uninstall(Path::new("s"), &installed.after).unwrap();
 		assert_eq!(settings(&removed.after), settings("{}"));
@@ -283,13 +294,13 @@ mod tests {
 
 	#[test]
 	fn refuses_broken_json() {
-		assert!(plan_install(Path::new("s"), "{ broken", Path::new(EXE)).is_err());
-		assert!(plan_install(Path::new("s"), "[]", Path::new(EXE)).is_err());
+		assert!(plan_install(Path::new("s"), "{ broken", Path::new(EXE), true).is_err());
+		assert!(plan_install(Path::new("s"), "[]", Path::new(EXE), true).is_err());
 	}
 
 	#[test]
 	fn diff_shows_only_additions() {
-		let change = plan_install(Path::new("settings.json"), EXISTING, Path::new(EXE)).unwrap();
+		let change = plan_install(Path::new("settings.json"), EXISTING, Path::new(EXE), true).unwrap();
 		let diff = change.diff("before", "after");
 		assert!(diff.contains("+            \"command\": \"\\\"C:/Users/dev/AppData/Local/Programs/Claude Halo/claude-halo.exe\\\" hook\""));
 		assert!(!diff.lines().any(|line| line.starts_with('-') && line.contains("my-hook stop")));
@@ -307,7 +318,7 @@ mod tests {
 		let Ok(text) = std::fs::read_to_string(&path) else {
 			return;
 		};
-		let installed = plan_install(&path, &text, Path::new(EXE)).unwrap();
+		let installed = plan_install(&path, &text, Path::new(EXE), true).unwrap();
 		let removed = plan_uninstall(&path, &installed.after).unwrap();
 		assert_eq!(removed.after, text);
 	}

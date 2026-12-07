@@ -452,7 +452,8 @@ impl Model {
 					"ExitPlanMode" => Some(BlockingKind::Plan),
 					_ => None,
 				};
-				if let Some(kind) = kind {
+				let known = input.tool_use_id.is_some() && session.blocking.iter().any(|blocking| blocking.tool_use_id == input.tool_use_id);
+				if let (Some(kind), false) = (kind, known) {
 					session.blocking.push(Blocking {
 						id: blocking_id,
 						kind,

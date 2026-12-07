@@ -12,6 +12,7 @@ use crate::platform;
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
 	pub language: Option<String>,
+	pub answers: bool,
 }
 
 static CATALOG: OnceLock<RwLock<Catalog>> = OnceLock::new();

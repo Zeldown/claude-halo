@@ -239,7 +239,7 @@ pub fn run(demo: bool) -> i32 {
 			thread::Builder::new().name("halo-engine".to_owned()).spawn(move || {
 				let ready_shared = loop_shared.clone();
 				let _ = cli::run_loop(
-					true,
+					locale::settings().answers,
 					move |sender| {
 						ready_shared.plugins.start(sender.clone(), locale::language());
 						if let Ok(mut engine) = ready_shared.engine.lock() {

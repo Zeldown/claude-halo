@@ -4,6 +4,7 @@ use std::thread;
 mod imp {
 	use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, WAIT_OBJECT_0};
 	use windows_sys::Win32::Globalization::GetUserDefaultLocaleName;
+	use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 	use windows_sys::Win32::System::Registry::{RegCloseKey, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_SZ};
 	use windows_sys::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
 	use windows_sys::Win32::System::Threading::{GetProcessTimes, OpenProcess, WaitForSingleObject, INFINITE, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE};
@@ -72,6 +73,14 @@ mod imp {
 		status == 0 || command.is_none() && status == 2
 	}
 
+	pub fn local_stamp() -> String {
+		let mut time: windows_sys::Win32::Foundation::SYSTEMTIME = unsafe { std::mem::zeroed() };
+		unsafe {
+			GetLocalTime(&mut time);
+		}
+		format!("{:04}{:02}{:02}-{:02}{:02}{:02}", time.wYear, time.wMonth, time.wDay, time.wHour, time.wMinute, time.wSecond)
+	}
+
 	pub fn system_languages() -> Vec<String> {
 		let mut buffer = [0u16; 85];
 		let length = unsafe { GetUserDefaultLocaleName(buffer.as_mut_ptr(), buffer.len() as i32) };
@@ -117,6 +126,10 @@ mod imp {
 
 	pub fn attach_parent_console() {}
 
+	pub fn local_stamp() -> String {
+		halo_core::time::now_ms().to_string()
+	}
+
 	pub fn startup_command(_name: &str) -> Option<String> {
 		None
 	}
@@ -140,7 +153,7 @@ mod imp {
 	}
 }
 
-pub use imp::{attach_parent_console, set_startup, startup_command, system_languages};
+pub use imp::{attach_parent_console, local_stamp, set_startup, startup_command, system_languages};
 
 pub fn is_alive(pid: u32, created: Option<u64>) -> bool {
 	imp::open(pid, created).is_some()

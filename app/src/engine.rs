@@ -180,11 +180,13 @@ impl Engine {
 					self.refresh_account(Path::new(&config_dir));
 				}
 				if let Some(responder) = responder {
-					let created = self.model.last_blocking_id();
-					let blocking = self
-						.model
-						.session(&input.session_id)
-						.and_then(|session| session.blocking.iter().find(|blocking| blocking.id > before && blocking.id <= created).map(|blocking| blocking.id));
+					let blocking = self.model.session(&input.session_id).and_then(|session| {
+						let candidates = session.blocking.iter().filter(|blocking| blocking.agent_id == input.agent_id);
+						match &input.tool_use_id {
+							Some(id) => candidates.filter(|blocking| blocking.tool_use_id.as_ref() == Some(id)).map(|blocking| blocking.id).max(),
+							None => candidates.filter(|blocking| blocking.id > before || blocking.tool_name == input.tool_name).map(|blocking| blocking.id).max(),
+						}
+					});
 					match blocking.filter(|_| self.answers) {
 						Some(id) => {
 							self.model.mark_answerable(&input.session_id, id, true);

@@ -1,76 +1,87 @@
 use std::fs;
-use std::path::PathBuf;
-use std::time::Instant;
+use std::path::{Path, PathBuf};
 
-use halo_core::model::{Model, Urgency};
+use halo_core::model::{Model, ProblemKind, Urgency};
 use halo_core::transcript::replay_file;
 use halo_core::view::snapshot;
-use halo_core::wire::home_dir;
 
-const WINDOW_BYTES: u64 = 16 * 1024 * 1024;
-
-fn transcripts() -> Vec<PathBuf> {
-	let root = home_dir().join(".claude").join("projects");
-	let Ok(projects) = fs::read_dir(root) else {
-		return Vec::new();
-	};
-	let mut files = Vec::new();
-	for project in projects.flatten() {
-		let Ok(items) = fs::read_dir(project.path()) else {
-			continue;
-		};
-		for item in items.flatten() {
-			let path = item.path();
-			if path.extension().and_then(|extension| extension.to_str()) == Some("jsonl") {
-				files.push(path);
-			}
-		}
-	}
-	files.sort();
-	files
+fn fixture(name: &str) -> PathBuf {
+	Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("fixtures").join(name)
 }
 
 #[test]
-fn replays_every_transcript_on_disk_read_only() {
-	let files = transcripts();
-	if files.is_empty() {
+fn a_turn_ending_in_a_question_then_a_rate_limit() {
+	let mut model = Model::new();
+	let signals = replay_file(&mut model, "fixture", &fixture("a3c1e8f0-0000-4000-8000-000000000001.jsonl"), None).unwrap();
+	assert!(signals >= 8);
+	let session = model.session("a3c1e8f0-0000-4000-8000-000000000001").unwrap();
+	assert_eq!(session.ai_title.as_deref(), Some("Endpoint de santé"));
+	assert_eq!(session.branch.as_deref(), Some("main"));
+	assert_eq!(session.account_uuid.as_deref(), Some("00000000-0000-4000-8000-0000000000aa"));
+	assert_eq!(session.project().as_deref(), Some("api-server"));
+	assert_eq!(session.urgency(), Urgency::Problem);
+	let view = snapshot(&model, 0);
+	assert_eq!(view.alerts.len(), 1);
+	assert_eq!(view.alerts[0].kind, ProblemKind::RateLimit);
+}
+
+#[test]
+fn a_question_is_seen_before_the_next_prompt() {
+	let mut model = Model::new();
+	let path = fixture("a3c1e8f0-0000-4000-8000-000000000001.jsonl");
+	let text = fs::read_to_string(&path).unwrap();
+	let directory = tempfile::tempdir().unwrap();
+	let first_turn = directory.path().join("a3c1e8f0-0000-4000-8000-000000000001.jsonl");
+	fs::write(&first_turn, text.lines().take(10).collect::<Vec<_>>().join("\n") + "\n").unwrap();
+	replay_file(&mut model, "fixture", &first_turn, None).unwrap();
+	let view = snapshot(&model, 0);
+	assert_eq!(view.sessions[0].urgency, Urgency::Question);
+	assert_eq!(view.sessions[0].question.as_deref(), Some("Je corrige le test ou le code ?"));
+}
+
+#[test]
+fn a_background_subagent_keeps_the_session_working_until_it_stops() {
+	let mut model = Model::new();
+	replay_file(&mut model, "fixture", &fixture("b7d2e9f0-0000-4000-8000-000000000002.jsonl"), None).unwrap();
+	let session = model.session("b7d2e9f0-0000-4000-8000-000000000002").unwrap();
+	assert_eq!(session.ai_title.as_deref(), Some("Recherche plein texte"));
+	assert_eq!(session.branch.as_deref(), Some("feat/search"));
+	assert_eq!(session.agents.len(), 1);
+	assert_eq!(session.agents[0].kind, "Explore");
+	assert_eq!(session.agents[0].description.as_deref(), Some("Code de recherche"));
+	assert!(session.agents[0].ended_at.is_some());
+	assert_eq!(session.urgency(), Urgency::Done);
+}
+
+#[test]
+fn a_tail_window_starts_cleanly_in_the_middle_of_a_file() {
+	let mut model = Model::new();
+	replay_file(&mut model, "fixture", &fixture("a3c1e8f0-0000-4000-8000-000000000001.jsonl"), Some(700)).unwrap();
+	assert_eq!(model.session("a3c1e8f0-0000-4000-8000-000000000001").unwrap().urgency(), Urgency::Problem);
+}
+
+#[test]
+#[ignore = "reads the transcripts of a local Claude installation, set HALO_REPLAY_DIR"]
+fn replays_local_transcripts_read_only() {
+	let Ok(root) = std::env::var("HALO_REPLAY_DIR") else {
 		return;
-	}
-	let started = Instant::now();
-	let mut total_signals = 0;
-	let mut titled = 0;
-	let mut with_agents = 0;
-	let mut problems = 0;
-	let mut questions = 0;
-	for path in &files {
-		let mut model = Model::new();
-		let length = fs::metadata(path).map(|metadata| metadata.len()).unwrap_or(0);
-		let window = if length > WINDOW_BYTES { Some(WINDOW_BYTES) } else { None };
-		let signals = replay_file(&mut model, "replay", path, window).unwrap();
-		total_signals += signals;
-		let view = snapshot(&model, i64::MAX / 2);
-		for session in &view.sessions {
-			assert!(!session.title.is_empty());
-			assert!(session.agents.iter().all(|agent| agent.depth <= 8));
-			if session.urgency == Urgency::Blocking {
-				assert!(session.blocking.is_some());
+	};
+	let mut count = 0;
+	for project in fs::read_dir(root).unwrap().flatten() {
+		for item in fs::read_dir(project.path()).into_iter().flatten().flatten() {
+			let path = item.path();
+			if path.extension().and_then(|extension| extension.to_str()) != Some("jsonl") {
+				continue;
 			}
+			let length = fs::metadata(&path).map(|metadata| metadata.len()).unwrap_or(0);
+			let mut model = Model::new();
+			replay_file(&mut model, "replay", &path, (length > 16 * 1024 * 1024).then_some(16 * 1024 * 1024)).unwrap();
+			for session in snapshot(&model, i64::MAX / 2).sessions {
+				assert!(!session.title.is_empty());
+				assert!(session.urgency != Urgency::Blocking || session.blocking.is_some());
+			}
+			count += 1;
 		}
-		let session = model.sessions().next();
-		titled += usize::from(session.is_some_and(|session| session.ai_title.is_some()));
-		with_agents += usize::from(session.is_some_and(|session| !session.agents.is_empty()));
-		problems += view.alerts.len();
-		questions += view.sessions.iter().filter(|session| session.urgency == Urgency::Question).count();
 	}
-	eprintln!(
-		"[Claude Halo] replay: {} transcripts, {} signals, {} titled, {} with subagents, {} alerts, {} final questions, {:?}",
-		files.len(),
-		total_signals,
-		titled,
-		with_agents,
-		problems,
-		questions,
-		started.elapsed()
-	);
-	assert!(total_signals > 0);
+	eprintln!("[Claude Halo] replayed {count} local transcripts");
 }

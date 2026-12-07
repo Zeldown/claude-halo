@@ -133,12 +133,6 @@ impl Synthesizer {
 		if record.get("isSidechain").and_then(Value::as_bool) == Some(true) {
 			return out;
 		}
-		if let Some(branch) = record.get("gitBranch").and_then(Value::as_str).filter(|branch| !branch.is_empty()) {
-			if self.branch.as_deref() != Some(branch) {
-				self.branch = Some(branch.to_owned());
-				out.push(self.emit(Signal::Branch(branch.to_owned())));
-			}
-		}
 		match record.get("type").and_then(Value::as_str).unwrap_or("") {
 			"ai-title" => {
 				if let Some(title) = record.get("aiTitle").and_then(Value::as_str) {
@@ -157,6 +151,12 @@ impl Synthesizer {
 				out.push(self.hook("Stop", json!({ "last_assistant_message": message })));
 			}
 			_ => {}
+		}
+		if let Some(branch) = record.get("gitBranch").and_then(Value::as_str).filter(|branch| !branch.is_empty()) {
+			if self.branch.as_deref() != Some(branch) {
+				self.branch = Some(branch.to_owned());
+				out.push(self.emit(Signal::Branch(branch.to_owned())));
+			}
 		}
 		out
 	}
@@ -412,7 +412,7 @@ mod tests {
 				_ => "Other".to_owned(),
 			})
 			.collect();
-		assert_eq!(names, ["Branch", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "Title"]);
+		assert_eq!(names, ["UserPromptSubmit", "Branch", "PreToolUse", "PostToolUse", "Stop", "Title"]);
 		let Signal::Hook(post) = &signals[3].signal else { panic!() };
 		assert_eq!(post.tool_name.as_deref(), Some("Bash"));
 		let Signal::Hook(stop) = &signals[4].signal else { panic!() };

@@ -22,6 +22,7 @@ const WINDOW_WIDTH: f64 = 720.0;
 const WINDOW_HEIGHT: f64 = 600.0;
 const LABEL: &str = "island";
 const PUBLISH_EVERY_MS: u64 = 250;
+const BROWSER_ARGUMENTS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,Translate,msEdgeTranslate,AutofillServerCommunication,OptimizationHints,MediaRouter,SpareRendererForSitePerProcess --disable-extensions --disable-sync --disable-background-networking --disable-component-update --no-first-run --renderer-process-limit=1 --disk-cache-size=1";
 
 #[derive(Clone, Serialize)]
 struct Payload {
@@ -36,8 +37,48 @@ struct Shared {
 	fullscreen: AtomicBool,
 	shown: AtomicBool,
 	pending: AtomicBool,
+	suspended: AtomicBool,
 	sent: Mutex<String>,
 	plugins: Plugins,
+}
+
+#[cfg(windows)]
+fn set_webview_active(window: &WebviewWindow, active: bool) {
+	use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2_19, ICoreWebView2_3, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL};
+	use webview2_com::TrySuspendCompletedHandler;
+	use windows_core::Interface;
+	let _ = window.with_webview(move |webview| unsafe {
+		let controller = webview.controller();
+		let Ok(core) = controller.CoreWebView2() else {
+			return;
+		};
+		if active {
+			if let Ok(suspendable) = core.cast::<ICoreWebView2_3>() {
+				let _ = suspendable.Resume();
+			}
+			let _ = controller.SetIsVisible(true);
+		}
+		if let Ok(level) = core.cast::<ICoreWebView2_19>() {
+			let _ = level.SetMemoryUsageTargetLevel(if active { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW });
+		}
+		if !active {
+			let _ = controller.SetIsVisible(false);
+			if let Ok(suspendable) = core.cast::<ICoreWebView2_3>() {
+				let _ = suspendable.TrySuspend(&TrySuspendCompletedHandler::create(Box::new(|_, _| Ok(()))));
+			}
+		}
+	});
+}
+
+#[cfg(not(windows))]
+fn set_webview_active(_window: &WebviewWindow, _active: bool) {}
+
+fn wake_webview(app: &AppHandle, shared: &Shared) {
+	if shared.suspended.swap(false, Ordering::SeqCst) {
+		if let Some(window) = app.get_webview_window(LABEL) {
+			set_webview_active(&window, true);
+		}
+	}
 }
 
 fn hwnd(window: &WebviewWindow) -> Option<*mut c_void> {
@@ -58,9 +99,14 @@ fn place(window: &WebviewWindow) {
 }
 
 #[tauri::command]
-fn ready(app: AppHandle, shared: State<'_, Arc<Shared>>) {
-	if let Some(payload) = shared.latest.lock().ok().and_then(|latest| latest.clone()) {
+fn ready(app: AppHandle, window: WebviewWindow, shared: State<'_, Arc<Shared>>) {
+	let payload = shared.latest.lock().ok().and_then(|latest| latest.clone());
+	let hidden = payload.as_ref().is_none_or(|payload| payload.surface == Surface::Hidden);
+	if let Some(payload) = payload {
 		let _ = app.emit("halo://snapshot", payload);
+	}
+	if hidden && !shared.shown.load(Ordering::SeqCst) && !shared.suspended.swap(true, Ordering::SeqCst) {
+		set_webview_active(&window, false);
 	}
 }
 
@@ -81,6 +127,9 @@ fn shape(window: WebviewWindow, shared: State<'_, Arc<Shared>>, width: f64, heig
 	}
 	if shared.shown.swap(visible, Ordering::SeqCst) != visible {
 		native::show(handle, visible);
+		if !visible && !shared.suspended.swap(true, Ordering::SeqCst) {
+			set_webview_active(&window, false);
+		}
 	}
 }
 
@@ -178,6 +227,9 @@ fn publish(app: &AppHandle, shared: &Shared, payload: Payload) {
 			}
 			*sent = signature;
 		}
+		if payload.surface != Surface::Hidden {
+			wake_webview(&app, &shared);
+		}
 		let _ = app.emit("halo://snapshot", payload);
 	});
 }
@@ -213,6 +265,7 @@ pub fn run(demo: bool) -> i32 {
 				.focusable(false)
 				.visible(false)
 				.inner_size(WINDOW_WIDTH, WINDOW_HEIGHT)
+				.additional_browser_args(BROWSER_ARGUMENTS)
 				.build()?;
 			place(&window);
 			if let Some(handle) = hwnd(&window) {
@@ -257,6 +310,11 @@ pub fn run(demo: bool) -> i32 {
 			if demo {
 				thread::Builder::new().name("halo-demo".to_owned()).spawn(move || {
 					for line in std::io::stdin().lines().map_while(Result::ok) {
+						if let Some(shared) = app_handle.try_state::<Arc<Shared>>() {
+							if line.trim() != "hidden" {
+								wake_webview(&app_handle, &shared);
+							}
+						}
 						let _ = app_handle.emit("halo://demo", line.trim().to_owned());
 					}
 				})?;

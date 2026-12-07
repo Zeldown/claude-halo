@@ -424,6 +424,9 @@ impl Model {
 				}
 				if matches!(tool_name.as_str(), "Agent" | "Task") {
 					let input_value = input.tool_input.as_ref();
+					if session.launches.len() >= 32 {
+						session.launches.pop_front();
+					}
 					session.launches.push_back(Launch {
 						kind: string_at(input_value, "subagent_type").unwrap_or_else(|| "general-purpose".to_owned()),
 						description: string_at(input_value, "description"),

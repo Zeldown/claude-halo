@@ -74,7 +74,7 @@
 	}
 
 	const ICONS = {
-		spinner: (small) => "<svg class=\"icon" + (small ? " small" : "") + " spin\" viewBox=\"0 0 16 16\"><circle cx=\"8\" cy=\"8\" r=\"6\" fill=\"none\" stroke=\"rgba(255,255,255,0.16)\" stroke-width=\"1.75\"/><path d=\"M8 2 A6 6 0 0 1 14 8\" fill=\"none\" stroke=\"#EDEEF0\" stroke-width=\"1.75\" stroke-linecap=\"round\"/></svg>",
+		spinner: (small) => "<svg class=\"icon" + (small ? " small" : "") + " spin\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"#EDEEF0\" stroke-width=\"1.6\" stroke-linecap=\"round\"><path d=\"M8.00 4.80 L8.00 1.80\" stroke-opacity=\"1.0\"/><path d=\"M5.74 5.74 L3.62 3.62\" stroke-opacity=\"0.89\"/><path d=\"M4.80 8.00 L1.80 8.00\" stroke-opacity=\"0.78\"/><path d=\"M5.74 10.26 L3.62 12.38\" stroke-opacity=\"0.67\"/><path d=\"M8.00 11.20 L8.00 14.20\" stroke-opacity=\"0.56\"/><path d=\"M10.26 10.26 L12.38 12.38\" stroke-opacity=\"0.45\"/><path d=\"M11.20 8.00 L14.20 8.00\" stroke-opacity=\"0.34\"/><path d=\"M10.26 5.74 L12.38 3.62\" stroke-opacity=\"0.23\"/></svg>",
 		check: (small) => "<svg class=\"icon" + (small ? " small" : "") + "\" viewBox=\"0 0 16 16\"><circle cx=\"8\" cy=\"8\" r=\"7\" fill=\"#4CB782\"/><path d=\"M5 8.2 L7.1 10.2 L11 6\" fill=\"none\" stroke=\"#000\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
 		question: (small) => "<svg class=\"icon" + (small ? " small" : "") + "\" viewBox=\"0 0 16 16\"><circle cx=\"8\" cy=\"8\" r=\"6.25\" fill=\"none\" stroke=\"#7C86F2\" stroke-width=\"1.5\"/><path d=\"M6.3 6.4 C6.3 5.4 7.1 4.8 8 4.8 C8.9 4.8 9.7 5.4 9.7 6.3 C9.7 7.4 8 7.5 8 8.8\" fill=\"none\" stroke=\"#7C86F2\" stroke-width=\"1.5\" stroke-linecap=\"round\"/><circle cx=\"8\" cy=\"11\" r=\"0.95\" fill=\"#7C86F2\"/></svg>",
 		shield: (small) => "<svg class=\"icon" + (small ? " small" : "") + "\" viewBox=\"0 0 16 16\"><path d=\"M8 1.6 L13.4 3.6 V7.6 C13.4 10.9 11.1 13.3 8 14.4 C4.9 13.3 2.6 10.9 2.6 7.6 V3.6 Z\" fill=\"none\" stroke=\"#F2B84B\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/><path d=\"M8 5.4 V8.6\" stroke=\"#F2B84B\" stroke-width=\"1.5\" stroke-linecap=\"round\"/><circle cx=\"8\" cy=\"10.9\" r=\"0.9\" fill=\"#F2B84B\"/></svg>",
@@ -1081,6 +1081,7 @@
 			tauri.event.listen("halo://demo", (event) => window.HaloDemo.show(window.HaloIsland, event.payload));
 			tauri.event.listen("halo://fullscreen", (event) => window.HaloDemo.setFullscreen(window.HaloIsland, event.payload));
 			tauri.event.listen("halo://pin", () => window.HaloIsland.togglePin());
+			invoke("ready");
 		} else if (tauri) {
 			tauri.event.listen("halo://snapshot", (event) => update(event.payload));
 			tauri.event.listen("halo://pin", () => window.HaloIsland.togglePin());

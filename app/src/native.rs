@@ -20,16 +20,17 @@ fn emit(event: NativeEvent) {
 mod imp {
 	use std::ffi::c_void;
 	use std::ptr::null_mut;
+	use std::sync::atomic::{AtomicPtr, Ordering};
 
 	use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS, HWND, LPARAM, LRESULT, RECT, WPARAM};
 	use windows_sys::Win32::Graphics::Gdi::{CreateRectRgn, CreateRoundRectRgn, GetMonitorInfoW, MonitorFromWindow, SetWindowRgn, MONITORINFO, MONITOR_DEFAULTTONEAREST};
 	use windows_sys::Win32::System::Threading::CreateMutexW;
-	use windows_sys::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
+	use windows_sys::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
 	use windows_sys::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, VK_SPACE};
 	use windows_sys::Win32::UI::Shell::{DefSubclassProc, SHQueryUserNotificationState, SetWindowSubclass, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN};
 	use windows_sys::Win32::UI::WindowsAndMessaging::{
-		GetClassNameW, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, SetWindowLongPtrW, ShowWindow, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MOVESIZEEND, GWL_EXSTYLE, SW_HIDE,
-		SW_SHOWNOACTIVATE, WINEVENT_OUTOFCONTEXT, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_HOTKEY, WM_POWERBROADCAST, WM_SETTINGCHANGE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+		GetClassNameW, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, SetWindowLongPtrW, ShowWindow, EVENT_OBJECT_LOCATIONCHANGE, EVENT_SYSTEM_FOREGROUND,
+		EVENT_SYSTEM_MOVESIZEEND, GWL_EXSTYLE, OBJID_WINDOW, SW_HIDE, SW_SHOWNOACTIVATE, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_HOTKEY, WM_POWERBROADCAST, WM_SETTINGCHANGE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 	};
 
 	use super::{emit, NativeEvent};
@@ -38,6 +39,8 @@ mod imp {
 	const HOTKEY_ID: i32 = 0x4841;
 	const PBT_APMRESUMEAUTOMATIC: usize = 0x12;
 	const MONITORINFOF_PRIMARY: u32 = 1;
+
+	static WATCHED: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
 
 	fn wide(text: &str) -> Vec<u16> {
 		text.encode_utf16().chain(std::iter::once(0)).collect()
@@ -59,8 +62,34 @@ mod imp {
 		unsafe { DefSubclassProc(hwnd, message, wparam, lparam) }
 	}
 
-	unsafe extern "system" fn foreground(_hook: HWINEVENTHOOK, _event: u32, _hwnd: HWND, _object: i32, _child: i32, _thread: u32, _time: u32) {
+	unsafe extern "system" fn foreground(_hook: HWINEVENTHOOK, event: u32, _hwnd: HWND, _object: i32, _child: i32, _thread: u32, _time: u32) {
+		if event == EVENT_SYSTEM_FOREGROUND {
+			watch_foreground();
+		}
 		emit(NativeEvent::Foreground);
+	}
+
+	unsafe extern "system" fn moved(_hook: HWINEVENTHOOK, _event: u32, hwnd: HWND, object: i32, child: i32, _thread: u32, _time: u32) {
+		if object == OBJID_WINDOW && child == 0 && std::ptr::eq(hwnd, unsafe { GetForegroundWindow() }) {
+			emit(NativeEvent::Foreground);
+		}
+	}
+
+	fn watch_foreground() {
+		let window = unsafe { GetForegroundWindow() };
+		let previous = WATCHED.swap(null_mut(), Ordering::SeqCst);
+		if !previous.is_null() {
+			unsafe {
+				UnhookWinEvent(previous as HWINEVENTHOOK);
+			}
+		}
+		if window.is_null() {
+			return;
+		}
+		let mut process = 0;
+		let thread = unsafe { GetWindowThreadProcessId(window, &mut process) };
+		let hook = unsafe { SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, null_mut(), Some(moved), process, thread, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS) };
+		WATCHED.store(hook as *mut c_void, Ordering::SeqCst);
 	}
 
 	pub fn prepare(hwnd: *mut c_void) {
@@ -73,6 +102,7 @@ mod imp {
 			SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, null_mut(), Some(foreground), 0, 0, WINEVENT_OUTOFCONTEXT);
 			SetWinEventHook(EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZEEND, null_mut(), Some(foreground), 0, 0, WINEVENT_OUTOFCONTEXT);
 		}
+		watch_foreground();
 	}
 
 	pub fn show(hwnd: *mut c_void, visible: bool) {

@@ -159,7 +159,6 @@ Installing validates the manifest, shows the permissions, asks for confirmation 
 cargo build --release -p hello-plugin
 cp target/release/hello-plugin.exe examples/hello-plugin/plugin/
 claude-halo plugin install examples/hello-plugin/plugin
-elease\hello-plugin.exe examples\hello-plugin\pluginclaude-halo plugin install examples\hello-plugin\plugin
 ```
 
 Then restart Claude Halo: installed plugins are loaded at start.

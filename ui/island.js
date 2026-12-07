@@ -81,6 +81,7 @@
 		chat: (small) => "<svg class=\"icon" + (small ? " small" : "") + "\" viewBox=\"0 0 16 16\"><path d=\"M3 3.5 H13 V10.5 H8.6 L5.6 13 V10.5 H3 Z\" fill=\"none\" stroke=\"#F2B84B\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/></svg>",
 		plan: (small) => "<svg class=\"icon" + (small ? " small" : "") + "\" viewBox=\"0 0 16 16\"><rect x=\"3\" y=\"2.75\" width=\"10\" height=\"11\" rx=\"2\" fill=\"none\" stroke=\"#F2B84B\" stroke-width=\"1.5\"/><path d=\"M5.75 6.5 H10.25 M5.75 9.5 H9\" stroke=\"#F2B84B\" stroke-width=\"1.5\" stroke-linecap=\"round\"/></svg>",
 		warn: (small) => "<svg class=\"icon" + (small ? " small" : "") + "\" viewBox=\"0 0 16 16\"><path d=\"M8 2 L14.5 13.5 H1.5 Z\" fill=\"none\" stroke=\"#EB5757\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/><path d=\"M8 6.4 V9.4\" stroke=\"#EB5757\" stroke-width=\"1.5\" stroke-linecap=\"round\"/><circle cx=\"8\" cy=\"11.5\" r=\"0.9\" fill=\"#EB5757\"/></svg>",
+		gauge: (small) => "<svg class=\"icon" + (small ? " small" : "") + "\" viewBox=\"0 0 16 16\"><path d=\"M2.6 11.5 A5.75 5.75 0 1 1 13.4 11.5\" fill=\"none\" stroke=\"#F2B84B\" stroke-width=\"1.5\" stroke-linecap=\"round\"/><path d=\"M8 9.2 L11 6.2\" stroke=\"#F2B84B\" stroke-width=\"1.5\" stroke-linecap=\"round\"/><circle cx=\"8\" cy=\"9.4\" r=\"1.1\" fill=\"#F2B84B\"/></svg>",
 		pause: (small) => "<svg class=\"icon" + (small ? " small" : "") + "\" viewBox=\"0 0 16 16\"><circle cx=\"8\" cy=\"8\" r=\"6.25\" fill=\"none\" stroke=\"#6B7079\" stroke-width=\"1.5\"/><path d=\"M6.5 6 V10 M9.5 6 V10\" stroke=\"#6B7079\" stroke-width=\"1.5\" stroke-linecap=\"round\"/></svg>"
 	};
 
@@ -144,7 +145,6 @@
 		authStorage: "problem.authStorage",
 		toolFailures: "problem.toolFailures",
 		crashed: "problem.crashed",
-		quotaHigh: "problem.quotaHigh",
 		unknown: "problem.unknown"
 	};
 
@@ -255,11 +255,11 @@
 	}
 
 	function limitBar(label, limit, resets) {
-		const percent = Math.max(0, Math.min(100, Math.round(limit.percent)));
-		const level = percent >= 100 ? "full" : percent >= 90 ? "warn" : "";
+		const percent = Math.max(0, Math.min(100, Math.floor(limit.percent)));
+		const level = percent >= 100 ? "full" : percent >= 80 ? "warn" : "";
 		let html = "<span class=\"row usage\"><span class=\"meta keep\">" + escape(label) + "</span><span class=\"bar\"><i class=\"" + level + "\" style=\"width: " + percent + "%;\"></i></span><span class=\"meta keep\" style=\"color: var(--text);\">" + escape(tr.number(percent / 100, { style: "percent", maximumFractionDigits: 0 })) + "</span>";
 		if (resets && limit.resetsAt) {
-			html += "<span class=\"meta dim keep\">" + escape(t("island.until", { time: clockTime(limit.resetsAt) })) + "</span>";
+			html += "<span class=\"meta dim keep\">" + escape(t("island.until", { time: tr.moment(limit.resetsAt, nowMs()) })) + "</span>";
 		}
 		return html + "</span>";
 	}
@@ -293,6 +293,9 @@
 		}
 		if (primary && primary.sevenDay) {
 			head += limitBar(t("island.sevenDays"), primary.sevenDay, false);
+		}
+		if (primary && primary.limitsAt && (primary.fiveHour || primary.sevenDay) && nowMs() - primary.limitsAt > 600000) {
+			head += "<span class=\"meta dim keep\">" + escape(t("limit.asOf", { time: clockTime(primary.limitsAt) })) + "</span>";
 		}
 		head += "</div><div class=\"divider\"></div>";
 		const sessions = snapshot.sessions;
@@ -395,8 +398,62 @@
 		return "<div class=\"alert\">" + alertHead(plan ? ICONS.plan(true) : ICONS.shield(true), label, session, blocking) + "<div class=\"question\">" + escape(text) + "</div><div class=\"row actions\">" + terminalButton() + "<span class=\"grow\"></span><span class=\"note\">" + escape(t("action.answerInTerminal")) + "</span></div></div>";
 	}
 
+	const WINDOWS = {
+		fiveHour: "limit.window.fiveHour",
+		sevenDay: "limit.window.sevenDay",
+		unknown: "limit.window.unknown"
+	};
+
+	function percentText(value) {
+		return tr.number(Math.max(0, Math.min(100, Math.floor(value))) / 100, { style: "percent", maximumFractionDigits: 0 });
+	}
+
+	function zoneOffset(timestamp, zone) {
+		const parts = {};
+		for (const part of new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric" }).formatToParts(new Date(timestamp))) {
+			parts[part.type] = Number(part.value);
+		}
+		return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute) - Math.floor(timestamp / 60000) * 60000;
+	}
+
+	function zonedTimestamp(time, now) {
+		if (!time) {
+			return null;
+		}
+		try {
+			const zone = time.zone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+			const today = {};
+			for (const part of new Intl.DateTimeFormat("en-US", { timeZone: zone, year: "numeric", month: "numeric", day: "numeric" }).formatToParts(new Date(now))) {
+				today[part.type] = Number(part.value);
+			}
+			const month = time.month || today.month;
+			const day = time.day || today.day;
+			let guess = Date.UTC(today.year, month - 1, day, time.hour, time.minute);
+			let result = guess - zoneOffset(guess, zone);
+			if (!time.month && result < now - 3600000) {
+				guess += 86400000;
+				result = guess - zoneOffset(guess, zone);
+			} else if (time.month && result < now - 180 * 86400000) {
+				guess = Date.UTC(today.year + 1, month - 1, day, time.hour, time.minute);
+				result = guess - zoneOffset(guess, zone);
+			}
+			return result;
+		} catch {
+			return null;
+		}
+	}
+
+	function limitTitle(alert) {
+		const window = t(WINDOWS[alert.window] || WINDOWS.unknown);
+		if (alert.kind === "quotaHigh") {
+			return t("limit.approaching", { window, percent: percentText(alert.percent || 0) });
+		}
+		return t("limit.reached", { window });
+	}
+
 	function renderProblem(current) {
 		const alert = current.alert;
+		const usage = alert.kind === "quotaHigh" || (alert.kind === "rateLimit" && alert.window);
 		const parts = [];
 		if (alert.sessions.length > 1) {
 			parts.push(t("problem.paused", { count: alert.sessions.length }));
@@ -406,19 +463,19 @@
 				parts.push(titleOf(session));
 			}
 		}
-		if (alert.percent !== null && alert.percent !== undefined) {
-			parts.push(t("problem.used", { percent: Math.round(alert.percent) }));
-		}
-		if (alert.resetsAt) {
-			parts.push(t("problem.resumes", { time: clockTime(alert.resetsAt) }));
-		} else if (alert.message && alert.kind !== "rateLimit") {
+		const resets = alert.resetsAt || zonedTimestamp(alert.resets, nowMs());
+		if (resets) {
+			parts.push(t(alert.kind === "quotaHigh" ? "limit.resets" : "problem.resumes", { time: tr.moment(resets, nowMs()) }));
+		} else if (alert.message && !usage && alert.kind !== "rateLimit") {
 			parts.push(alert.message);
 		}
-		return "<div class=\"alert\"><div class=\"row\" style=\"gap: 12px;\">" + ICONS.warn() + "<div class=\"grow\"><div class=\"title\" style=\"color: var(--red);\">" + escape(problemTitle(alert.kind)) + "</div><div class=\"meta\" style=\"margin-top: 3px;\">" + escape(parts.join(" · ")) + "</div></div><button class=\"btn\" data-action=\"details\">" + escape(t("action.details")) + "</button></div></div>";
+		const color = alert.kind === "quotaHigh" ? "var(--amber)" : "var(--red)";
+		const title = usage ? limitTitle(alert) : problemTitle(alert.kind);
+		return "<div class=\"alert\"><div class=\"row\" style=\"gap: 12px;\">" + (alert.kind === "quotaHigh" ? ICONS.gauge() : ICONS.warn()) + "<div class=\"grow\"><div class=\"title\" style=\"color: " + color + ";\">" + escape(title) + "</div><div class=\"meta\" style=\"margin-top: 3px;\">" + escape(parts.join(" · ")) + "</div></div><button class=\"btn\" data-action=\"details\">" + escape(t("action.details")) + "</button></div></div>";
 	}
 
-	function renderGame() {
-		return "<div class=\"row\" style=\"width: 38px; height: 38px; justify-content: center;\">" + ICONS.shield() + "</div>";
+	function renderGame(current) {
+		return "<div class=\"row\" style=\"width: 38px; height: 38px; justify-content: center;\">" + (current.session ? ICONS.shield() : ICONS.warn()) + "</div>";
 	}
 
 	const RENDERERS = { compact: renderCompact, multi: renderMulti, done: renderDone, expanded: renderExpanded, permission: renderPermission, ask: renderAsk, notice: renderNotice, problem: renderProblem, game: renderGame };

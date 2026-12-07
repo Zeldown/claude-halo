@@ -134,6 +134,13 @@
 		time(timestamp) {
 			return new Intl.DateTimeFormat(this.language, { hour: "2-digit", minute: "2-digit" }).format(new Date(timestamp));
 		}
+
+		moment(timestamp, now) {
+			if (Math.abs(timestamp - now) < 20 * 3600000) {
+				return this.time(timestamp);
+			}
+			return new Intl.DateTimeFormat(this.language, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(timestamp));
+		}
 	}
 
 	const api = { Translator, flatten, isPlural, parameters, resolveLanguage, FALLBACK };

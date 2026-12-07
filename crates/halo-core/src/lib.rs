@@ -8,5 +8,6 @@ pub mod question;
 pub mod registry;
 pub mod time;
 pub mod transcript;
+pub mod usage;
 pub mod view;
 pub mod wire;

@@ -5,13 +5,34 @@
 	},
 	"island": {
 		"brand": "Claude",
-		"accounts": { "one": "{count} account", "other": "{count} accounts" },
-		"sessions": { "one": "{count} session", "other": "{count} sessions" },
-		"activeAgents": { "one": "{count} active subagent", "other": "{count} active subagents" },
-		"agents": { "one": "{count} agent", "other": "{count} agents" },
-		"running": { "one": "{count} running", "other": "{count} running" },
-		"questions": { "one": "{count} question", "other": "{count} questions" },
-		"moreSessions": { "one": "{count} more session", "other": "{count} more sessions" },
+		"accounts": {
+			"one": "{count} account",
+			"other": "{count} accounts"
+		},
+		"sessions": {
+			"one": "{count} session",
+			"other": "{count} sessions"
+		},
+		"activeAgents": {
+			"one": "{count} active subagent",
+			"other": "{count} active subagents"
+		},
+		"agents": {
+			"one": "{count} agent",
+			"other": "{count} agents"
+		},
+		"running": {
+			"one": "{count} running",
+			"other": "{count} running"
+		},
+		"questions": {
+			"one": "{count} question",
+			"other": "{count} questions"
+		},
+		"moreSessions": {
+			"one": "{count} more session",
+			"other": "{count} more sessions"
+		},
 		"noSession": "No session",
 		"untitled": "Session",
 		"pin": "pin",
@@ -86,11 +107,12 @@
 		"authStorage": "Credentials unavailable",
 		"toolFailures": "Repeated failures",
 		"crashed": "Session interrupted",
-		"quotaHigh": "Usage almost exhausted",
 		"unknown": "Claude error",
-		"paused": { "one": "{count} session paused", "other": "{count} sessions paused" },
-		"resumes": "resumes at {time}",
-		"used": "{percent}% used"
+		"paused": {
+			"one": "{count} session paused",
+			"other": "{count} sessions paused"
+		},
+		"resumes": "resumes at {time}"
 	},
 	"demo": {
 		"hidden": "No session: nothing is shown",
@@ -105,7 +127,12 @@
 		"game": "Full-screen game: only an amber pill flags a blocking request",
 		"long": "Very long texts: shortened, nothing overflows",
 		"longPermission": "A subagent's permission, very long command, answer in the terminal",
-		"longExpanded": "Expanded with 7 sessions and long texts"
+		"longExpanded": "Expanded with 7 sessions and long texts",
+		"limitNotice": "Approaching a limit: a discreet alert at 80%",
+		"limitWarning": "Almost there: a visible alert at 95%",
+		"limitReached": "Limit reached: when work resumes",
+		"limitGame": "Full-screen game: only a reached limit is shown",
+		"limitExpanded": "At rest: thin gauges and reset times"
 	},
 	"cli": {
 		"usage": "usage: claude-halo hook [--wait] | tap | install [--dry-run] [--exe <path>] | uninstall [--dry-run] | replay <transcript> | collect | demo",
@@ -115,7 +142,10 @@
 		"written": "{path}: written",
 		"writtenWithBackup": "{path}: written, backup {backup}",
 		"writeFailed": "{path}: write failed: {error}",
-		"replayed": { "one": "{count} signal replayed", "other": "{count} signals replayed" },
+		"replayed": {
+			"one": "{count} signal replayed",
+			"other": "{count} signals replayed"
+		},
 		"readFailed": "cannot read the transcript: {error}",
 		"collectorFailed": "collector unavailable: {error}",
 		"before": "before",
@@ -123,5 +153,16 @@
 	},
 	"hook": {
 		"denied": "Denied from Claude Halo."
+	},
+	"limit": {
+		"window": {
+			"fiveHour": "5-hour limit",
+			"sevenDay": "Weekly limit",
+			"unknown": "Usage limit"
+		},
+		"approaching": "{window} at {percent}",
+		"reached": "{window} reached",
+		"asOf": "as of {time}",
+		"resets": "resets {time}"
 	}
 }

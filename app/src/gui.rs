@@ -232,7 +232,7 @@ pub fn run(demo: bool) -> i32 {
 					},
 					|engine, now| {
 						let snapshot = engine.snapshot(now);
-						let surface = engine.presence().surface(loop_shared.fullscreen.load(Ordering::SeqCst), snapshot.blocking > 0);
+						let surface = engine.presence().surface(loop_shared.fullscreen.load(Ordering::SeqCst), snapshot.blocking > 0 || snapshot.limit_reached);
 						publish(&app_handle, &loop_shared, Payload { snapshot, surface });
 					},
 				);

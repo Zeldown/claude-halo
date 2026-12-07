@@ -42,7 +42,7 @@ test("hover expands, an alert shows until dismissed, done confirms", () => {
 	assert.strictEqual(deriveMode(snapshot([session("a", "working")]), ui({ hover: true })).name, "expanded");
 	const alert = { kind: "rateLimit", at: 5, sessions: ["a"] };
 	assert.strictEqual(deriveMode(snapshot([session("a", "idle")], [alert]), ui()).name, "problem");
-	assert.strictEqual(deriveMode(snapshot([session("a", "idle")], [alert]), ui({ dismissedAlerts: ["rateLimit:5"] })).name, "idle");
+	assert.strictEqual(deriveMode(snapshot([session("a", "idle")], [alert]), ui({ dismissedAlerts: ["rateLimit:5:"] })).name, "idle");
 	assert.strictEqual(deriveMode(snapshot([session("a", "done")]), ui()).name, "done");
 });
 
@@ -50,4 +50,15 @@ test("game mode only shows the amber pill", () => {
 	const blocked = session("a", "blocking", { blocking: { id: 7, kind: "permission" } });
 	assert.strictEqual(deriveMode(snapshot([blocked]), ui({ surface: "gameAlert" })).name, "game");
 	assert.strictEqual(deriveMode(snapshot([blocked]), ui({ surface: "hidden" })).name, "hidden");
+});
+
+test("usage alerts escalate and only a reached limit stays in game mode", () => {
+	const notice = { kind: "quotaHigh", at: 9, threshold: 80, window: "fiveHour", percent: 82, sessions: [] };
+	const warning = Object.assign({}, notice, { threshold: 95, percent: 96 });
+	assert.strictEqual(deriveMode(snapshot([session("a", "working")], [notice]), ui()).name, "problem");
+	assert.strictEqual(deriveMode(snapshot([session("a", "working")], [warning]), ui({ dismissedAlerts: ["quotaHigh:9:80"] })).name, "problem");
+	const reached = { kind: "rateLimit", at: 9, window: "sevenDay", sessions: [] };
+	const game = deriveMode(snapshot([session("a", "idle")], [reached]), ui({ surface: "gameAlert" }));
+	assert.strictEqual(game.name, "game");
+	assert.strictEqual(game.alert.kind, "rateLimit");
 });

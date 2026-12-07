@@ -1,20 +1,20 @@
 use std::collections::{BTreeMap, VecDeque};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::hook::{HookEvent, HookInput};
 use crate::question::{ellipsis, trailing_question};
 use crate::registry::RegistryEntry;
+use crate::usage::{parse_limit_message, Window, ZonedTime};
 
 pub const DONE_DURATION_MS: i64 = 4_000;
 pub const CRASHED_RETENTION_MS: i64 = 10 * 60_000;
 pub const FINISHED_AGENT_RETENTION_MS: i64 = 2 * 60_000;
 pub const TOOL_FAILURE_THRESHOLD: u32 = 3;
-pub const QUOTA_WARNING_PERCENT: f64 = 90.0;
 pub const ORPHAN_GRACE_MS: i64 = 60_000;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Urgency {
 	Blocking,
@@ -193,6 +193,16 @@ pub struct Account {
 	pub seven_day: Option<Limit>,
 	pub limits_at: Option<i64>,
 	pub hooks_missing: bool,
+	pub reached: Option<Reached>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Reached {
+	pub window: Window,
+	pub resets_at: Option<i64>,
+	pub resets: Option<ZonedTime>,
+	pub at: i64,
 }
 
 #[derive(Debug, Default)]
@@ -358,6 +368,7 @@ impl Model {
 		}
 		let agent_id = input.agent_id.clone();
 		let tool_name = input.tool_name.clone().unwrap_or_default();
+		let mut limit_hit: Option<(Window, Option<ZonedTime>)> = None;
 		match event {
 			HookEvent::SessionStart => {
 				session.ended = None;
@@ -554,7 +565,11 @@ impl Model {
 				session.tool = None;
 				session.blocking.clear();
 				session.activity = Activity::Idle;
-				session.problem = Some(Problem { kind: ProblemKind::from_error(&error, message.as_deref()), message, at });
+				let kind = ProblemKind::from_error(&error, message.as_deref());
+				if kind == ProblemKind::RateLimit {
+					limit_hit = Some(message.as_deref().and_then(parse_limit_message).map(|parsed| (parsed.window, parsed.resets)).unwrap_or((Window::Unknown, None)));
+				}
+				session.problem = Some(Problem { kind, message, at });
 			}
 			HookEvent::SubagentStart => {
 				let Some(id) = agent_id.clone() else {
@@ -595,6 +610,22 @@ impl Model {
 			}
 			HookEvent::Unknown => return false,
 		}
+		let account = self.account_mut(config_dir);
+		match limit_hit {
+			Some((window, resets)) => {
+				let limit = match window {
+					Window::FiveHour => account.five_hour,
+					Window::SevenDay => account.seven_day,
+					Window::Unknown => None,
+				};
+				let resets_at = limit.and_then(|limit| limit.resets_at).filter(|reset| *reset > at);
+				account.reached = Some(Reached { window, resets_at, resets, at });
+			}
+			None if matches!(event, HookEvent::PostToolUse | HookEvent::Stop) && agent_id.is_none() => {
+				account.reached = None;
+			}
+			None => {}
+		}
 		true
 	}
 
@@ -624,6 +655,23 @@ impl Model {
 			account.five_hour = parse_limit(limits.get("five_hour")).or(account.five_hour);
 			account.seven_day = parse_limit(limits.get("seven_day")).or(account.seven_day);
 			account.limits_at = Some(at);
+			let below = |limit: Option<Limit>| limit.is_some_and(|limit| limit.percent < 100.0);
+			let lifted = account.reached.as_ref().is_some_and(|reached| {
+				at > reached.at
+					&& match reached.window {
+						Window::FiveHour => below(account.five_hour),
+						Window::SevenDay => below(account.seven_day),
+						Window::Unknown => below(account.five_hour) && below(account.seven_day),
+					}
+			});
+			if lifted {
+				account.reached = None;
+				for session in self.sessions.values_mut().filter(|session| session.config_dir == config_dir) {
+					if session.problem.as_ref().is_some_and(|problem| problem.kind == ProblemKind::RateLimit) {
+						session.problem = None;
+					}
+				}
+			}
 		}
 		let Some(session_id) = payload.get("session_id").and_then(Value::as_str) else {
 			return true;
@@ -747,6 +795,12 @@ impl Model {
 
 	pub fn tick(&mut self, now: i64) -> bool {
 		let mut changed = false;
+		for account in self.accounts.values_mut() {
+			if account.reached.as_ref().is_some_and(|reached| reached.resets_at.is_some_and(|reset| now >= reset)) {
+				account.reached = None;
+				changed = true;
+			}
+		}
 		for session in self.sessions.values_mut() {
 			if let Activity::Done { at } = session.activity {
 				if now - at >= DONE_DURATION_MS {
@@ -770,6 +824,11 @@ impl Model {
 	pub fn next_deadline(&self) -> Option<i64> {
 		let mut deadline: Option<i64> = None;
 		let mut consider = |value: i64| deadline = Some(deadline.map_or(value, |current| current.min(value)));
+		for account in self.accounts.values() {
+			if let Some(reset) = account.reached.as_ref().and_then(|reached| reached.resets_at) {
+				consider(reset);
+			}
+		}
 		for session in self.sessions.values() {
 			if let Activity::Done { at } = session.activity {
 				consider(at + DONE_DURATION_MS);

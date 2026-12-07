@@ -1,6 +1,7 @@
 use serde::Serialize;
 
-use crate::model::{Account, Activity, Agent, Blocking, Limit, Model, Problem, ProblemKind, Session, Urgency, QUOTA_WARNING_PERCENT};
+use crate::model::{Account, Activity, Agent, Blocking, Limit, Model, Problem, ProblemKind, Session, Urgency};
+use crate::usage::{Window, ZonedTime, NOTICE_PERCENT, WARNING_PERCENT};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -10,6 +11,7 @@ pub struct Snapshot {
 	pub accounts: Vec<AccountView>,
 	pub alerts: Vec<Alert>,
 	pub live_sessions: usize,
+	pub limit_reached: bool,
 	pub active_agents: usize,
 	pub blocking: usize,
 }
@@ -57,6 +59,7 @@ pub struct AccountView {
 	pub plan: Option<String>,
 	pub five_hour: Option<Limit>,
 	pub seven_day: Option<Limit>,
+	pub limits_at: Option<i64>,
 	pub sessions: usize,
 }
 
@@ -69,6 +72,9 @@ pub struct Alert {
 	pub at: i64,
 	pub resets_at: Option<i64>,
 	pub percent: Option<f64>,
+	pub window: Option<Window>,
+	pub threshold: Option<u32>,
+	pub resets: Option<ZonedTime>,
 }
 
 pub fn origin(entrypoint: Option<&str>) -> String {
@@ -193,26 +199,50 @@ pub fn snapshot(model: &Model, now: i64) -> Snapshot {
 				continue;
 			}
 		}
-		alerts.push(Alert { kind: problem.kind, message: problem.message.clone(), sessions: vec![session.id.clone()], at: problem.at, resets_at: None, percent: None });
+		alerts.push(Alert { kind: problem.kind, message: problem.message.clone(), sessions: vec![session.id.clone()], at: problem.at, resets_at: None, percent: None, window: None, threshold: None, resets: None });
 	}
 	for account in &accounts {
-		let Some(limit) = [account.five_hour, account.seven_day].into_iter().flatten().filter(|limit| limit.percent >= QUOTA_WARNING_PERCENT).max_by(|left, right| left.percent.total_cmp(&right.percent)) else {
+		if let Some(reached) = &account.reached {
+			let index = match alerts.iter().position(|alert| alert.kind == ProblemKind::RateLimit) {
+				Some(index) => index,
+				None => {
+					alerts.push(Alert { kind: ProblemKind::RateLimit, message: None, sessions: Vec::new(), at: reached.at, resets_at: None, percent: None, window: None, threshold: None, resets: None });
+					alerts.len() - 1
+				}
+			};
+			let alert = &mut alerts[index];
+			alert.window = Some(reached.window);
+			alert.resets_at = reached.resets_at;
+			alert.resets = reached.resets.clone();
+			alert.percent = None;
+			continue;
+		}
+		let windows = [(Window::FiveHour, account.five_hour), (Window::SevenDay, account.seven_day)];
+		let Some((window, limit)) = windows.into_iter().filter_map(|(window, limit)| limit.map(|limit| (window, limit))).filter(|(_, limit)| limit.percent >= NOTICE_PERCENT).max_by(|left, right| left.1.percent.total_cmp(&right.1.percent)) else {
 			continue;
 		};
 		if alerts.iter().any(|alert| alert.kind == ProblemKind::RateLimit) {
 			continue;
 		}
+		let threshold = if limit.percent >= 100.0 {
+			100
+		} else if limit.percent >= WARNING_PERCENT {
+			WARNING_PERCENT as u32
+		} else {
+			NOTICE_PERCENT as u32
+		};
+		let kind = if threshold == 100 { ProblemKind::RateLimit } else { ProblemKind::QuotaHigh };
 		alerts.push(Alert {
-			kind: ProblemKind::QuotaHigh,
+			kind,
 			message: None,
 			sessions: Vec::new(),
-			at: account.limits_at.unwrap_or(now),
+			at: limit.resets_at.unwrap_or_else(|| account.limits_at.unwrap_or(now)),
 			resets_at: limit.resets_at,
 			percent: Some(limit.percent),
+			window: Some(window),
+			threshold: Some(threshold),
+			resets: None,
 		});
-	}
-	for alert in alerts.iter_mut().filter(|alert| alert.kind == ProblemKind::RateLimit) {
-		alert.resets_at = accounts.iter().filter_map(|account| account.five_hour.filter(|limit| limit.percent >= 99.0).and_then(|limit| limit.resets_at)).min();
 	}
 	let account_views = accounts
 		.iter()
@@ -222,12 +252,14 @@ pub fn snapshot(model: &Model, now: i64) -> Snapshot {
 			plan: account.plan.clone(),
 			five_hour: account.five_hour,
 			seven_day: account.seven_day,
+			limits_at: account.limits_at,
 			sessions: model.sessions().filter(|session| session.config_dir == account.config_dir && session.is_live()).count(),
 		})
 		.collect();
 	Snapshot {
 		now,
 		live_sessions: model.live_sessions(),
+		limit_reached: alerts.iter().any(|alert| alert.kind == ProblemKind::RateLimit),
 		active_agents: model.sessions().map(Session::live_agents).sum(),
 		blocking: sessions.iter().filter(|session| session.urgency == Urgency::Blocking).count(),
 		sessions,

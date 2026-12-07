@@ -5,13 +5,34 @@
 	},
 	"island": {
 		"brand": "Claude",
-		"accounts": { "one": "{count} compte", "other": "{count} comptes" },
-		"sessions": { "one": "{count} session", "other": "{count} sessions" },
-		"activeAgents": { "one": "{count} sous-agent actif", "other": "{count} sous-agents actifs" },
-		"agents": { "one": "{count} agent", "other": "{count} agents" },
-		"running": { "one": "{count} en cours", "other": "{count} en cours" },
-		"questions": { "one": "{count} question", "other": "{count} questions" },
-		"moreSessions": { "one": "{count} autre session", "other": "{count} autres sessions" },
+		"accounts": {
+			"one": "{count} compte",
+			"other": "{count} comptes"
+		},
+		"sessions": {
+			"one": "{count} session",
+			"other": "{count} sessions"
+		},
+		"activeAgents": {
+			"one": "{count} sous-agent actif",
+			"other": "{count} sous-agents actifs"
+		},
+		"agents": {
+			"one": "{count} agent",
+			"other": "{count} agents"
+		},
+		"running": {
+			"one": "{count} en cours",
+			"other": "{count} en cours"
+		},
+		"questions": {
+			"one": "{count} question",
+			"other": "{count} questions"
+		},
+		"moreSessions": {
+			"one": "{count} autre session",
+			"other": "{count} autres sessions"
+		},
 		"noSession": "Aucune session",
 		"untitled": "Session",
 		"pin": "épingler",
@@ -86,11 +107,12 @@
 		"authStorage": "Identifiants inaccessibles",
 		"toolFailures": "Échecs répétés",
 		"crashed": "Session interrompue",
-		"quotaHigh": "Quota presque atteint",
 		"unknown": "Erreur de Claude",
-		"paused": { "one": "{count} session en pause", "other": "{count} sessions en pause" },
-		"resumes": "reprise à {time}",
-		"used": "{percent} % du quota utilisé"
+		"paused": {
+			"one": "{count} session en pause",
+			"other": "{count} sessions en pause"
+		},
+		"resumes": "reprise à {time}"
 	},
 	"demo": {
 		"hidden": "Aucune session : rien n'est affiché",
@@ -105,7 +127,12 @@
 		"game": "Jeu en plein écran : seule une pastille ambre signale un bloquant",
 		"long": "Textes très longs : abrégés, rien ne déborde",
 		"longPermission": "Permission d'un sous-agent, commande très longue, réponse au terminal",
-		"longExpanded": "Étendu avec 7 sessions et textes longs"
+		"longExpanded": "Étendu avec 7 sessions et textes longs",
+		"limitNotice": "Limite proche : une alerte discrète à 80 %",
+		"limitWarning": "Presque atteinte : une alerte visible à 95 %",
+		"limitReached": "Limite atteinte : l'heure de reprise",
+		"limitGame": "Jeu en plein écran : seule une limite atteinte s'affiche",
+		"limitExpanded": "Au repos : des jauges fines et l'heure de réinitialisation"
 	},
 	"cli": {
 		"usage": "usage : claude-halo hook [--wait] | tap | install [--dry-run] [--exe <chemin>] | uninstall [--dry-run] | replay <transcript> | collect | demo",
@@ -115,7 +142,10 @@
 		"written": "{path} : écrit",
 		"writtenWithBackup": "{path} : écrit, sauvegarde {backup}",
 		"writeFailed": "{path} : échec de l'écriture : {error}",
-		"replayed": { "one": "{count} signal rejoué", "other": "{count} signaux rejoués" },
+		"replayed": {
+			"one": "{count} signal rejoué",
+			"other": "{count} signaux rejoués"
+		},
 		"readFailed": "lecture du transcript impossible : {error}",
 		"collectorFailed": "collecteur indisponible : {error}",
 		"before": "avant",
@@ -123,5 +153,16 @@
 	},
 	"hook": {
 		"denied": "Refusé depuis Claude Halo."
+	},
+	"limit": {
+		"window": {
+			"fiveHour": "Limite de 5 h",
+			"sevenDay": "Limite hebdomadaire",
+			"unknown": "Limite d'usage"
+		},
+		"approaching": "{window} à {percent}",
+		"reached": "{window} atteinte",
+		"asOf": "à {time}",
+		"resets": "réinitialisation {time}"
 	}
 }

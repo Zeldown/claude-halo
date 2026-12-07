@@ -32,7 +32,7 @@
 		const sessions = snapshot.sessions.filter((session) => !session.ended || session.problem);
 		const blocked = sessions.find((session) => session.urgency === "blocking" && session.blocking);
 		if (ui.surface === "gameAlert") {
-			return { name: "game", session: blocked };
+			return { name: "game", session: blocked, alert: blocked ? null : snapshot.alerts.find((candidate) => candidate.kind === "rateLimit") };
 		}
 		if (blocked && !ui.pinned && !ui.dismissed.includes(blocked.blocking.id)) {
 			return { name: blockingMode(blocked.blocking.kind), session: blocked };
@@ -59,7 +59,7 @@
 	}
 
 	function alertKey(alert) {
-		return alert.kind + ":" + alert.at;
+		return alert.kind + ":" + alert.at + ":" + (alert.threshold || "");
 	}
 
 	function modeKey(mode) {

@@ -29,6 +29,7 @@ Hovering the island expands it: account, 5-hour and 7-day usage, every session w
 - **Almost free at rest.** No polling: hooks, process handles and window events wake it up. Animations run only while something moves, with a fixed-step spring that looks the same at 60 Hz and 240 Hz.
 - **Several accounts.** Each Claude configuration directory (`CLAUDE_CONFIG_DIR`) is an account; sessions keep their account.
 - **Robust.** Hooks never block Claude: if Claude Halo is closed, events are spooled and replayed at start. Crashed sessions, truncated transcripts, display and DPI changes and sleep are handled.
+- **Usage limits.** The 5-hour and weekly usage come from Claude Code's status line (Pro, Max and Ultra plans), shown as thin gauges with their reset time. An alert appears at 80% and at 95%, and when a limit is reached, with the time work resumes. Nothing is estimated: a value that is not known is not shown, and an old value says when it was measured. In full screen, only a reached limit is shown.
 - `Ctrl` `Alt` `Space` pins the expanded view.
 
 ## How it works

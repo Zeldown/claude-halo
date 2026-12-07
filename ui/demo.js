@@ -78,6 +78,11 @@
 	});
 	const RATE = { kind: "rateLimit", message: "API Error: Rate limit reached", sessions: ["a", "c", "f"], at: BASE - 5000, resetsAt: BASE + 7440000 };
 
+	const NOTICE = { kind: "quotaHigh", message: null, sessions: [], at: BASE + 7440000, resetsAt: BASE + 7440000, percent: 82.4, window: "fiveHour", threshold: 80, resets: null };
+	const WARNING = Object.assign({}, NOTICE, { percent: 96.2, threshold: 95, window: "sevenDay", at: BASE + 302400000, resetsAt: BASE + 302400000 });
+	const REACHED = { kind: "rateLimit", message: null, sessions: ["a", "c"], at: BASE - 2000, resetsAt: null, percent: null, window: "sevenDay", threshold: null, resets: { hour: 6, minute: 0, month: 12, day: 9, zone: "Europe/Paris" } };
+	const LIMITED = [{ configDir: "C:/Users/dev/.claude", label: "alex", plan: "Max", fiveHour: { percent: 82.4, resetsAt: BASE + 7440000 }, sevenDay: { percent: 96.2, resetsAt: BASE + 302400000 }, limitsAt: BASE - 60000, sessions: 2 }];
+
 	const STATES = {
 		hidden: { payload: { snapshot: snapshot([]), surface: "hidden" }, caption: "demo.hidden" },
 		idle: { payload: { snapshot: snapshot([IDLE]), surface: "island" }, caption: "demo.idle" },
@@ -89,6 +94,11 @@
 		problem: { payload: { snapshot: snapshot([WORKING, REFACTO], { alerts: [RATE] }), surface: "island" }, caption: "demo.problem" },
 		done: { payload: { snapshot: snapshot([DONE]), surface: "island" }, caption: "demo.done" },
 		game: { payload: { snapshot: snapshot([PERMISSION]), surface: "gameAlert" }, caption: "demo.game" },
+		"limit-notice": { payload: { snapshot: snapshot([WORKING], { alerts: [NOTICE], accounts: LIMITED }), surface: "island" }, caption: "demo.limitNotice" },
+		"limit-warning": { payload: { snapshot: snapshot([WORKING], { alerts: [WARNING], accounts: LIMITED }), surface: "island" }, caption: "demo.limitWarning" },
+		"limit-reached": { payload: { snapshot: snapshot([WORKING, REFACTO], { alerts: [REACHED], accounts: LIMITED, limitReached: true }), surface: "island" }, caption: "demo.limitReached" },
+		"limit-game": { payload: { snapshot: snapshot([WORKING], { alerts: [REACHED], limitReached: true }), surface: "gameAlert" }, caption: "demo.limitGame" },
+		"limit-expanded": { payload: { snapshot: snapshot([WORKING, ASKING], { accounts: LIMITED }), surface: "island" }, hover: true, caption: "demo.limitExpanded" },
 		long: { payload: { snapshot: snapshot([LONG, IDLE]), surface: "island" }, caption: "demo.long" },
 		"long-permission": { payload: { snapshot: snapshot([LONG_PERMISSION]), surface: "island" }, caption: "demo.longPermission" },
 		"long-expanded": { payload: { snapshot: snapshot([LONG, WORKING, ASKING, REFACTO, DONE, IDLE, session("g", "Seventh session", "idle")]), surface: "island" }, hover: true, caption: "demo.longExpanded" }

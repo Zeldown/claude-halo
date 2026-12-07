@@ -2,6 +2,7 @@ use halo_core::hook::HookInput;
 use halo_core::model::{Activity, BlockingKind, Model, ProblemKind, Urgency, DONE_DURATION_MS, ORPHAN_GRACE_MS};
 use halo_core::presence::{Presence, Surface};
 use halo_core::registry::RegistryEntry;
+use halo_core::usage::Window;
 use halo_core::view::snapshot;
 use serde_json::{json, Value};
 
@@ -291,4 +292,81 @@ fn unknown_events_change_nothing() {
 	assert!(!hook(&mut model, 0, json!({ "hook_event_name": "FutureEvent", "session_id": "s" })));
 	assert!(!hook(&mut model, 0, json!({ "hook_event_name": "Stop", "session_id": "" })));
 	assert_eq!(model.sessions().count(), 0);
+}
+
+fn limits(model: &mut Model, at: i64, five_hour: f64, seven_day: f64) {
+	model.apply_statusline(at, CONFIG, &json!({ "rate_limits": { "five_hour": { "used_percentage": five_hour, "resets_at": 1_800_000_000 }, "seven_day": { "used_percentage": seven_day, "resets_at": 1_800_500_000 } } }));
+}
+
+#[test]
+fn usage_alerts_start_at_eighty_then_ninety_five_percent() {
+	let mut model = Model::new();
+	started(&mut model, "s");
+	limits(&mut model, 20, 79.0, 10.0);
+	assert!(snapshot(&model, 30).alerts.is_empty());
+	limits(&mut model, 40, 82.0, 10.0);
+	let alert = snapshot(&model, 50).alerts.remove(0);
+	assert_eq!((alert.kind, alert.threshold, alert.window), (ProblemKind::QuotaHigh, Some(80), Some(Window::FiveHour)));
+	assert_eq!(alert.at, 1_800_000_000_000);
+	limits(&mut model, 60, 82.0, 96.5);
+	let alert = snapshot(&model, 70).alerts.remove(0);
+	assert_eq!((alert.threshold, alert.window), (Some(95), Some(Window::SevenDay)));
+	assert_eq!(alert.percent, Some(96.5));
+	limits(&mut model, 80, 100.0, 96.5);
+	let view = snapshot(&model, 90);
+	assert_eq!(view.alerts[0].kind, ProblemKind::RateLimit);
+	assert!(view.limit_reached);
+}
+
+#[test]
+fn a_reached_limit_carries_its_window_and_reset_time() {
+	let mut model = Model::new();
+	started(&mut model, "s");
+	hook(&mut model, 30, json!({ "hook_event_name": "StopFailure", "session_id": "s", "error": "rate_limit", "last_assistant_message": "You've hit your weekly limit · resets Oct 24, 6am (Europe/Paris)" }));
+	let view = snapshot(&model, 40);
+	assert_eq!(view.alerts.len(), 1);
+	let alert = &view.alerts[0];
+	assert_eq!(alert.kind, ProblemKind::RateLimit);
+	assert_eq!(alert.window, Some(Window::SevenDay));
+	assert_eq!(alert.resets.as_ref().map(|time| (time.hour, time.month, time.day, time.zone.clone())), Some((6, Some(10), Some(24), Some("Europe/Paris".to_owned()))));
+	assert_eq!(alert.sessions, ["s"]);
+	assert!(view.limit_reached);
+}
+
+#[test]
+fn a_reached_limit_takes_the_exact_reset_from_the_status_line() {
+	let mut model = Model::new();
+	started(&mut model, "s");
+	limits(&mut model, 20, 100.0, 40.0);
+	hook(&mut model, 30, json!({ "hook_event_name": "StopFailure", "session_id": "s", "error": "rate_limit", "last_assistant_message": "You've hit your session limit · resets 9:50pm (Europe/Paris)" }));
+	assert_eq!(snapshot(&model, 40).alerts[0].resets_at, Some(1_800_000_000_000));
+	assert_eq!(model.next_deadline(), Some(1_800_000_000_000));
+	model.tick(1_800_000_000_000);
+	limits(&mut model, 1_800_000_000_001, 0.0, 40.0);
+	assert!(model.accounts().all(|account| account.reached.is_none()));
+}
+
+#[test]
+fn a_reached_limit_is_lifted_by_new_work_or_a_lower_status_line() {
+	let mut model = Model::new();
+	started(&mut model, "s");
+	hook(&mut model, 30, json!({ "hook_event_name": "StopFailure", "session_id": "s", "error": "rate_limit", "last_assistant_message": "API Error: Rate limit reached" }));
+	assert!(snapshot(&model, 31).limit_reached);
+	hook(&mut model, 40, json!({ "hook_event_name": "UserPromptSubmit", "session_id": "s" }));
+	hook(&mut model, 41, json!({ "hook_event_name": "PostToolUse", "session_id": "s", "tool_name": "Read" }));
+	assert!(!snapshot(&model, 42).limit_reached);
+	hook(&mut model, 50, json!({ "hook_event_name": "StopFailure", "session_id": "s", "error": "rate_limit", "last_assistant_message": "You've hit your 5-hour limit · resets 7:10pm (Europe/Paris)" }));
+	limits(&mut model, 60, 3.0, 40.0);
+	assert!(!snapshot(&model, 61).limit_reached);
+}
+
+#[test]
+fn unknown_limits_show_nothing() {
+	let mut model = Model::new();
+	started(&mut model, "s");
+	model.apply_statusline(20, CONFIG, &json!({ "session_id": "s", "model": { "display_name": "Opus" } }));
+	let view = snapshot(&model, 30);
+	assert!(view.alerts.is_empty());
+	assert_eq!(view.accounts[0].five_hour, None);
+	assert_eq!(view.accounts[0].seven_day, None);
 }

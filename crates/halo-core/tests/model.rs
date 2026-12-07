@@ -419,3 +419,31 @@ fn commands_show_their_description_or_short_paths() {
 	assert_eq!(tool_detail("Bash", Some(&json!({ "command": "cargo test --workspace", "description": "Run all tests" }))).as_deref(), Some("Run all tests"));
 	assert_eq!(tool_detail("Bash", Some(&json!({ "command": "cd \"/c/Users/dev/AppData/Local/Temp/claude/abc/scratchpad/run\" && ls" }))).as_deref(), Some("cd …/scratchpad/run && ls"));
 }
+
+#[test]
+fn an_interruption_stops_the_session_and_its_subagents() {
+	let mut model = Model::new();
+	started(&mut model, "s");
+	hook(&mut model, 20, json!({ "hook_event_name": "PreToolUse", "session_id": "s", "tool_name": "Agent", "tool_use_id": "a", "tool_input": { "subagent_type": "Explore", "description": "Scan" } }));
+	hook(&mut model, 21, json!({ "hook_event_name": "SubagentStart", "session_id": "s", "agent_id": "e1", "agent_type": "Explore" }));
+	assert!(model.interrupt("s", 30));
+	let session = model.session("s").unwrap();
+	assert_eq!(session.urgency(), Urgency::Idle);
+	assert!(session.agents[0].interrupted);
+	assert_eq!(session.live_agents(), 0);
+	let view = snapshot(&model, 31);
+	assert!(view.sessions[0].interrupted);
+	assert!(!model.interrupt("s", 40));
+	model.tick(30 + DONE_DURATION_MS);
+	assert!(!snapshot(&model, 30 + DONE_DURATION_MS).sessions[0].interrupted);
+}
+
+#[test]
+fn a_silent_working_session_is_reported_for_a_check() {
+	let mut model = Model::new();
+	started(&mut model, "s");
+	assert!(model.silent_working(10 + 60_000).is_empty());
+	assert_eq!(model.silent_working(10 + halo_core::model::SILENT_WORK_MS), ["s"]);
+	assert!(model.finish_turn("s", 20));
+	assert!(model.silent_working(10 + halo_core::model::SILENT_WORK_MS).is_empty());
+}

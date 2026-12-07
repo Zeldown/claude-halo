@@ -14,6 +14,7 @@ pub const FINISHED_AGENT_RETENTION_MS: i64 = 2 * 60_000;
 pub const TOOL_FAILURE_THRESHOLD: u32 = 3;
 pub const ORPHAN_GRACE_MS: i64 = 60_000;
 pub const STALE_TITLE_MS: i64 = 3 * 3_600_000;
+pub const SILENT_WORK_MS: i64 = 10 * 60_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -32,6 +33,7 @@ pub enum Activity {
 	Idle,
 	Working { since: i64 },
 	Done { at: i64 },
+	Interrupted { at: i64 },
 	Question { text: String, at: i64 },
 }
 
@@ -125,6 +127,7 @@ pub struct Agent {
 	pub background: bool,
 	pub started_at: i64,
 	pub ended_at: Option<i64>,
+	pub interrupted: bool,
 	pub tool: Option<Tool>,
 }
 
@@ -283,6 +286,7 @@ impl Session {
 			Activity::Question { .. } => Urgency::Question,
 			Activity::Working { .. } => Urgency::Working,
 			Activity::Done { .. } => Urgency::Done,
+			Activity::Interrupted { .. } => Urgency::Idle,
 			Activity::Idle if self.live_agents() > 0 => Urgency::Working,
 			Activity::Idle => Urgency::Idle,
 		}
@@ -624,6 +628,7 @@ impl Model {
 						background: launch.as_ref().is_some_and(|launch| launch.background),
 						started_at: at,
 						ended_at: None,
+						interrupted: false,
 						tool: None,
 					});
 				}
@@ -842,6 +847,38 @@ impl Model {
 		self.sessions.values().filter(|session| session.ended.is_none() && session.pid.is_none()).map(|session| session.last_event_at + ORPHAN_GRACE_MS).min()
 	}
 
+	pub fn interrupt(&mut self, session_id: &str, at: i64) -> bool {
+		self.update(session_id, |session| {
+			let working = matches!(session.activity, Activity::Working { .. }) || session.live_agents() > 0 || !session.blocking.is_empty();
+			if !working {
+				return false;
+			}
+			session.activity = Activity::Interrupted { at };
+			session.tool = None;
+			session.blocking.clear();
+			for agent in session.agents.iter_mut().filter(|agent| agent.ended_at.is_none()) {
+				agent.ended_at = Some(at);
+				agent.interrupted = true;
+				agent.tool = None;
+			}
+			true
+		})
+	}
+
+	pub fn finish_turn(&mut self, session_id: &str, at: i64) -> bool {
+		self.update(session_id, |session| {
+			if !matches!(session.activity, Activity::Working { .. }) {
+				return false;
+			}
+			session.settle_after_turn(at, None);
+			true
+		})
+	}
+
+	pub fn silent_working(&self, now: i64) -> Vec<String> {
+		self.sessions.values().filter(|session| session.ended.is_none() && matches!(session.activity, Activity::Working { .. }) && now - session.last_event_at >= SILENT_WORK_MS).map(|session| session.id.clone()).collect()
+	}
+
 	pub fn mark_process_dead(&mut self, session_id: &str, at: i64) -> bool {
 		let Some(session) = self.sessions.get_mut(session_id) else {
 			return false;
@@ -866,7 +903,7 @@ impl Model {
 			}
 		}
 		for session in self.sessions.values_mut() {
-			if let Activity::Done { at } = session.activity {
+			if let Activity::Done { at } | Activity::Interrupted { at } = session.activity {
 				if now - at >= DONE_DURATION_MS {
 					session.activity = Activity::Idle;
 					changed = true;
@@ -894,8 +931,11 @@ impl Model {
 			}
 		}
 		for session in self.sessions.values() {
-			if let Activity::Done { at } = session.activity {
+			if let Activity::Done { at } | Activity::Interrupted { at } = session.activity {
 				consider(at + DONE_DURATION_MS);
+			}
+			if matches!(session.activity, Activity::Working { .. }) && session.ended.is_none() {
+				consider(session.last_event_at + SILENT_WORK_MS);
 			}
 			for agent in &session.agents {
 				if let Some(ended) = agent.ended_at {

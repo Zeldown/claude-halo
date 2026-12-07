@@ -273,6 +273,21 @@ pub fn run_loop(answers: bool, on_ready: impl FnOnce(mpsc::Sender<Input>), mut o
 		}
 	})?;
 	on_ready(sender.clone());
+	let watchers: Vec<notify::RecommendedWatcher> = config_dirs()
+		.into_iter()
+		.filter_map(|directory| {
+			let target = directory.clone();
+			let registry = sender.clone();
+			let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+				if event.is_ok() {
+					let _ = registry.send(Input::RegistryChanged(target.clone()));
+				}
+			})
+			.ok()?;
+			notify::Watcher::watch(&mut watcher, &directory.join("sessions"), notify::RecursiveMode::NonRecursive).ok()?;
+			Some(watcher)
+		})
+		.collect();
 	let mut engine = Engine::new(token, config_dirs(), sender, answers);
 	let now = now_ms();
 	engine.start(now);
@@ -293,6 +308,7 @@ pub fn run_loop(answers: bool, on_ready: impl FnOnce(mpsc::Sender<Input>), mut o
 			None => receiver.recv().map_err(|_| RecvTimeoutError::Disconnected),
 		};
 		let now = now_ms();
+		let _ = &watchers;
 		let changed = match input {
 			Ok(input) => engine.ingest(input, now) | engine.tick(now),
 			Err(RecvTimeoutError::Timeout) => engine.tick(now),

@@ -28,6 +28,7 @@ pub enum Input {
 	Answer { blocking_id: u64, decision: Decision, answers: Option<Map<String, Value>> },
 	ReleaseAll,
 	SetAnswers(bool),
+	RegistryChanged(PathBuf),
 	PluginItems { plugin: String, name: String, priority: i32, items: Vec<Item> },
 	PluginNotice { plugin: String, name: String, notice: Value },
 	Refresh,
@@ -102,6 +103,10 @@ impl Engine {
 				self.answers = answers;
 				true
 			}
+			Input::RegistryChanged(config_dir) => {
+				self.rescan(&config_dir, now);
+				true
+			}
 			Input::Refresh => true,
 		};
 		self.release_resolved();
@@ -109,7 +114,7 @@ impl Engine {
 	}
 
 	pub fn tick(&mut self, now: i64) -> bool {
-		if self.model.orphan_deadline().is_some_and(|deadline| deadline <= now) {
+		if !self.model.silent_working(now).is_empty() || self.model.orphan_deadline().is_some_and(|deadline| deadline <= now) {
 			for directory in self.config_dirs.clone() {
 				self.rescan(&directory, now);
 			}
@@ -233,6 +238,21 @@ impl Engine {
 		changed
 	}
 
+	fn settle_idle(&mut self, session_id: &str, now: i64) {
+		let Some(session) = self.model.session(session_id) else {
+			return;
+		};
+		if !matches!(session.activity, halo_core::model::Activity::Working { .. }) {
+			return;
+		}
+		let interrupted = session.transcript_path.as_deref().and_then(|path| halo_core::transcript::last_turn_interrupted(Path::new(path)));
+		if interrupted == Some(true) {
+			self.model.interrupt(session_id, now);
+		} else {
+			self.model.finish_turn(session_id, now);
+		}
+	}
+
 	fn rescan(&mut self, config_dir: &Path, now: i64) {
 		let key = config_dir.display().to_string();
 		let scan = registry::scan(config_dir);
@@ -240,6 +260,9 @@ impl Engine {
 			return;
 		}
 		self.model.apply_registry(now, &key, &scan.entries);
+		for entry in scan.entries.iter().filter(|entry| entry.status.as_deref() == Some("idle")) {
+			self.settle_idle(&entry.session_id, now);
+		}
 		if halo_core::install::wsl_distro(&key).is_some() {
 			return;
 		}

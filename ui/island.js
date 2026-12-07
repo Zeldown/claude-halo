@@ -218,7 +218,7 @@
 			case "question": return "<span class=\"meta keep\" style=\"color: var(--accent);\">" + escape(t("status.waiting")) + "</span>";
 			case "working": return "<span class=\"meta\" title=\"" + escape(toolLine(session)) + "\">" + escape(toolLine(session) || t("status.thinking")) + "</span>";
 			case "done": return "<span class=\"meta keep\">" + escape(t("status.done")) + "</span>";
-			default: return "<span class=\"meta dim keep\">" + escape(t("status.paused")) + "</span>";
+			default: return "<span class=\"meta dim keep\">" + escape(t(session.interrupted ? "status.interrupted" : "status.paused")) + "</span>";
 		}
 	}
 
@@ -371,7 +371,7 @@
 		const visible = session.agents.filter((agent) => !agent.endedAt || nowMs() - agent.endedAt < 120000);
 		return visible.map((agent, index) => {
 			const finished = Boolean(agent.endedAt);
-			const icon = agent.blocked ? ICONS.shield(true) : finished ? ICONS.check(true) : ICONS.spinner(true);
+			const icon = agent.blocked ? ICONS.shield(true) : agent.interrupted ? ICONS.pause(true) : finished ? ICONS.check(true) : ICONS.spinner(true);
 			const time = finished ? "<span class=\"time\">" + duration(agent.endedAt - agent.startedAt) + "</span>" : "<span class=\"time\" data-since=\"" + agent.startedAt + "\" data-format=\"duration\">" + duration(nowMs() - agent.startedAt) + "</span>";
 			const primary = agent.description || agent.kind;
 			const secondary = agent.tool && !finished ? agent.tool : agent.description ? agent.kind : "";

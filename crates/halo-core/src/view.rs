@@ -48,6 +48,7 @@ pub struct SessionView {
 	pub active_agents: usize,
 	pub pid: Option<u32>,
 	pub wsl: Option<String>,
+	pub interrupted: bool,
 	pub ended: bool,
 }
 
@@ -60,6 +61,7 @@ pub struct AgentView {
 	pub depth: usize,
 	pub started_at: i64,
 	pub ended_at: Option<i64>,
+	pub interrupted: bool,
 	pub tool: Option<String>,
 	pub blocked: bool,
 }
@@ -141,6 +143,7 @@ fn ordered_agents(session: &Session) -> Vec<AgentView> {
 				depth: depth(agent, &session.agents),
 				started_at: agent.started_at,
 				ended_at: agent.ended_at,
+				interrupted: agent.interrupted,
 				tool: agent.tool.as_ref().map(|tool| tool.detail.clone().map(|detail| format!("{} · {detail}", tool.name)).unwrap_or_else(|| tool.name.clone())),
 				blocked: session.blocking.iter().any(|blocking| blocking.agent_id.as_deref() == Some(agent.id.as_str())),
 			});
@@ -167,7 +170,7 @@ pub fn snapshot(model: &Model, now: i64) -> Snapshot {
 			let urgency = session.urgency();
 			let since = match &session.activity {
 				Activity::Working { since } => *since,
-				Activity::Done { at } | Activity::Question { at, .. } => *at,
+				Activity::Done { at } | Activity::Interrupted { at } | Activity::Question { at, .. } => *at,
 				Activity::Idle => session.finished_at.unwrap_or(session.last_event_at),
 			};
 			let account = if several_accounts {
@@ -196,6 +199,7 @@ pub fn snapshot(model: &Model, now: i64) -> Snapshot {
 				active_agents: session.live_agents(),
 				pid: session.pid,
 				wsl: crate::install::wsl_distro(&session.config_dir).map(str::to_owned),
+				interrupted: matches!(session.activity, Activity::Interrupted { .. }),
 				ended: session.ended.is_some(),
 			}
 		})

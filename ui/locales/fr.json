@@ -52,7 +52,8 @@
 		"waiting": "Attend ta réponse",
 		"thinking": "Réfléchit",
 		"done": "Terminé",
-		"paused": "En pause"
+		"paused": "En pause",
+		"interrupted": "Interrompue"
 	},
 	"origin": {
 		"terminal": "Terminal",

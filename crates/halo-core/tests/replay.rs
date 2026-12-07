@@ -85,3 +85,23 @@ fn replays_local_transcripts_read_only() {
 	}
 	eprintln!("[Claude Halo] replayed {count} local transcripts");
 }
+
+#[test]
+fn an_interrupted_turn_is_read_from_the_transcript() {
+	let directory = tempfile::tempdir().unwrap();
+	let path = directory.path().join("c0000000-0000-4000-8000-000000000003.jsonl");
+	fs::write(&path, concat!(
+		"{\"type\":\"user\",\"timestamp\":\"2026-01-10T11:00:00.000Z\",\"message\":{\"role\":\"user\",\"content\":\"Refactor the parser\"}}\n",
+		"{\"type\":\"assistant\",\"timestamp\":\"2026-01-10T11:00:02.000Z\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"tool_use\",\"id\":\"t1\",\"name\":\"Bash\",\"input\":{\"command\":\"cargo build\"}}]}}\n",
+		"{\"type\":\"user\",\"timestamp\":\"2026-01-10T11:00:05.000Z\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"[Request interrupted by user for tool use]\"}]}}\n"
+	)).unwrap();
+	assert_eq!(halo_core::transcript::last_turn_interrupted(&path), Some(true));
+	let mut model = Model::new();
+	replay_file(&mut model, "fixture", &path, None).unwrap();
+	let session = model.session("c0000000-0000-4000-8000-000000000003").unwrap();
+	assert_eq!(session.urgency(), Urgency::Idle);
+	assert!(session.tool.is_none());
+	let finished = directory.path().join("d.jsonl");
+	fs::write(&finished, "{\"type\":\"system\",\"subtype\":\"turn_duration\",\"timestamp\":\"2026-01-10T11:00:05.000Z\"}\n").unwrap();
+	assert_eq!(halo_core::transcript::last_turn_interrupted(&finished), Some(false));
+}

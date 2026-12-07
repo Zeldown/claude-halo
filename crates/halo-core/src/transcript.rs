@@ -15,6 +15,7 @@ pub enum Signal {
 	Hook(Box<HookInput>),
 	Title(String),
 	CustomTitle(String),
+	Interrupted,
 	Prompt(String),
 	Owner(String),
 	Branch(String),
@@ -179,6 +180,10 @@ impl Synthesizer {
 		}
 		let cwd = record.get("cwd").cloned().unwrap_or(Value::Null);
 		match record.pointer("/message/content") {
+			Some(Value::String(text)) if is_interruption(text) => {
+				self.last_text = None;
+				out.push(self.emit(Signal::Interrupted));
+			}
 			Some(Value::String(text)) => {
 				if is_prompt(text) {
 					self.last_text = None;
@@ -200,6 +205,10 @@ impl Synthesizer {
 								event,
 								json!({ "tool_name": name, "tool_use_id": id, "error": if error { Value::String(text) } else { Value::Null }, "is_interrupt": denied, "cwd": cwd }),
 							));
+						}
+						Some("text") if block.get("text").and_then(Value::as_str).is_some_and(is_interruption) => {
+							self.last_text = None;
+							out.push(self.emit(Signal::Interrupted));
 						}
 						Some("text") if !prompted => {
 							let text = block.get("text").and_then(Value::as_str).unwrap_or("");
@@ -246,6 +255,10 @@ impl Synthesizer {
 			}
 		}
 	}
+}
+
+pub fn is_interruption(text: &str) -> bool {
+	text.trim_start().starts_with("[Request interrupted by user")
 }
 
 fn is_prompt(text: &str) -> bool {
@@ -345,6 +358,7 @@ pub fn apply(model: &mut Model, config_dir: &str, timed: &TimedSignal) -> bool {
 		Signal::Hook(input) => model.apply_hook(timed.at, config_dir, input),
 		Signal::Title(title) => model.set_ai_title(&timed.session_id, title),
 		Signal::CustomTitle(title) => model.set_custom_title(&timed.session_id, title),
+		Signal::Interrupted => model.interrupt(&timed.session_id, timed.at),
 		Signal::Prompt(prompt) => model.set_last_prompt(&timed.session_id, prompt, timed.at),
 		Signal::Owner(owner) => model.set_owner(&timed.session_id, owner),
 		Signal::Branch(branch) => model.set_branch(&timed.session_id, branch),
@@ -352,6 +366,30 @@ pub fn apply(model: &mut Model, config_dir: &str, timed: &TimedSignal) -> bool {
 			model.set_agent_details(&timed.session_id, agent_id, description.as_deref(), parent_id.as_deref())
 		}
 	}
+}
+
+pub fn last_turn_interrupted(path: &Path) -> Option<bool> {
+	let mut cursor = TranscriptCursor::from_tail(path, 65_536);
+	let records = cursor.read_new().ok()?;
+	for record in records.iter().rev() {
+		match record.get("type").and_then(Value::as_str) {
+			Some("system") if record.get("subtype").and_then(Value::as_str) == Some("turn_duration") => return Some(false),
+			Some("assistant") => return Some(false),
+			Some("user") => {
+				let content = record.pointer("/message/content");
+				let interrupted = match content {
+					Some(Value::String(text)) => is_interruption(text),
+					Some(Value::Array(blocks)) => blocks.iter().any(|block| block.get("text").and_then(Value::as_str).is_some_and(is_interruption)),
+					_ => false,
+				};
+				if interrupted {
+					return Some(true);
+				}
+			}
+			_ => {}
+		}
+	}
+	None
 }
 
 pub fn replay_file(model: &mut Model, config_dir: &str, path: &Path, window: Option<u64>) -> io::Result<usize> {

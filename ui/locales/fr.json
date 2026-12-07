@@ -284,7 +284,8 @@
 		"answerKeys": "Touches de réponse",
 		"answerKeysHint": "Avec 1 à 9 pour choisir, Entrée pour valider un choix multiple, Échap pour répondre dans le terminal. Actives seulement quand une demande est affichée.",
 		"gameSound": "Son en jeu",
-		"gameSoundHint": "Un son discret quand une demande arrive en plein écran. Utile en plein écran exclusif, où l'island ne peut pas s'afficher : réponds alors avec les touches."
+		"gameSoundHint": "Un son discret quand une demande arrive en plein écran. Utile en plein écran exclusif, où l'island ne peut pas s'afficher : réponds alors avec les touches.",
+		"claude": "Claude Code"
 	},
 	"handback": {
 		"agent": "Demande d'un agent : réponds dans le terminal.",
@@ -293,5 +294,95 @@
 		"game": "Rendue au terminal à l'entrée en jeu.",
 		"timeout": "Délai dépassé : la question est revenue dans le terminal.",
 		"terminal": "Rendue au terminal."
+	},
+	"bar": {
+		"input": {
+			"label": "Rechercher ou lancer",
+			"placeholder": "Rechercher une session, un projet, une commande…",
+			"filter": "Filtrer…"
+		},
+		"prefix": {
+			"commands": "Commandes",
+			"projects": "Projets",
+			"history": "Sessions",
+			"help": "Aide"
+		},
+		"group": {
+			"sessions": "Sessions en cours",
+			"recent": "Récents",
+			"history": "Historique",
+			"projects": "Projets",
+			"commands": "Commandes",
+			"help": "Préfixes et raccourcis"
+		},
+		"session": {
+			"waiting": "Attend ta réponse",
+			"agents": {
+				"one": "{count} agent",
+				"other": "{count} agents"
+			}
+		},
+		"command": {
+			"settings": "Réglages de Halo",
+			"settingsHint": "ouvre les réglages dans l'island",
+			"pin": "Épingler l'island",
+			"pinHint": "la garde ouverte en grand",
+			"pause": "Notifications en pause 1 h",
+			"pauseHint": "les questions restent affichées",
+			"resume": "Reprendre les notifications",
+			"resumeHint": "annule la pause"
+		},
+		"action": {
+			"run": "Exécuter",
+			"terminal": "Ramener le terminal",
+			"resume": "Reprendre au terminal",
+			"openFolder": "Ouvrir le dossier",
+			"copyId": "Copier l'identifiant",
+			"copyPath": "Copier le chemin",
+			"use": "Utiliser",
+			"actions": "Actions"
+		},
+		"help": {
+			"commands": "Commandes de Halo",
+			"projects": "Projets",
+			"history": "Sessions et historique des conversations",
+			"actions": "Actions de l'élément sélectionné",
+			"move": "Se déplacer dans la liste",
+			"back": "Reculer d'un cran, puis fermer"
+		},
+		"key": {
+			"ctrl": "Ctrl",
+			"esc": "Échap"
+		},
+		"claude": {
+			"missing": "Claude Code n'est pas installé : installe-le pour reprendre tes sessions.",
+			"copyInstall": "Copier la commande d'installation",
+			"signedOut": "Claude Code n'est pas connecté à ton compte.",
+			"signIn": "Se connecter dans un terminal",
+			"outdated": "Ta version de Claude Code est trop ancienne pour Halo.",
+			"copyUpdate": "Copier « claude update »"
+		},
+		"empty": {
+			"title": "Aucun résultat pour « {query} »",
+			"nothing": "Rien à afficher pour l'instant",
+			"hint": "Tape « ? » pour voir les préfixes et les raccourcis."
+		},
+		"footer": {
+			"version": "Claude Code {version} · Windows",
+			"noClaude": "Claude Code introuvable"
+		}
+	},
+	"claudeCode": {
+		"install": "Installe Claude Code",
+		"signIn": "Connecte Claude Code",
+		"update": "Mets à jour Claude Code",
+		"dismiss": "Fermer",
+		"ready": "Installé · {version} · connecté",
+		"missing": "Non installé",
+		"signedOut": "Installé · {version} · non connecté",
+		"outdated": "Version {version} trop ancienne",
+		"installAction": "Voir comment l'installer",
+		"signInAction": "Se connecter dans un terminal",
+		"updateAction": "Mettre à jour dans un terminal"
 	}
 }

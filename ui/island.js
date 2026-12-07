@@ -1,7 +1,7 @@
 (function () {
 	const TAU = Math.PI * 2;
 	const { SIZES, deriveMode, alertKey, modeKey } = window.HaloMode;
-	const { Translator, resolveLanguage } = window.HaloI18n;
+	const { Translator, loadTranslator, resolveLanguage } = window.HaloI18n;
 	const tauri = window.__TAURI__;
 	const params = new URLSearchParams(location.search);
 
@@ -92,6 +92,7 @@
 		pin: () => "<svg class=\"icon\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M10.2 2.2 L13.8 5.8 L12.6 6.6 L10.4 8.8 L10.6 11.4 L9.6 12.4 L3.6 6.4 L4.6 5.4 L7.2 5.6 L9.4 3.4 Z\"/><path d=\"M6.6 9.4 L2.6 13.4\"/></svg>",
 		gear: () => "<svg class=\"icon\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"8\" cy=\"8\" r=\"2.1\"/><path d=\"M8 1.8 V3.4 M8 12.6 V14.2 M1.8 8 H3.4 M12.6 8 H14.2 M3.6 3.6 L4.75 4.75 M11.25 11.25 L12.4 12.4 M3.6 12.4 L4.75 11.25 M11.25 4.75 L12.4 3.6\"/><circle cx=\"8\" cy=\"8\" r=\"4.6\"/></svg>",
 		back: () => "<svg class=\"icon\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M10 3.5 L5.5 8 L10 12.5\"/></svg>",
+		close: () => "<svg class=\"icon\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\"><path d=\"M4.5 4.5 L11.5 11.5 M11.5 4.5 L4.5 11.5\"/></svg>",
 		gauge: (small) => "<svg class=\"icon" + (small ? " small" : "") + "\" viewBox=\"0 0 16 16\"><path d=\"M2.6 11.5 A5.75 5.75 0 1 1 13.4 11.5\" fill=\"none\" stroke=\"#F2B84B\" stroke-width=\"1.5\" stroke-linecap=\"round\"/><path d=\"M8 9.2 L11 6.2\" stroke=\"#F2B84B\" stroke-width=\"1.5\" stroke-linecap=\"round\"/><circle cx=\"8\" cy=\"9.4\" r=\"1.1\" fill=\"#F2B84B\"/></svg>",
 		pause: (small) => "<svg class=\"icon" + (small ? " small" : "") + "\" viewBox=\"0 0 16 16\"><circle cx=\"8\" cy=\"8\" r=\"6.25\" fill=\"none\" stroke=\"#6B7079\" stroke-width=\"1.5\"/><path d=\"M6.5 6 V10 M9.5 6 V10\" stroke=\"#6B7079\" stroke-width=\"1.5\" stroke-linecap=\"round\"/></svg>"
 	};
@@ -315,6 +316,21 @@
 			return "";
 		}
 		return "<div class=\"row head metrics\">" + metrics.map((item) => limitBar(pt(item.plugin, item.title), { percent: item.value * 100, resetsAt: null }, false, true)).join("<span class=\"sep\"></span>") + "</div>";
+	}
+
+	function renderClaude() {
+		const messages = { missing: "claudeCode.install", signedOut: "claudeCode.signIn", outdated: "claudeCode.update" };
+		return "<div class=\"row pill claude\"><button class=\"claude-action\" data-action=\"claudeHelp\">" + ICONS.warn(true) + "<span class=\"title\">" + escape(t(messages[claudeInfo.state])) + "</span></button><button class=\"icon-btn\" data-action=\"claudeDismiss\" title=\"" + escape(t("claudeCode.dismiss")) + "\">" + ICONS.close() + "</button></div>";
+	}
+
+	function claudeRow() {
+		const claude = claudeInfo || { state: "ready" };
+		const states = { ready: "claudeCode.ready", missing: "claudeCode.missing", signedOut: "claudeCode.signedOut", outdated: "claudeCode.outdated" };
+		const actions = { missing: "claudeCode.installAction", signedOut: "claudeCode.signInAction", outdated: "claudeCode.updateAction" };
+		const version = claude.version ? claude.version.replace(/\s*\(Claude Code\)/, "") : null;
+		const status = t(states[claude.state] || "claudeCode.ready", { version: version || "" });
+		const control = "<span class=\"meta\" style=\"color: var(--" + (claude.state === "ready" ? "text" : "amber") + ");\">" + escape(status) + "</span>" + (actions[claude.state] ? "<button class=\"link\" data-action=\"claudeHelp\">" + escape(t(actions[claude.state])) + "</button>" : "");
+		return property(t("preferences.claude"), control);
 	}
 
 	function renderMini(current) {
@@ -754,6 +770,7 @@
 	}
 
 	let answerKeysOn = false;
+	let claudeInfo = (window.HaloDemo && window.HaloDemo.claude) || null;
 
 	function syncAnswerKeys(next) {
 		const wanted = Boolean(next.session && next.session.blocking && next.session.blocking.answerable && ["permission", "ask", "gamePrompt"].includes(next.name));
@@ -816,6 +833,7 @@
 		const languageOptions = [[null, t("locale.system")]].concat((info.locale.languages || []).map((language) => [language.code, language.name]));
 		const quiet = quietState(info);
 		let html = "<div class=\"panel settings\"><div class=\"row head\"><button class=\"icon-btn\" data-action=\"back\" title=\"" + escape(t("preferences.back")) + "\">" + ICONS.back() + "</button><span class=\"title\">" + escape(t("preferences.title")) + "</span></div><div class=\"divider\"></div><div class=\"settings-body\">";
+		html += claudeRow();
 		html += property(t("preferences.language"), segmented("language", languageOptions, info.locale.setting || null), t("preferences.languageHint"));
 		html += property(t("preferences.startup"), toggle("startup", info.startup), t("preferences.startupHint"));
 		html += property(t("preferences.answers"), toggle("answers", info.answers), t(info.answers ? "preferences.answersOn" : "preferences.answersOff"));
@@ -834,7 +852,7 @@
 		return html + "</div></div>";
 	}
 
-	const RENDERERS = { compact: renderCompact, multi: renderMulti, done: renderDone, expanded: renderExpanded, permission: renderPermission, ask: renderAsk, notice: renderNotice, problem: renderProblem, game: renderGame, pluginAlert: renderPluginAlert, pluginNotice: renderPluginNotice, settings: renderSettings, mini: renderMini, gamePrompt: renderGamePrompt };
+	const RENDERERS = { compact: renderCompact, multi: renderMulti, done: renderDone, expanded: renderExpanded, permission: renderPermission, ask: renderAsk, notice: renderNotice, problem: renderProblem, game: renderGame, pluginAlert: renderPluginAlert, pluginNotice: renderPluginNotice, settings: renderSettings, mini: renderMini, gamePrompt: renderGamePrompt, claude: renderClaude };
 
 	function createLayer(current) {
 		const element = document.createElement("div");
@@ -865,7 +883,7 @@
 	function measureWidth(layer) {
 		const display = island.style.display;
 		island.style.display = "block";
-		const measured = Math.ceil(layer.element.getBoundingClientRect().width / Math.max(0.01, Number(layer.element.style.transform.match(/scale\(([\d.]+)\)/)?.[1] || 1)));
+		const measured = layer.element.scrollWidth;
 		island.style.display = display;
 		return measured;
 	}
@@ -979,6 +997,13 @@
 	}
 
 	function render() {
+		const active = layers.find((layer) => layer.opacity.target === 1);
+		if (active && SIZES[active.name].w === 0) {
+			const wanted = Math.max(height.target, measureWidth(active));
+			if (Math.abs(wanted - width.target) > 0.5) {
+				width.target = wanted;
+			}
+		}
 		const w = width.value;
 		const h = height.value;
 		const shown = Math.max(0, Math.min(1, presence.value));
@@ -1171,9 +1196,20 @@
 		return { name: "mini", session: next.session, item: next.item, count: entries.length > 1 ? entries.length : agents };
 	}
 
+	function claudeDismissed() {
+		try {
+			return localStorage.getItem("halo.claude.dismissed") === claudeInfo.state;
+		} catch {
+			return false;
+		}
+	}
+
 	function derive() {
 		if (ui.settings && snapshot && ui.surface === "island") {
 			return { name: "settings" };
+		}
+		if (claudeInfo && claudeInfo.state !== "ready" && !claudeDismissed() && snapshot && ui.surface !== "gameAlert" && !snapshot.sessions.some((session) => session.blocking)) {
+			return { name: "claude" };
 		}
 		if (settingsInfo && (settingsInfo.quietUntil === -1 || settingsInfo.quietUntil > nowMs()) && snapshot) {
 			const quiet = Object.assign({}, ui, {
@@ -1386,6 +1422,19 @@
 			refresh();
 			return;
 		}
+		if (action === "claudeHelp") {
+			invoke("claude_help");
+			return;
+		}
+		if (action === "claudeDismiss") {
+			try {
+				localStorage.setItem("halo.claude.dismissed", claudeInfo.state);
+			} catch {
+				claudeInfo = Object.assign({}, claudeInfo, { state: "ready" });
+			}
+			refresh();
+			return;
+		}
 		if (action === "repository") {
 			invoke("open_repository");
 			return;
@@ -1487,40 +1536,6 @@
 		}
 	};
 
-	function loadJson(path) {
-		return new Promise((resolve) => {
-			const request = new XMLHttpRequest();
-			request.open("GET", path);
-			request.onload = () => {
-				try {
-					resolve(JSON.parse(request.responseText));
-				} catch {
-					resolve(null);
-				}
-			};
-			request.onerror = () => resolve(null);
-			request.send();
-		});
-	}
-
-	async function loadTranslator(requested) {
-		const catalogs = { en: await loadJson("locales/en.json") };
-		let language = "en";
-		for (const candidate of [].concat(requested).filter(Boolean).flatMap((value) => [value.toLowerCase(), value.toLowerCase().split(/[-_]/)[0]])) {
-			if (catalogs[candidate]) {
-				language = candidate;
-				break;
-			}
-			const messages = await loadJson("locales/" + candidate + ".json");
-			if (messages) {
-				catalogs[candidate] = messages;
-				language = candidate;
-				break;
-			}
-		}
-		return new Translator(language, catalogs);
-	}
-
 	async function applyLocale(info) {
 		languages = info.languages || [];
 		languageSetting = info.setting || null;
@@ -1568,6 +1583,17 @@
 		} else if (tauri) {
 			tauri.event.listen("halo://snapshot", (event) => update(event.payload));
 			tauri.event.listen("halo://answer-key", (event) => answerKey(Number(event.payload)));
+			tauri.event.listen("halo://claude", (event) => {
+				claudeInfo = event.payload;
+				refresh();
+			});
+			tauri.event.listen("halo://open-settings", () => window.HaloIsland.openSettings(true));
+			invoke("claude_status").then((info) => {
+				if (info) {
+					claudeInfo = info;
+					refresh();
+				}
+			});
 			tauri.event.listen("halo://peek", startPeek);
 			tauri.event.listen("halo://pin", () => window.HaloIsland.togglePin());
 			invoke("ready");

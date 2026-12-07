@@ -8,7 +8,7 @@ const root = resolve(process.argv[2] || ".");
 const output = resolve(process.argv[3] || join(root, "captures"));
 const mode = process.argv[4] || "stills";
 const language = process.env.HALO_LANG ? "&lang=" + process.env.HALO_LANG : "";
-const page = pathToFileURL(join(root, "ui", "index.html")).href;
+const page = pathToFileURL(join(root, "ui", process.env.HALO_PAGE || "index.html")).href;
 const profile = join(tmpdir(), "claude-halo-capture-" + process.pid);
 const port = 9300 + (process.pid % 500);
 const chrome = spawn("C:/Program Files/Google/Chrome/Application/chrome.exe", [
@@ -72,10 +72,10 @@ if (mode === "stills") {
 	for (const state of stills) {
 		const light = state.endsWith("@light");
 		const name = state.replace("@light", "");
-		await open(page + "?state=" + name + (light ? "&light" : "") + language, 900, 640, Number(process.env.HALO_SCALE || 2));
+		await open(page + "?state=" + name + (light ? "&light&theme=light" : "") + language, 900, 640, Number(process.env.HALO_SCALE || 2));
 		const file = String(index).padStart(2, "0") + "-" + name + (light ? "-clair" : "") + ".png";
 		await shot(join(output, file));
-		const info = await evaluate("JSON.stringify(window.HaloIsland.state())");
+		const info = await evaluate("JSON.stringify((window.HaloIsland || window.HaloLauncher).state())");
 		console.log(file, info);
 		index++;
 	}

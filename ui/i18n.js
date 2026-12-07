@@ -155,7 +155,41 @@
 		}
 	}
 
-	const api = { Translator, flatten, isPlural, parameters, resolveLanguage, FALLBACK };
+	function loadJson(path) {
+		return new Promise((resolve) => {
+			const request = new XMLHttpRequest();
+			request.open("GET", path);
+			request.onload = () => {
+				try {
+					resolve(JSON.parse(request.responseText));
+				} catch {
+					resolve(null);
+				}
+			};
+			request.onerror = () => resolve(null);
+			request.send();
+		});
+	}
+
+	async function loadTranslator(requested) {
+		const catalogs = { en: await loadJson("locales/en.json") };
+		let language = "en";
+		for (const candidate of [].concat(requested).filter(Boolean).flatMap((value) => [value.toLowerCase(), value.toLowerCase().split(/[-_]/)[0]])) {
+			if (catalogs[candidate]) {
+				language = candidate;
+				break;
+			}
+			const messages = await loadJson("locales/" + candidate + ".json");
+			if (messages) {
+				catalogs[candidate] = messages;
+				language = candidate;
+				break;
+			}
+		}
+		return new Translator(language, catalogs);
+	}
+
+	const api = { Translator, flatten, isPlural, parameters, resolveLanguage, loadTranslator, FALLBACK };
 	if (typeof module !== "undefined" && module.exports) {
 		module.exports = api;
 	} else {

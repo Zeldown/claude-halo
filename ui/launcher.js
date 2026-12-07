@@ -1,0 +1,501 @@
+(function () {
+	const { Translator, loadTranslator } = window.HaloI18n;
+	const tauri = window.__TAURI__ || null;
+	const params = new URLSearchParams(location.search);
+	const bar = document.getElementById("bar");
+	const PREFIXES = { ">": "commands", "@": "projects", "#": "history", "?": "help" };
+	const INSTALL_COMMAND = "irm https://claude.ai/install.ps1 | iex";
+	const UPDATE_COMMAND = "claude update";
+	const HISTORY_LIMIT = 50;
+
+	let tr = new Translator("en", {});
+	let data = { sessions: [], history: [], projects: [], claude: { state: "ready" }, shortcut: "", now: Date.now() };
+	let state = fresh();
+
+	function fresh() {
+		return { query: "", prefix: null, selected: 0, panel: false, panelSelected: 0, recall: -1 };
+	}
+
+	const t = (key, values) => tr.t(key, values);
+	const escape = (text) => String(text === null || text === undefined ? "" : text).replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" })[character]);
+	const fold = (text) => String(text || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+
+	const svg = (body) => "<svg class=\"icon\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\">" + body + "</svg>";
+	const ICONS = {
+		logo: () => svg("<rect x=\"1.75\" y=\"2.75\" width=\"12.5\" height=\"10.5\" rx=\"3\"/><rect x=\"5\" y=\"5\" width=\"6\" height=\"2\" rx=\"1\" fill=\"currentColor\" stroke=\"none\"/>"),
+		search: () => svg("<circle cx=\"7\" cy=\"7\" r=\"4.25\"/><path d=\"M10.25 10.25 L13.5 13.5\"/>"),
+		terminal: () => svg("<rect x=\"1.75\" y=\"2.75\" width=\"12.5\" height=\"10.5\" rx=\"2\"/><path d=\"M4.75 6.5 L6.75 8 L4.75 9.5 M8.25 10 H11\"/>"),
+		folder: () => svg("<path d=\"M2 4.5 C2 3.95 2.45 3.5 3 3.5 H6.2 L7.7 5 H13 C13.55 5 14 5.45 14 6 V12 C14 12.55 13.55 13 13 13 H3 C2.45 13 2 12.55 2 12 Z\"/>"),
+		clock: () => svg("<circle cx=\"8\" cy=\"8\" r=\"6\"/><path d=\"M8 4.75 V8 L10.25 9.5\"/>"),
+		command: () => svg("<rect x=\"2\" y=\"2\" width=\"12\" height=\"12\" rx=\"3\"/><path d=\"M6.5 5.5 L9 8 L6.5 10.5\"/>"),
+		gear: () => svg("<circle cx=\"8\" cy=\"8\" r=\"2.1\"/><path d=\"M8 1.75 V3.25 M8 12.75 V14.25 M14.25 8 H12.75 M3.25 8 H1.75 M12.42 3.58 L11.36 4.64 M4.64 11.36 L3.58 12.42 M12.42 12.42 L11.36 11.36 M4.64 4.64 L3.58 3.58\"/><circle cx=\"8\" cy=\"8\" r=\"4.6\"/>"),
+		pause: () => svg("<circle cx=\"8\" cy=\"8\" r=\"6.25\"/><path d=\"M6.5 6 V10 M9.5 6 V10\"/>"),
+		bell: () => svg("<path d=\"M4 11 V7.5 C4 5.3 5.8 3.5 8 3.5 C10.2 3.5 12 5.3 12 7.5 V11 L13 12 H3 Z M6.75 13.5 H9.25\"/>"),
+		pin: () => svg("<path d=\"M9.5 2.5 L13.5 6.5 L11 7.5 L8.5 10 L8.5 12.5 L3.5 7.5 L6 7.5 L8.5 5 Z M5.75 10.25 L2.5 13.5\"/>"),
+		help: () => svg("<circle cx=\"8\" cy=\"8\" r=\"6.25\"/><path d=\"M6.3 6.4 C6.3 5.4 7.1 4.8 8 4.8 C8.9 4.8 9.7 5.4 9.7 6.3 C9.7 7.4 8 7.5 8 8.8\"/><circle cx=\"8\" cy=\"11\" r=\"0.4\" fill=\"currentColor\"/>"),
+		hash: () => svg("<path d=\"M6 2.5 L5 13.5 M11 2.5 L10 13.5 M2.75 6 H13.5 M2.5 10 H13.25\"/>"),
+		at: () => svg("<circle cx=\"8\" cy=\"8\" r=\"2.5\"/><path d=\"M10.5 8 V9 C10.5 10.1 11.15 10.75 12 10.75 C13.1 10.75 14 9.75 14 8 C14 4.69 11.31 2 8 2 C4.69 2 2 4.69 2 8 C2 11.31 4.69 14 8 14 C9.1 14 10.1 13.7 10.95 13.2\"/>"),
+		copy: () => svg("<rect x=\"5\" y=\"5\" width=\"8.5\" height=\"8.5\" rx=\"1.75\"/><path d=\"M11 5 V3.75 C11 3.06 10.44 2.5 9.75 2.5 H3.75 C3.06 2.5 2.5 3.06 2.5 3.75 V9.75 C2.5 10.44 3.06 11 3.75 11 H5\"/>"),
+		key: () => svg("<circle cx=\"5.5\" cy=\"10.5\" r=\"3\"/><path d=\"M7.6 8.4 L13.25 2.75 M11 5 L12.75 6.75 M9.5 6.5 L10.75 7.75\"/>"),
+		download: () => svg("<path d=\"M8 2.5 V10 M4.75 7 L8 10.25 L11.25 7 M3 13.25 H13\"/>"),
+		spinner: () => "<svg class=\"icon spin\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" style=\"color: var(--text)\" aria-hidden=\"true\"><path d=\"M8 4.8 L8 1.8\" stroke-opacity=\"1\"/><path d=\"M5.74 5.74 L3.62 3.62\" stroke-opacity=\"0.89\"/><path d=\"M4.8 8 L1.8 8\" stroke-opacity=\"0.78\"/><path d=\"M5.74 10.26 L3.62 12.38\" stroke-opacity=\"0.67\"/><path d=\"M8 11.2 L8 14.2\" stroke-opacity=\"0.56\"/><path d=\"M10.26 10.26 L12.38 12.38\" stroke-opacity=\"0.45\"/><path d=\"M11.2 8 L14.2 8\" stroke-opacity=\"0.34\"/><path d=\"M10.26 5.74 L12.38 3.62\" stroke-opacity=\"0.23\"/></svg>",
+		question: () => "<svg class=\"icon\" viewBox=\"0 0 16 16\" style=\"color: var(--accent)\" aria-hidden=\"true\"><circle cx=\"8\" cy=\"8\" r=\"6.25\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\"/><path d=\"M6.3 6.4 C6.3 5.4 7.1 4.8 8 4.8 C8.9 4.8 9.7 5.4 9.7 6.3 C9.7 7.4 8 7.5 8 8.8\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\"/><circle cx=\"8\" cy=\"11\" r=\"0.95\" fill=\"currentColor\"/></svg>",
+		shield: () => "<svg class=\"icon\" viewBox=\"0 0 16 16\" style=\"color: var(--amber)\" aria-hidden=\"true\"><path d=\"M8 1.6 L13.4 3.6 V7.6 C13.4 10.9 11.1 13.3 8 14.4 C4.9 13.3 2.6 10.9 2.6 7.6 V3.6 Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/><path d=\"M8 5.4 V8.6\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\"/><circle cx=\"8\" cy=\"10.9\" r=\"0.9\" fill=\"currentColor\"/></svg>"
+	};
+
+	const keys = (list) => "<span class=\"keys\">" + list.map((key) => "<span class=\"kbd\">" + escape(key) + "</span>").join("") + "</span>";
+
+	function highlight(text, query) {
+		const plain = String(text || "");
+		const needle = fold(query).trim();
+		if (!needle) {
+			return escape(plain);
+		}
+		const index = fold(plain).indexOf(needle);
+		if (index < 0) {
+			return escape(plain);
+		}
+		return escape(plain.slice(0, index)) + "<mark>" + escape(plain.slice(index, index + needle.length)) + "</mark>" + escape(plain.slice(index + needle.length));
+	}
+
+	function since(timestamp) {
+		return timestamp ? tr.ago(Math.max(0, data.now - timestamp)) : "";
+	}
+
+	function folderName(path) {
+		return String(path || "").replace(/[\\/]+$/, "").split(/[\\/]/).pop();
+	}
+
+	function commands() {
+		return [
+			{ id: "islandSettings", icon: ICONS.gear(), title: t("bar.command.settings"), sub: t("bar.command.settingsHint") },
+			{ id: "pinIsland", icon: ICONS.pin(), title: t("bar.command.pin"), sub: t("bar.command.pinHint") },
+			{ id: "pauseHour", icon: ICONS.pause(), title: t("bar.command.pause"), sub: t("bar.command.pauseHint") },
+			{ id: "resumeNotifications", icon: ICONS.bell(), title: t("bar.command.resume"), sub: t("bar.command.resumeHint") }
+		].map((command) => Object.assign(command, { kind: "command", primary: { label: t("bar.action.run"), run: () => runAction(command.id) }, more: [] }));
+	}
+
+	function sessionItems() {
+		return data.sessions.map((session) => ({
+			kind: "session",
+			icon: session.waiting ? ICONS.shield() : session.urgency === "working" ? ICONS.spinner() : ICONS.terminal(),
+			title: session.title,
+			sub: [session.project, session.activeAgents > 0 ? t("bar.session.agents", { count: session.activeAgents }) : null].filter(Boolean).join(" · "),
+			meta: session.waiting ? t("bar.session.waiting") : since(session.since),
+			tone: session.waiting ? "amber" : null,
+			primary: { label: t("bar.action.terminal"), run: () => runAction("focusSession", session.id) },
+			more: [
+				session.cwd && { icon: ICONS.folder(), label: t("bar.action.openFolder"), run: () => runAction("openFolder", null, session.cwd) },
+				{ icon: ICONS.copy(), label: t("bar.action.copyId"), run: () => copy(session.id) }
+			].filter(Boolean)
+		}));
+	}
+
+	function historyItems() {
+		const live = new Set(data.sessions.map((session) => session.id));
+		return data.history.filter((entry) => !live.has(entry.sessionId)).map((entry) => ({
+			kind: "history",
+			icon: ICONS.clock(),
+			title: entry.title,
+			sub: folderName(entry.cwd),
+			meta: since(entry.modified),
+			primary: { label: t("bar.action.resume"), run: () => runAction("resume", entry.sessionId, entry.cwd), disabled: !entry.cwd || data.claude.state === "missing" },
+			more: [
+				entry.cwd && { icon: ICONS.folder(), label: t("bar.action.openFolder"), run: () => runAction("openFolder", null, entry.cwd) },
+				{ icon: ICONS.copy(), label: t("bar.action.copyId"), run: () => copy(entry.sessionId) }
+			].filter(Boolean)
+		}));
+	}
+
+	function projectItems() {
+		return data.projects.map((path) => ({
+			kind: "project",
+			icon: ICONS.folder(),
+			title: folderName(path),
+			sub: path,
+			primary: { label: t("bar.action.openFolder"), run: () => runAction("openFolder", null, path) },
+			more: [{ icon: ICONS.copy(), label: t("bar.action.copyPath"), run: () => copy(path) }]
+		}));
+	}
+
+	function helpItems() {
+		return [
+			{ key: [">"], title: t("bar.help.commands"), prefix: ">" },
+			{ key: ["@"], title: t("bar.help.projects"), prefix: "@" },
+			{ key: ["#"], title: t("bar.help.history"), prefix: "#" },
+			{ key: [t("bar.key.ctrl"), "K"], title: t("bar.help.actions") },
+			{ key: ["↑", "↓"], title: t("bar.help.move") },
+			{ key: [t("bar.key.esc")], title: t("bar.help.back") }
+		].map((entry) => ({ kind: "help", keycol: entry.key, title: entry.title, primary: { label: t("bar.action.use"), run: () => entry.prefix && setPrefix(entry.prefix), disabled: !entry.prefix }, more: [] }));
+	}
+
+	function matches(item, query) {
+		const needle = fold(query).trim();
+		if (!needle) {
+			return true;
+		}
+		const haystack = fold(item.title + " " + (item.sub || ""));
+		return needle.split(/\s+/).every((word) => haystack.includes(word));
+	}
+
+	function rank(item, query) {
+		const needle = fold(query).trim();
+		return fold(item.title).startsWith(needle) ? 0 : 1;
+	}
+
+	function groups() {
+		const query = state.query;
+		const filter = (items, limit) => items.filter((item) => matches(item, query)).sort((left, right) => rank(left, query) - rank(right, query)).slice(0, limit);
+		switch (PREFIXES[state.prefix]) {
+			case "commands": return [{ label: t("bar.group.commands"), items: filter(commands(), 50) }];
+			case "projects": return [{ label: t("bar.group.projects"), items: filter(projectItems(), 50) }];
+			case "history": return [{ label: t("bar.group.sessions"), items: filter(sessionItems(), 50) }, { label: t("bar.group.history"), items: filter(historyItems(), 80) }];
+			case "help": return [{ label: t("bar.group.help"), items: helpItems() }];
+		}
+		if (!query.trim()) {
+			return [
+				{ label: t("bar.group.sessions"), items: sessionItems() },
+				{ label: t("bar.group.recent"), items: historyItems().slice(0, 5) },
+				{ label: t("bar.group.commands"), items: commands().slice(0, 3) }
+			];
+		}
+		return [
+			{ label: t("bar.group.sessions"), items: filter(sessionItems(), 5) },
+			{ label: t("bar.group.history"), items: filter(historyItems(), 6) },
+			{ label: t("bar.group.projects"), items: filter(projectItems(), 4) },
+			{ label: t("bar.group.commands"), items: filter(commands(), 4) }
+		];
+	}
+
+	function visibleItems(list) {
+		return list.flatMap((group) => group.items);
+	}
+
+	function rowHtml(item, index, query) {
+		const selected = index === state.selected;
+		let html = "<div class=\"row" + (selected ? " selected" : "") + "\" role=\"option\" aria-selected=\"" + selected + "\" data-index=\"" + index + "\">";
+		html += item.keycol ? "<span class=\"keycol\">" + keys(item.keycol) + "</span>" : "<span class=\"ricon\">" + item.icon + "</span>";
+		html += "<span class=\"rtitle\">" + highlight(item.title, query) + "</span>";
+		if (item.sub) {
+			html += "<span class=\"rsub\">" + highlight(item.sub, query) + "</span>";
+		}
+		html += "<span class=\"rspace\"></span>";
+		if (item.meta) {
+			html += "<span class=\"racc\"><span class=\"" + (item.tone ? "status" : "meta") + "\"" + (item.tone ? " style=\"color: var(--" + item.tone + ")\"" : "") + ">" + escape(item.meta) + "</span></span>";
+		}
+		return html + "</div>";
+	}
+
+	function claudeNotice() {
+		const claude = data.claude || {};
+		const notices = {
+			missing: { text: "bar.claude.missing", action: "bar.claude.copyInstall", run: () => copy(INSTALL_COMMAND) },
+			signedOut: { text: "bar.claude.signedOut", action: "bar.claude.signIn", run: () => runAction("signIn") },
+			outdated: { text: "bar.claude.outdated", action: "bar.claude.copyUpdate", run: () => copy(UPDATE_COMMAND) }
+		};
+		return notices[claude.state] || null;
+	}
+
+	function emptyHtml(query) {
+		const glyph = state.prefix === "@" ? ICONS.folder() : state.prefix === "#" ? ICONS.clock() : ICONS.search();
+		return "<div class=\"empty\"><div class=\"glyph\">" + glyph + "</div><h2>" + escape(query.trim() ? t("bar.empty.title", { query: query.trim() }) : t("bar.empty.nothing")) + "</h2><p>" + escape(t("bar.empty.hint")) + "</p></div>";
+	}
+
+	function render() {
+		const list = groups();
+		const items = visibleItems(list);
+		state.selected = Math.max(0, Math.min(state.selected, items.length - 1));
+		const current = items[state.selected];
+		const prefixChip = state.prefix ? "<span class=\"chip\">" + ({ ">": ICONS.command(), "@": ICONS.at(), "#": ICONS.hash(), "?": ICONS.help() })[state.prefix] + "<span>" + escape(t({ ">": "bar.prefix.commands", "@": "bar.prefix.projects", "#": "bar.prefix.history", "?": "bar.prefix.help" }[state.prefix])) + "</span></span>" : "";
+		let html = "<div class=\"input\"><span class=\"lead\">" + ICONS.search() + "</span>" + prefixChip + "<input id=\"query\" type=\"text\" spellcheck=\"false\" autocomplete=\"off\" role=\"combobox\" aria-expanded=\"true\" aria-controls=\"results\" aria-label=\"" + escape(t("bar.input.label")) + "\" placeholder=\"" + escape(t(state.prefix ? "bar.input.filter" : "bar.input.placeholder")) + "\"></div><div class=\"divider\"></div>";
+		html += "<div class=\"content\" id=\"results\" role=\"listbox\">";
+		const notice = !state.prefix && claudeNotice();
+		if (notice) {
+			html += "<div class=\"notice\"><span class=\"text\">" + escape(t(notice.text)) + "</span><button class=\"btn\" data-notice>" + escape(t(notice.action)) + "</button></div>";
+		}
+		if (items.length) {
+			html += "<div class=\"list\">";
+			let index = 0;
+			for (const group of list.filter((entry) => entry.items.length)) {
+				html += "<div class=\"section\">" + escape(group.label) + "<span class=\"count\">" + group.items.length + "</span></div>";
+				for (const item of group.items) {
+					html += rowHtml(item, index++, state.query);
+				}
+			}
+			html += "</div>";
+		} else {
+			html += emptyHtml(state.query);
+		}
+		html += "</div>";
+		if (state.panel && current && current.more.length) {
+			html += "<div class=\"overlay\" role=\"menu\"><div class=\"head\">" + escape(current.title) + "</div><div class=\"list\">" + [{ icon: current.icon || ICONS.command(), label: current.primary.label }].concat(current.more).map((action, index) => "<div class=\"row" + (index === state.panelSelected ? " selected" : "") + "\" role=\"menuitem\" data-action-index=\"" + index + "\"><span class=\"ricon\">" + action.icon + "</span><span class=\"rtitle\">" + escape(action.label) + "</span><span class=\"rspace\"></span>" + (index === 0 ? keys(["↵"]) : "") + "</div>").join("") + "</div></div>";
+		}
+		const claude = data.claude || {};
+		const context = claude.version ? t("bar.footer.version", { version: claude.version.replace(/\s*\(Claude Code\)/, "") }) : t("bar.footer.noClaude");
+		html += "<div class=\"footer\"><span class=\"ctx\">" + ICONS.logo() + "<span class=\"text\">" + escape(context) + "</span></span>";
+		if (current) {
+			html += "<button class=\"act\" data-primary" + (current.primary.disabled ? " disabled" : "") + ">" + escape(current.primary.label) + keys(["↵"]) + "</button>";
+			if (current.more.length) {
+				html += "<span class=\"vsep\"></span><button class=\"act secondary\" data-panel>" + escape(t("bar.action.actions")) + keys([t("bar.key.ctrl"), "K"]) + "</button>";
+			}
+		}
+		html += "</div>";
+		const previous = document.getElementById("query");
+		const selection = previous ? [previous.selectionStart, previous.selectionEnd] : null;
+		bar.innerHTML = html;
+		const input = document.getElementById("query");
+		input.value = state.query;
+		if (selection) {
+			input.setSelectionRange(selection[0], selection[1]);
+		}
+		input.focus();
+		const selectedRow = bar.querySelector(".content .row.selected");
+		if (selectedRow) {
+			selectedRow.scrollIntoView({ block: "nearest" });
+			input.setAttribute("aria-activedescendant", "");
+		}
+	}
+
+	function currentItem() {
+		return visibleItems(groups())[state.selected];
+	}
+
+	function setPrefix(prefix) {
+		state.prefix = prefix;
+		state.query = "";
+		state.selected = 0;
+		render();
+	}
+
+	function rememberInput() {
+		const text = (state.prefix || "") + state.query.trim();
+		if (!state.query.trim()) {
+			return;
+		}
+		try {
+			const past = JSON.parse(localStorage.getItem("halo.launcher.inputs") || "[]").filter((entry) => entry !== text);
+			localStorage.setItem("halo.launcher.inputs", JSON.stringify([text].concat(past).slice(0, HISTORY_LIMIT)));
+		} catch {
+			return;
+		}
+	}
+
+	function pastInputs() {
+		try {
+			return JSON.parse(localStorage.getItem("halo.launcher.inputs") || "[]");
+		} catch {
+			return [];
+		}
+	}
+
+	function activate(item, action) {
+		const chosen = action || (item && item.primary);
+		if (!chosen || chosen.disabled) {
+			return;
+		}
+		rememberInput();
+		chosen.run();
+	}
+
+	function invoke(command, args) {
+		return tauri ? tauri.core.invoke(command, args || {}).catch(() => null) : Promise.resolve(null);
+	}
+
+	function runAction(action, target, folder) {
+		invoke("launcher_run", { action, target: target || null, folder: folder || null }).then((done) => {
+			if (done === false) {
+				shake();
+			}
+		});
+	}
+
+	function copy(text) {
+		if (navigator.clipboard) {
+			navigator.clipboard.writeText(text).then(close, shake);
+		}
+	}
+
+	function shake() {
+		bar.animate([{ transform: "translateX(0)" }, { transform: "translateX(-6px)" }, { transform: "translateX(5px)" }, { transform: "translateX(-3px)" }, { transform: "translateX(0)" }], { duration: 280, easing: "ease-out" });
+	}
+
+	function close(restore) {
+		invoke("launcher_close", { restore: restore !== false });
+	}
+
+	function move(delta) {
+		const count = visibleItems(groups()).length;
+		if (!count) {
+			return;
+		}
+		state.selected = (state.selected + delta + count) % count;
+		render();
+	}
+
+	bar.addEventListener("input", (event) => {
+		if (event.target.id !== "query") {
+			return;
+		}
+		let value = event.target.value;
+		if (!state.prefix && value.length === 1 && PREFIXES[value]) {
+			state.prefix = value;
+			value = "";
+		}
+		state.query = value;
+		state.selected = 0;
+		state.panel = false;
+		state.recall = -1;
+		render();
+	});
+
+	document.addEventListener("keydown", (event) => {
+		const item = currentItem();
+		if (event.key === "k" && event.ctrlKey) {
+			event.preventDefault();
+			if (item && item.more.length) {
+				state.panel = !state.panel;
+				state.panelSelected = 0;
+				render();
+			}
+			return;
+		}
+		if (state.panel && item) {
+			const actions = [item.primary].concat(item.more);
+			if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+				event.preventDefault();
+				state.panelSelected = (state.panelSelected + (event.key === "ArrowDown" ? 1 : -1) + actions.length) % actions.length;
+				render();
+			} else if (event.key === "Enter") {
+				event.preventDefault();
+				activate(item, actions[state.panelSelected]);
+			} else if (event.key === "Escape") {
+				event.preventDefault();
+				state.panel = false;
+				render();
+			}
+			return;
+		}
+		if (event.key === "ArrowDown") {
+			event.preventDefault();
+			move(1);
+		} else if (event.key === "ArrowUp") {
+			event.preventDefault();
+			const past = pastInputs();
+			if ((!state.query && !state.prefix && state.recall === -1 && state.selected === 0) || state.recall >= 0) {
+				if (!past.length) {
+					return;
+				}
+				state.recall = Math.min(state.recall + 1, past.length - 1);
+				const entry = past[state.recall];
+				state.prefix = PREFIXES[entry[0]] ? entry[0] : null;
+				state.query = state.prefix ? entry.slice(1) : entry;
+				state.selected = 0;
+				render();
+			} else {
+				move(-1);
+			}
+		} else if (event.key === "Enter") {
+			event.preventDefault();
+			activate(item);
+		} else if (event.key === "Escape") {
+			event.preventDefault();
+			if (state.query) {
+				state.query = "";
+				state.recall = -1;
+				render();
+			} else if (state.prefix) {
+				setPrefix(null);
+			} else {
+				close(true);
+			}
+		} else if (event.key === "Backspace" && !state.query && state.prefix) {
+			event.preventDefault();
+			setPrefix(null);
+		}
+	});
+
+	bar.addEventListener("mousemove", (event) => {
+		const row = event.target.closest(".content .row[data-index]");
+		if (row && Number(row.dataset.index) !== state.selected) {
+			state.selected = Number(row.dataset.index);
+			const previous = bar.querySelector(".content .row.selected");
+			if (previous) {
+				previous.classList.remove("selected");
+				previous.setAttribute("aria-selected", "false");
+			}
+			row.classList.add("selected");
+			row.setAttribute("aria-selected", "true");
+		}
+	});
+
+	bar.addEventListener("click", (event) => {
+		const item = currentItem();
+		const actionRow = event.target.closest("[data-action-index]");
+		if (actionRow && item) {
+			activate(item, [item.primary].concat(item.more)[Number(actionRow.dataset.actionIndex)]);
+			return;
+		}
+		if (event.target.closest("[data-notice]")) {
+			const notice = claudeNotice();
+			if (notice) {
+				notice.run();
+			}
+			return;
+		}
+		if (event.target.closest("[data-panel]")) {
+			state.panel = !state.panel;
+			state.panelSelected = 0;
+			render();
+			return;
+		}
+		if (event.target.closest("[data-primary]")) {
+			activate(item);
+			return;
+		}
+		const row = event.target.closest(".content .row[data-index]");
+		if (row) {
+			state.selected = Number(row.dataset.index);
+			activate(currentItem());
+		}
+	});
+
+	async function open() {
+		state = fresh();
+		const fetched = await invoke("launcher_data");
+		if (fetched) {
+			data = fetched;
+		}
+		render();
+	}
+
+	window.HaloLauncher = {
+		state: () => ({ query: state.query, prefix: state.prefix, selected: state.selected, panel: state.panel, items: visibleItems(groups()).length }),
+		load(value) {
+			data = value;
+			state = fresh();
+			render();
+		}
+	};
+
+	document.fonts.ready.then(async () => {
+		if (tauri) {
+			const info = await invoke("locale_info");
+			tr = await loadTranslator([info ? info.language : navigator.language]);
+			document.documentElement.lang = tr.language;
+			tauri.event.listen("halo://language", async (event) => {
+				tr = await loadTranslator([event.payload.language]);
+				document.documentElement.lang = tr.language;
+				render();
+			});
+			tauri.event.listen("launcher://open", open);
+			render();
+		} else {
+			tr = await loadTranslator([params.get("lang"), navigator.language]);
+			document.documentElement.lang = tr.language;
+			if (window.HaloLauncherDemo) {
+				window.HaloLauncherDemo.start(window.HaloLauncher, params);
+			}
+		}
+		window.__ready = true;
+	});
+})();

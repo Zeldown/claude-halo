@@ -21,23 +21,23 @@ use crate::platform;
 
 const WINDOW_WIDTH: f64 = 720.0;
 const WINDOW_HEIGHT: f64 = 600.0;
-const LABEL: &str = "island";
+pub(crate) const LABEL: &str = "island";
 const PUBLISH_EVERY_MS: u64 = 250;
 const PEEK_HALF_WIDTH: f64 = 120.0;
 const REPOSITORY: &str = "https://github.com/Zeldown/claude-halo";
-const BROWSER_ARGUMENTS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,Translate,msEdgeTranslate,AutofillServerCommunication,OptimizationHints,MediaRouter,SpareRendererForSitePerProcess --disable-extensions --disable-sync --disable-background-networking --disable-component-update --no-first-run --renderer-process-limit=1 --disk-cache-size=1";
+pub(crate) const BROWSER_ARGUMENTS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,Translate,msEdgeTranslate,AutofillServerCommunication,OptimizationHints,MediaRouter,SpareRendererForSitePerProcess --disable-extensions --disable-sync --disable-background-networking --disable-component-update --no-first-run --renderer-process-limit=1 --disk-cache-size=1";
 
 #[derive(Clone, Serialize)]
-struct Payload {
-	snapshot: halo_core::view::Snapshot,
+pub(crate) struct Payload {
+	pub(crate) snapshot: halo_core::view::Snapshot,
 	surface: Surface,
 }
 
 #[derive(Default)]
-struct Shared {
-	latest: Mutex<Option<Payload>>,
+pub(crate) struct Shared {
+	pub(crate) latest: Mutex<Option<Payload>>,
 	engine: Mutex<Option<Sender<Input>>>,
-	fullscreen: AtomicBool,
+	pub(crate) fullscreen: AtomicBool,
 	shown: AtomicBool,
 	pending: AtomicBool,
 	suspended: AtomicBool,
@@ -48,7 +48,7 @@ struct Shared {
 }
 
 #[cfg(windows)]
-fn set_webview_active(window: &WebviewWindow, active: bool) {
+pub(crate) fn set_webview_active(window: &WebviewWindow, active: bool) {
 	use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2_19, ICoreWebView2_3, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL};
 	use webview2_com::TrySuspendCompletedHandler;
 	use windows_core::Interface;
@@ -76,7 +76,7 @@ fn set_webview_active(window: &WebviewWindow, active: bool) {
 }
 
 #[cfg(not(windows))]
-fn set_webview_active(_window: &WebviewWindow, _active: bool) {}
+pub(crate) fn set_webview_active(_window: &WebviewWindow, _active: bool) {}
 
 fn wake_webview(app: &AppHandle, shared: &Shared) {
 	if shared.suspended.swap(false, Ordering::SeqCst) {
@@ -144,6 +144,10 @@ fn shape(window: WebviewWindow, shared: State<'_, Arc<Shared>>, width: f64, heig
 
 #[tauri::command]
 fn focus_session(shared: State<'_, Arc<Shared>>, session_id: String) -> bool {
+	focus_session_id(&shared, &session_id)
+}
+
+pub(crate) fn focus_session_id(shared: &Shared, session_id: &str) -> bool {
 	let session = shared.latest.lock().ok().and_then(|latest| latest.as_ref().and_then(|payload| payload.snapshot.sessions.iter().find(|session| session.id == session_id).cloned()));
 	match session {
 		Some(session) if session.wsl.is_some() => native::focus_named("WindowsTerminal.exe"),
@@ -259,6 +263,16 @@ fn peek_zone(window: WebviewWindow, active: bool) {
 		(true, Some(handle)) => native::set_peek(handle, (PEEK_HALF_WIDTH * window.scale_factor().unwrap_or(1.0)).round() as i32),
 		_ => native::clear_peek(),
 	}
+}
+
+pub(crate) fn pause_notifications(app: &AppHandle, until: i64) -> bool {
+	let mut settings = locale::settings();
+	settings.quiet_until = until;
+	if locale::save(&settings).is_err() {
+		return false;
+	}
+	let _ = app.emit("halo://settings", &settings_report(false));
+	true
 }
 
 #[tauri::command]
@@ -411,7 +425,7 @@ pub fn run(demo: bool) -> i32 {
 	shared.game_follow_only.store(locale::settings().game_follow_only, Ordering::SeqCst);
 	let result = tauri::Builder::default()
 		.manage(shared.clone())
-		.invoke_handler(tauri::generate_handler![ready, shape, focus_session, answer, keyboard, locale_info, set_language, settings_info, set_setting, open_repository, answer_keys, peek_zone, plugin_action, plugin_locales])
+		.invoke_handler(tauri::generate_handler![ready, shape, focus_session, answer, keyboard, locale_info, set_language, settings_info, set_setting, open_repository, answer_keys, peek_zone, plugin_action, plugin_locales, crate::launcher::launcher_data, crate::launcher::launcher_close, crate::launcher::launcher_run, crate::launcher::claude_status, crate::launcher::claude_help])
 		.setup(move |app| {
 			let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(if demo { "index.html?live-demo".into() } else { "index.html".into() }))
 				.title("Claude Halo")
@@ -432,6 +446,10 @@ pub fn run(demo: bool) -> i32 {
 				native::prepare(handle);
 				native::set_region(handle, 0, 0, 0, 0, 0);
 			}
+			crate::launcher::create(app)?;
+			if let Some(handle) = hwnd(&window) {
+				crate::launcher::register_shortcut(app.handle(), handle);
+			}
 			let handle = app.handle().clone();
 			let events = shared.clone();
 			native::listen(move |event| {
@@ -441,6 +459,11 @@ pub fn run(demo: bool) -> i32 {
 				match event {
 					NativeEvent::Hotkey => {
 						let _ = handle.emit("halo://pin", ());
+					}
+					NativeEvent::Launcher => {
+						let target = handle.clone();
+						let shared = events.clone();
+						let _ = handle.run_on_main_thread(move || crate::launcher::toggle(&target, &shared));
 					}
 					NativeEvent::Peek => {
 						wake_webview(&handle, &events);

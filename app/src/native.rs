@@ -8,6 +8,7 @@ pub enum NativeEvent {
 	Foreground,
 	AnswerKey(u8),
 	Peek,
+	Launcher,
 }
 
 static SINK: OnceLock<Box<dyn Fn(NativeEvent) + Send + Sync>> = OnceLock::new();
@@ -45,6 +46,7 @@ mod imp {
 	const SUBCLASS_ID: usize = 0x4841_4c4f;
 	const HOTKEY_ID: i32 = 0x4841;
 	const ANSWER_BASE: i32 = 0x4900;
+	const LAUNCHER_ID: i32 = 0x4842;
 	const PBT_APMRESUMEAUTOMATIC: usize = 0x12;
 	const MONITORINFOF_PRIMARY: u32 = 1;
 
@@ -64,6 +66,7 @@ mod imp {
 	unsafe extern "system" fn subclass(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM, _id: usize, _data: usize) -> LRESULT {
 		match message {
 			WM_HOTKEY if wparam == HOTKEY_ID as usize => emit(NativeEvent::Hotkey),
+			WM_HOTKEY if wparam == LAUNCHER_ID as usize => emit(NativeEvent::Launcher),
 			WM_HOTKEY if (ANSWER_BASE..=ANSWER_BASE + 10).contains(&(wparam as i32)) => emit(NativeEvent::AnswerKey((wparam as i32 - ANSWER_BASE) as u8)),
 			WM_DISPLAYCHANGE | WM_DPICHANGED | WM_SETTINGCHANGE => emit(NativeEvent::DisplayChanged),
 			WM_POWERBROADCAST if wparam == PBT_APMRESUMEAUTOMATIC => emit(NativeEvent::Resumed),
@@ -239,6 +242,33 @@ mod imp {
 			RegisterHotKey(hwnd, HOTKEY_ID, previous_modifiers | MOD_NOREPEAT, previous_key);
 			false
 		}
+	}
+
+	pub fn set_launcher_hotkey(hwnd: *mut c_void, shortcut: &str) -> bool {
+		let Some((modifiers, key)) = parse_shortcut(shortcut) else {
+			return false;
+		};
+		unsafe {
+			UnregisterHotKey(hwnd as HWND, LAUNCHER_ID);
+			RegisterHotKey(hwnd as HWND, LAUNCHER_ID, modifiers | MOD_NOREPEAT, key) != 0
+		}
+	}
+
+	pub fn foreground_window() -> *mut c_void {
+		unsafe { GetForegroundWindow() }
+	}
+
+	pub fn center_of(window: *mut c_void) -> Option<(i32, i32)> {
+		let mut rect = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+		if window.is_null() || unsafe { GetWindowRect(window as HWND, &mut rect) } == 0 {
+			let mut point = POINT { x: 0, y: 0 };
+			return (unsafe { GetCursorPos(&mut point) } != 0).then_some((point.x, point.y));
+		}
+		Some(((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2))
+	}
+
+	pub fn activate(window: *mut c_void) -> bool {
+		!window.is_null() && unsafe { IsWindow(window as HWND) } != 0 && bring_to_front(window as HWND)
 	}
 
 	pub fn chime() {
@@ -455,6 +485,22 @@ mod imp {
 
 	pub fn chime() {}
 
+	pub fn set_launcher_hotkey(_hwnd: *mut c_void, _shortcut: &str) -> bool {
+		false
+	}
+
+	pub fn foreground_window() -> *mut c_void {
+		std::ptr::null_mut()
+	}
+
+	pub fn center_of(_window: *mut c_void) -> Option<(i32, i32)> {
+		None
+	}
+
+	pub fn activate(_window: *mut c_void) -> bool {
+		false
+	}
+
 	pub fn focus_process(_pid: u32) -> bool {
 		false
 	}
@@ -464,7 +510,7 @@ mod imp {
 	}
 }
 
-pub use imp::{chime, clear_peek, focus_named, focus_process, fullscreen_on_primary, open_url, parse_modifiers, parse_shortcut, prepare, set_answer_keys, set_hotkey, set_peek, set_keyboard, set_region, show, single_instance};
+pub use imp::{activate, center_of, chime, clear_peek, foreground_window, set_launcher_hotkey, focus_named, focus_process, fullscreen_on_primary, open_url, parse_modifiers, parse_shortcut, prepare, set_answer_keys, set_hotkey, set_peek, set_keyboard, set_region, show, single_instance};
 
 pub fn listen(sink: impl Fn(NativeEvent) + Send + Sync + 'static) {
 	let _ = SINK.set(Box::new(sink));

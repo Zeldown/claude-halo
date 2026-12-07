@@ -20,10 +20,12 @@ pub struct Settings {
 	pub compact_mode: String,
 	pub hold_seconds: u32,
 	pub pin_shortcut: String,
+	pub launcher_shortcut: String,
 	pub wsl: Vec<WslInstall>,
 }
 
 pub const DEFAULT_SHORTCUT: &str = "Ctrl+Alt+Space";
+pub const DEFAULT_LAUNCHER_SHORTCUT: &str = "Alt+Space";
 pub const DEFAULT_ANSWER_MODIFIERS: &str = "Ctrl+Alt";
 
 impl Settings {
@@ -32,6 +34,14 @@ impl Settings {
 			DEFAULT_ANSWER_MODIFIERS
 		} else {
 			&self.answer_modifiers
+		}
+	}
+
+	pub fn launcher_shortcut(&self) -> &str {
+		if self.launcher_shortcut.is_empty() {
+			DEFAULT_LAUNCHER_SHORTCUT
+		} else {
+			&self.launcher_shortcut
 		}
 	}
 

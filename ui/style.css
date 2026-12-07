@@ -130,3 +130,7 @@ body.demo.light #caption { color: rgba(0, 0, 0, 0.6); }
 .key-choice { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 8px 0 4px; border: none; border-radius: 8px; background: var(--surface); cursor: pointer; font-family: inherit; }
 .key-choice:hover { background: rgba(255, 255, 255, 0.12); }
 .key-choice .meta { margin-left: 4px; color: var(--text); }
+.pill.claude { padding: 0 6px 0 14px; gap: 4px; }
+.pill.claude > * { flex: none; }
+.claude-action { display: inline-flex; align-items: center; gap: 10px; border: none; background: transparent; color: var(--text); font: inherit; cursor: pointer; padding: 0; height: 38px; }
+.claude-action .title { white-space: nowrap; }

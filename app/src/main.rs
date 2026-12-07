@@ -3,6 +3,7 @@
 mod cli;
 mod engine;
 mod gui;
+mod launcher;
 mod locale;
 mod native;
 mod platform;

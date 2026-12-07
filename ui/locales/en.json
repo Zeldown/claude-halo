@@ -284,7 +284,8 @@
 		"answerKeys": "Answer keys",
 		"answerKeysHint": "With 1 to 9 to choose, Enter to confirm a multiple choice, Esc to answer in the terminal. Only active while a request is shown.",
 		"gameSound": "Sound in games",
-		"gameSoundHint": "A discreet sound when a request arrives in fullscreen. Useful in exclusive fullscreen, where the island cannot show: answer with the keys then."
+		"gameSoundHint": "A discreet sound when a request arrives in fullscreen. Useful in exclusive fullscreen, where the island cannot show: answer with the keys then.",
+		"claude": "Claude Code"
 	},
 	"handback": {
 		"agent": "An agent's request: answer in the terminal.",
@@ -293,5 +294,95 @@
 		"game": "Handed back to the terminal when the game started.",
 		"timeout": "Time is up: the question went back to the terminal.",
 		"terminal": "Handed back to the terminal."
+	},
+	"bar": {
+		"input": {
+			"label": "Search or launch",
+			"placeholder": "Search sessions, projects, commands…",
+			"filter": "Filter…"
+		},
+		"prefix": {
+			"commands": "Commands",
+			"projects": "Projects",
+			"history": "Sessions",
+			"help": "Help"
+		},
+		"group": {
+			"sessions": "Running sessions",
+			"recent": "Recent",
+			"history": "History",
+			"projects": "Projects",
+			"commands": "Commands",
+			"help": "Prefixes and shortcuts"
+		},
+		"session": {
+			"waiting": "Waiting for you",
+			"agents": {
+				"one": "{count} agent",
+				"other": "{count} agents"
+			}
+		},
+		"command": {
+			"settings": "Halo settings",
+			"settingsHint": "opens the settings in the island",
+			"pin": "Pin the island",
+			"pinHint": "keeps it open in full",
+			"pause": "Pause notifications for 1 h",
+			"pauseHint": "questions still show",
+			"resume": "Resume notifications",
+			"resumeHint": "ends the pause"
+		},
+		"action": {
+			"run": "Run",
+			"terminal": "Bring the terminal back",
+			"resume": "Resume in a terminal",
+			"openFolder": "Open the folder",
+			"copyId": "Copy the ID",
+			"copyPath": "Copy the path",
+			"use": "Use",
+			"actions": "Actions"
+		},
+		"help": {
+			"commands": "Halo commands",
+			"projects": "Projects",
+			"history": "Sessions and conversation history",
+			"actions": "Actions for the selected item",
+			"move": "Move through the list",
+			"back": "Step back, then close"
+		},
+		"key": {
+			"ctrl": "Ctrl",
+			"esc": "Esc"
+		},
+		"claude": {
+			"missing": "Claude Code is not installed: install it to resume your sessions.",
+			"copyInstall": "Copy the install command",
+			"signedOut": "Claude Code is not signed in to your account.",
+			"signIn": "Sign in from a terminal",
+			"outdated": "Your Claude Code version is too old for Halo.",
+			"copyUpdate": "Copy “claude update”"
+		},
+		"empty": {
+			"title": "No results for “{query}”",
+			"nothing": "Nothing to show yet",
+			"hint": "Type “?” to see the prefixes and shortcuts."
+		},
+		"footer": {
+			"version": "Claude Code {version} · Windows",
+			"noClaude": "Claude Code not found"
+		}
+	},
+	"claudeCode": {
+		"install": "Install Claude Code",
+		"signIn": "Sign in to Claude Code",
+		"update": "Update Claude Code",
+		"dismiss": "Close",
+		"ready": "Installed · {version} · signed in",
+		"missing": "Not installed",
+		"signedOut": "Installed · {version} · signed out",
+		"outdated": "Version {version} is too old",
+		"installAction": "See how to install it",
+		"signInAction": "Sign in from a terminal",
+		"updateAction": "Update from a terminal"
 	}
 }

@@ -15,6 +15,7 @@
 		pluginAlert: { w: 500, h: 0, r: 26, bounce: true },
 		pluginNotice: { w: 320, h: 38, r: 19 },
 		mini: { w: 0, h: 38, r: 19 },
+		claude: { w: 0, h: 38, r: 19 },
 		settings: { w: 600, h: 0, r: 28 }
 	};
 

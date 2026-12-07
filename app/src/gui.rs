@@ -109,6 +109,7 @@ fn place(window: &WebviewWindow) {
 
 #[tauri::command]
 fn ready(app: AppHandle, window: WebviewWindow, shared: State<'_, Arc<Shared>>) {
+	let _ = crate::launcher::create_window(&app);
 	let payload = shared.latest.lock().ok().and_then(|latest| latest.clone());
 	let hidden = payload.as_ref().is_none_or(|payload| payload.surface == Surface::Hidden);
 	if let Some(payload) = payload {
@@ -446,7 +447,7 @@ pub fn run(demo: bool) -> i32 {
 				native::prepare(handle);
 				native::set_region(handle, 0, 0, 0, 0, 0);
 			}
-			crate::launcher::create(app)?;
+			crate::launcher::setup(app);
 			if let Some(handle) = hwnd(&window) {
 				crate::launcher::register_shortcut(app.handle(), handle);
 			}

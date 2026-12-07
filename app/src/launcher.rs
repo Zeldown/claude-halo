@@ -68,25 +68,7 @@ pub struct LauncherData {
 	now: i64,
 }
 
-pub fn create(app: &tauri::App) -> tauri::Result<()> {
-	let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("launcher.html".into()))
-		.title("Claude Halo")
-		.transparent(true)
-		.decorations(false)
-		.shadow(false)
-		.resizable(false)
-		.always_on_top(true)
-		.skip_taskbar(true)
-		.visible(false)
-		.inner_size(WIDTH, HEIGHT)
-		.additional_browser_args(gui::BROWSER_ARGUMENTS)
-		.build()?;
-	let handle = app.handle().clone();
-	window.on_window_event(move |event| {
-		if let WindowEvent::Focused(false) = event {
-			hide(&handle, false);
-		}
-	});
+pub fn setup(app: &tauri::App) {
 	app.manage(Arc::new(Launcher::default()));
 	let launcher = app.state::<Arc<Launcher>>().inner().clone();
 	let watcher = app.handle().clone();
@@ -101,6 +83,31 @@ pub fn create(app: &tauri::App) -> tauri::Result<()> {
 			thread::sleep(CLAUDE_REFRESH);
 		}
 	});
+}
+
+pub fn create_window(app: &AppHandle) -> tauri::Result<()> {
+	if app.get_webview_window(LABEL).is_some() {
+		return Ok(());
+	}
+	let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("launcher.html".into()))
+		.title("Claude Halo")
+		.transparent(true)
+		.decorations(false)
+		.shadow(false)
+		.resizable(false)
+		.always_on_top(true)
+		.skip_taskbar(true)
+		.visible(false)
+		.inner_size(WIDTH, HEIGHT)
+		.additional_browser_args(gui::BROWSER_ARGUMENTS)
+		.build()?;
+	let handle = app.clone();
+	window.on_window_event(move |event| {
+		if let WindowEvent::Focused(false) = event {
+			hide(&handle, false);
+		}
+	});
+	gui::set_webview_active(&window, false);
 	Ok(())
 }
 

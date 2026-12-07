@@ -79,6 +79,56 @@ if (mode === "stills") {
 		console.log(file, info);
 		index++;
 	}
+} else if (mode === "interact") {
+	rmSync(join(output, "frames"), { recursive: true, force: true });
+	mkdirSync(join(output, "frames"), { recursive: true });
+	const geometry = [];
+	let index = 0;
+	const record = async (label, duration) => {
+		const end = Date.now() + duration;
+		while (Date.now() < end) {
+			const before = await evaluate("JSON.stringify(window.HaloIsland.state())");
+			const file = String(index).padStart(5, "0") + ".png";
+			await shot(join(output, "frames", file));
+			const after = await evaluate("JSON.stringify(window.HaloIsland.state())");
+			geometry.push(Object.assign(JSON.parse(after), { file, label, settled: before === after, background: current, scale: currentScale }));
+			index++;
+		}
+	};
+	const center = async (selector) => JSON.parse(await evaluate("(() => { const element = document.querySelector(" + JSON.stringify(selector) + "); if (!element) { return 'null'; } const box = element.getBoundingClientRect(); return JSON.stringify({ x: box.left + box.width / 2, y: box.top + box.height / 2 }); })()"));
+	const mouse = (type, point) => send("Input.dispatchMouseEvent", { type, x: point.x, y: point.y, button: type === "mouseMoved" ? "none" : "left", clickCount: type === "mouseMoved" ? 0 : 1 });
+	const click = async (selector) => {
+		const point = await center(selector);
+		if (point) {
+			await mouse("mouseMoved", point);
+			await mouse("mousePressed", point);
+			await mouse("mouseReleased", point);
+		}
+	};
+	let current = "";
+	let currentScale = 1;
+	for (const scale of [1, 1.75]) {
+		for (const background of ["#000000", "#1C1C1E", "#F2F2F2"]) {
+			current = background;
+			currentScale = scale;
+			await open(page + "?state=compact" + language, 900, 640, scale);
+			await evaluate("document.body.style.setProperty('--desktop', '" + background + "'); true");
+			await record("compact", 300);
+			const pill = await center("#island");
+			await mouse("mouseMoved", pill);
+			await record("hover", 900);
+			await click("#island [data-toggle]");
+			await record("pin", 1200);
+			await click("#island [data-action=settings]");
+			await record("settings", 1200);
+			await click("#island [data-action=back]");
+			await record("back", 1200);
+			await mouse("mouseMoved", { x: 20, y: 600 });
+			await record("leave", 1200);
+		}
+	}
+	writeFileSync(join(output, "geometry.json"), JSON.stringify(geometry));
+	console.log("frames", index);
 } else if (mode === "phase") {
 	await open(page + "?state=tree" + language, 900, 900, 1);
 	const result = await evaluate(`new Promise((done) => {

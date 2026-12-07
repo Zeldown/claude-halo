@@ -24,6 +24,7 @@ const DELIVERY_TIMEOUT: Duration = Duration::from_millis(1500);
 const TAP_TIMEOUT: Duration = Duration::from_millis(300);
 const CONNECT_RETRIES: usize = 8;
 const PIPE_BUSY: i32 = 231;
+const AGENTS_SCAN_MS: i64 = 3_000;
 const STDIN_LIMIT: u64 = 8 * 1024 * 1024;
 
 pub fn install_dir() -> PathBuf {
@@ -288,6 +289,18 @@ pub fn run_loop(answers: bool, on_ready: impl FnOnce(mpsc::Sender<Input>), mut o
 			Some(watcher)
 		})
 		.collect();
+	let agents_sender = sender.clone();
+	let mut agents_watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+		if event.is_ok_and(|event| event.paths.iter().any(|path| path.components().any(|part| part.as_os_str() == "subagents"))) {
+			let _ = agents_sender.send(Input::AgentsChanged);
+		}
+	})
+	.ok();
+	if let Some(watcher) = agents_watcher.as_mut() {
+		for directory in config_dirs() {
+			let _ = notify::Watcher::watch(watcher, &directory.join("projects"), notify::RecursiveMode::Recursive);
+		}
+	}
 	let mut engine = Engine::new(token, config_dirs(), sender, answers);
 	let now = now_ms();
 	engine.start(now);
@@ -296,20 +309,40 @@ pub fn run_loop(answers: bool, on_ready: impl FnOnce(mpsc::Sender<Input>), mut o
 	}
 	engine.tick(now);
 	on_change(&engine, now);
+	let mut last_agents_scan = 0i64;
+	let mut agents_pending = false;
 	loop {
 		let now = now_ms();
+		if agents_pending && now - last_agents_scan >= AGENTS_SCAN_MS {
+			last_agents_scan = now;
+			agents_pending = false;
+			if engine.ingest(Input::AgentsChanged, now) {
+				on_change(&engine, now);
+			}
+		}
 		if data.join("spool.jsonl").exists() || data.join("spool.1.jsonl").exists() {
 			for spooled in wire::spool_drain(&data) {
 				engine.ingest(Input::Envelope(spooled, None), now);
 			}
 		}
-		let input = match engine.deadline() {
+		let deadline = if agents_pending { Some(engine.deadline().map_or(last_agents_scan + AGENTS_SCAN_MS, |deadline| deadline.min(last_agents_scan + AGENTS_SCAN_MS))) } else { engine.deadline() };
+		let input = match deadline {
 			Some(deadline) => receiver.recv_timeout(Duration::from_millis((deadline - now).clamp(0, 3_600_000) as u64 + 1)),
 			None => receiver.recv().map_err(|_| RecvTimeoutError::Disconnected),
 		};
 		let now = now_ms();
-		let _ = &watchers;
+		let _ = (&watchers, &agents_watcher);
 		let changed = match input {
+			Ok(Input::AgentsChanged) => {
+				if now - last_agents_scan < AGENTS_SCAN_MS {
+					agents_pending = true;
+					false
+				} else {
+					last_agents_scan = now;
+					agents_pending = false;
+					engine.ingest(Input::AgentsChanged, now)
+				}
+			}
 			Ok(input) => engine.ingest(input, now) | engine.tick(now),
 			Err(RecvTimeoutError::Timeout) => engine.tick(now),
 			Err(RecvTimeoutError::Disconnected) => return Ok(()),
@@ -419,6 +452,13 @@ fn install_plugin(source: &str, expected: Option<&str>, assume_yes: bool) -> i32
 			locale::warn("extensions.invalid", &[("error", &error)]);
 			1
 		}
+	}
+}
+
+pub fn toggle_pin() -> i32 {
+	match wire::deliver(&wire::pipe_name(), &envelope(EnvelopeKind::Control, serde_json::json!({ "pin": "toggle" }), false)) {
+		Ok(_) => 0,
+		Err(_) => 1,
 	}
 }
 

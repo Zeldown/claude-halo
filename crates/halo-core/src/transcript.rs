@@ -368,6 +368,98 @@ pub fn apply(model: &mut Model, config_dir: &str, timed: &TimedSignal) -> bool {
 	}
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct BackgroundAgent {
+	pub id: String,
+	pub kind: String,
+	pub description: Option<String>,
+	pub parent_id: Option<String>,
+	pub started_at: i64,
+	pub last_at: i64,
+	pub tool: Option<(String, Option<String>)>,
+	pub waiting: bool,
+	pub finished: bool,
+}
+
+fn modified_or_created(path: &Path, created: bool) -> Option<i64> {
+	let metadata = fs::metadata(path).ok()?;
+	let time = if created { metadata.created().ok()? } else { metadata.modified().ok()? };
+	time.duration_since(std::time::UNIX_EPOCH).ok().map(|duration| duration.as_millis() as i64)
+}
+
+pub fn background_agents(subagents_dir: &Path, now: i64, active_within: i64) -> Vec<BackgroundAgent> {
+	let mut agents = Vec::new();
+	let Ok(directory) = fs::read_dir(subagents_dir) else {
+		return agents;
+	};
+	for item in directory.flatten() {
+		let path = item.path();
+		let Some(id) = path.file_name().and_then(|name| name.to_str()).and_then(|name| name.strip_prefix("agent-")).and_then(|rest| rest.strip_suffix(".meta.json")).map(str::to_owned) else {
+			continue;
+		};
+		let transcript = subagents_dir.join(format!("agent-{id}.jsonl"));
+		let Some(last_at) = modified_or_created(&transcript, false) else {
+			continue;
+		};
+		if now - last_at > active_within {
+			continue;
+		}
+		let Some(meta) = fs::read_to_string(&path).ok().and_then(|text| serde_json::from_str::<Value>(&text).ok()) else {
+			continue;
+		};
+		let (tool, waiting) = last_activity(&transcript);
+		agents.push(BackgroundAgent {
+			kind: meta.get("agentType").and_then(Value::as_str).unwrap_or("agent").to_owned(),
+			description: meta.get("description").and_then(Value::as_str).map(str::to_owned),
+			parent_id: meta.get("parentAgentId").and_then(Value::as_str).map(str::to_owned),
+			started_at: modified_or_created(&path, true).unwrap_or(last_at),
+			last_at,
+			tool,
+			waiting,
+			finished: meta.get("finished").and_then(Value::as_bool) == Some(true),
+			id,
+		});
+	}
+	agents
+}
+
+fn last_activity(path: &Path) -> (Option<(String, Option<String>)>, bool) {
+	let mut cursor = TranscriptCursor::from_tail(path, 16_384);
+	let Ok(records) = cursor.read_new() else {
+		return (None, false);
+	};
+	let mut tool = None;
+	let mut waiting = false;
+	for record in records.iter().rev() {
+		let blocks = record.pointer("/message/content").and_then(Value::as_array).cloned().unwrap_or_default();
+		match record.get("type").and_then(Value::as_str) {
+			Some("assistant") => {
+				if let Some(block) = blocks.iter().rev().find(|block| block.get("type").and_then(Value::as_str) == Some("tool_use")) {
+					let name = block.get("name").and_then(Value::as_str).unwrap_or("").to_owned();
+					let input = block.get("input");
+					let detail = input.and_then(|input| input.get("description")).and_then(Value::as_str).map(str::to_owned).or_else(|| crate::model::tool_detail(&name, input));
+					waiting = waiting || matches!(name.as_str(), "Agent" | "Task" | "SendMessage") || input.and_then(|input| input.get("run_in_background")).and_then(Value::as_bool) == Some(true);
+					tool = Some((name, detail));
+				}
+				break;
+			}
+			Some("user") => {
+				let launched = blocks.iter().any(|block| {
+					block.get("type").and_then(Value::as_str) == Some("tool_result") && {
+						let text = block_text(block.get("content")).to_lowercase();
+						text.contains("launched") || text.contains("running in background") || text.contains("in the background")
+					}
+				});
+				if launched {
+					waiting = true;
+				}
+			}
+			_ => {}
+		}
+	}
+	(tool, waiting)
+}
+
 pub fn last_turn_interrupted(path: &Path) -> Option<bool> {
 	let mut cursor = TranscriptCursor::from_tail(path, 65_536);
 	let records = cursor.read_new().ok()?;

@@ -21,6 +21,7 @@ use crate::platform;
 const BACKFILL_WINDOW: u64 = 2 * 1024 * 1024;
 const HOLD_MS: i64 = 90_000;
 const NOTICE_MS: i64 = 4_000;
+const BACKGROUND_ACTIVE_MS: i64 = 15 * 60_000;
 
 pub enum Input {
 	Envelope(Envelope, Option<Responder>),
@@ -29,6 +30,7 @@ pub enum Input {
 	ReleaseAll,
 	SetAnswers(bool),
 	RegistryChanged(PathBuf),
+	AgentsChanged,
 	PluginItems { plugin: String, name: String, priority: i32, items: Vec<Item> },
 	PluginNotice { plugin: String, name: String, notice: Value },
 	Refresh,
@@ -52,11 +54,16 @@ pub struct Engine {
 	plugins: BTreeMap<String, Vec<PluginItem>>,
 	notices: Vec<Notice>,
 	reload_plugins: Cell<bool>,
+	toggle_pin: Cell<bool>,
 }
 
 impl Engine {
 	pub fn new(token: String, config_dirs: Vec<PathBuf>, sender: Sender<Input>, answers: bool) -> Engine {
-		Engine { model: Model::new(), presence: Presence::new(), token, config_dirs, waiting: HashMap::new(), watched: HashSet::new(), sender, answers, plugins: BTreeMap::new(), notices: Vec::new(), reload_plugins: Cell::new(false) }
+		Engine { model: Model::new(), presence: Presence::new(), token, config_dirs, waiting: HashMap::new(), watched: HashSet::new(), sender, answers, plugins: BTreeMap::new(), notices: Vec::new(), reload_plugins: Cell::new(false), toggle_pin: Cell::new(false) }
+	}
+
+	pub fn take_pin_toggle(&self) -> bool {
+		self.toggle_pin.replace(false)
 	}
 
 	pub fn take_plugin_reload(&self) -> bool {
@@ -73,6 +80,7 @@ impl Engine {
 			self.backfill(&directory, now);
 			self.rescan(&directory, now);
 		}
+		self.refresh_background(now);
 		self.presence.update(self.model.live_sessions(), now);
 	}
 
@@ -107,6 +115,7 @@ impl Engine {
 				self.rescan(&config_dir, now);
 				true
 			}
+			Input::AgentsChanged => self.refresh_background(now),
 			Input::Refresh => true,
 		};
 		self.release_resolved();
@@ -174,6 +183,9 @@ impl Engine {
 				if envelope.payload.get("reload").and_then(Value::as_str) == Some("plugins") {
 					self.reload_plugins.set(true);
 				}
+				if envelope.payload.get("pin").is_some() {
+					self.toggle_pin.set(true);
+				}
 				true
 			}
 			EnvelopeKind::Hook => {
@@ -235,6 +247,21 @@ impl Engine {
 		}
 		let settings = fs::read_to_string(config_dir.join("settings.json")).unwrap_or_default();
 		changed |= self.model.set_hooks_missing(&key, !halo_core::install::is_installed(&settings) || halo_core::install::hooks_disabled(&settings));
+		changed
+	}
+
+	pub fn refresh_background(&mut self, now: i64) -> bool {
+		let targets: Vec<(String, PathBuf)> = self
+			.model
+			.sessions()
+			.filter(|session| session.is_live() && halo_core::install::wsl_distro(&session.config_dir).is_none())
+			.filter_map(|session| session.transcript_path.as_ref().map(|path| (session.id.clone(), Path::new(path).with_extension("").join("subagents"))))
+			.collect();
+		let mut changed = false;
+		for (session_id, directory) in targets {
+			let agents = halo_core::transcript::background_agents(&directory, now, BACKGROUND_ACTIVE_MS);
+			changed |= self.model.sync_background_agents(&session_id, &agents, now);
+		}
 		changed
 	}
 

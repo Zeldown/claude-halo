@@ -430,6 +430,9 @@ pub fn run(demo: bool) -> i32 {
 						let snapshot = engine.snapshot(now);
 						let surface = engine.presence().surface(loop_shared.fullscreen.load(Ordering::SeqCst) && !loop_shared.show_in_fullscreen.load(Ordering::SeqCst), snapshot.blocking > 0 || snapshot.limit_reached);
 						loop_shared.plugins.sessions_changed(&snapshot);
+						if engine.take_pin_toggle() {
+							let _ = app_handle.emit("halo://pin", ());
+						}
 						if engine.take_plugin_reload() {
 							if let Some(sender) = loop_shared.engine.lock().ok().and_then(|engine| engine.clone()) {
 								loop_shared.plugins.reload(sender, locale::language());

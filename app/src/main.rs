@@ -22,6 +22,7 @@ fn main() {
 	let code = match arguments.first().map(String::as_str) {
 		Some("hook") => cli::hook(flag("--wait")),
 		Some("tap") => cli::tap(),
+		Some("pin") => cli::toggle_pin(),
 		Some(command @ ("install" | "uninstall")) => {
 			platform::attach_parent_console();
 			let target = cli::Target { settings: value("--settings"), answers: flag("--answers") || locale::settings().answers, wsl: if value("--settings").is_some() { Vec::new() } else { locale::settings().wsl } };

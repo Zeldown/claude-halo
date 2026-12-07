@@ -53,7 +53,12 @@
 		"thinking": "Thinking",
 		"done": "Done",
 		"paused": "Paused",
-		"interrupted": "Interrupted"
+		"interrupted": "Interrupted",
+		"agentWaiting": "Waiting",
+		"agentsRunning": {
+			"one": "{count} agent running",
+			"other": "{count} agents running"
+		}
 	},
 	"origin": {
 		"terminal": "Terminal",
@@ -146,7 +151,7 @@
 		"permissionFollow": "Follow only: the permission is answered in the terminal"
 	},
 	"cli": {
-		"usage": "usage: claude-halo setup [--dry-run] [--no-startup] | teardown [--dry-run] [--keep-data] | hook [--wait] | tap | install [--dry-run] [--exe <path>] [--settings <file>] [--answers] | uninstall [--dry-run] | replay <transcript> | collect | demo | plugin install|update|enable|disable|remove|list",
+		"usage": "usage: claude-halo setup [--dry-run] [--no-startup] | teardown [--dry-run] [--keep-data] | hook [--wait] | tap | install [--dry-run] [--exe <path>] [--settings <file>] [--answers] | uninstall [--dry-run] | replay <transcript> | collect | demo | pin | plugin install|update|enable|disable|remove|list",
 		"unreadable": "{path} is unreadable and was left unchanged: {error}",
 		"unchanged": "{path}: no change",
 		"simulated": "{path}: dry run, nothing written",

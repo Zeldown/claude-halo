@@ -128,6 +128,7 @@ pub struct Agent {
 	pub started_at: i64,
 	pub ended_at: Option<i64>,
 	pub interrupted: bool,
+	pub waiting: bool,
 	pub tool: Option<Tool>,
 }
 
@@ -629,6 +630,7 @@ impl Model {
 						started_at: at,
 						ended_at: None,
 						interrupted: false,
+						waiting: false,
 						tool: None,
 					});
 				}
@@ -845,6 +847,53 @@ impl Model {
 
 	pub fn orphan_deadline(&self) -> Option<i64> {
 		self.sessions.values().filter(|session| session.ended.is_none() && session.pid.is_none()).map(|session| session.last_event_at + ORPHAN_GRACE_MS).min()
+	}
+
+	pub fn sync_background_agents(&mut self, session_id: &str, agents: &[crate::transcript::BackgroundAgent], now: i64) -> bool {
+		self.update(session_id, |session| {
+			let before = session.agents.clone();
+			for found in agents {
+				let tool = found.tool.as_ref().map(|(name, detail)| Tool { name: name.clone(), detail: detail.clone(), at: found.last_at });
+				match session.agents.iter_mut().find(|agent| agent.id == found.id) {
+					Some(agent) => {
+						if agent.description.is_none() {
+							agent.description = found.description.clone();
+						}
+						if agent.parent_id.is_none() {
+							agent.parent_id = found.parent_id.clone();
+						}
+						if found.finished {
+							if agent.ended_at.is_none() {
+								agent.ended_at = Some(found.last_at.min(now));
+							}
+						} else {
+							agent.ended_at = None;
+							agent.interrupted = false;
+							agent.tool = tool;
+							agent.waiting = found.waiting;
+						}
+					}
+					None if !found.finished => session.agents.push(Agent {
+						id: found.id.clone(),
+						kind: found.kind.clone(),
+						description: found.description.clone(),
+						parent_id: found.parent_id.clone(),
+						background: true,
+						started_at: found.started_at,
+						ended_at: None,
+						interrupted: false,
+						waiting: found.waiting,
+						tool,
+					}),
+					None => {}
+				}
+			}
+			let active: Vec<&str> = agents.iter().filter(|found| !found.finished).map(|found| found.id.as_str()).collect();
+			for agent in session.agents.iter_mut().filter(|agent| agent.background && agent.ended_at.is_none() && !active.contains(&agent.id.as_str())) {
+				agent.ended_at = Some(now);
+			}
+			before != session.agents
+		})
 	}
 
 	pub fn interrupt(&mut self, session_id: &str, at: i64) -> bool {

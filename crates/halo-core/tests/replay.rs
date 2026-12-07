@@ -105,3 +105,37 @@ fn an_interrupted_turn_is_read_from_the_transcript() {
 	fs::write(&finished, "{\"type\":\"system\",\"subtype\":\"turn_duration\",\"timestamp\":\"2026-01-10T11:00:05.000Z\"}\n").unwrap();
 	assert_eq!(halo_core::transcript::last_turn_interrupted(&finished), Some(false));
 }
+
+#[test]
+fn background_agents_are_found_followed_by_id_and_nested() {
+	let directory = tempfile::tempdir().unwrap();
+	let write = |id: &str, meta: &str, records: &str| {
+		fs::write(directory.path().join(format!("agent-{id}.meta.json")), meta).unwrap();
+		fs::write(directory.path().join(format!("agent-{id}.jsonl")), records).unwrap();
+	};
+	write("a1", r#"{"agentType":"general-purpose","description":"Release build","requestShape":"background"}"#, "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"t\",\"name\":\"Bash\",\"input\":{\"command\":\"cargo build --release\",\"description\":\"Build the release\"}}]}}\n");
+	write("a2", r#"{"agentType":"general-purpose","description":"Pack the plugin","parentAgentId":"a1"}"#, "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"t\",\"name\":\"Agent\",\"input\":{\"description\":\"Nested check\",\"run_in_background\":true}}]}}\n");
+	write("a3", r#"{"agentType":"Explore","description":"Old search","finished":true}"#, "{}\n");
+	let now = halo_core::time::now_ms();
+	let agents = halo_core::transcript::background_agents(directory.path(), now, 15 * 60_000);
+	assert_eq!(agents.len(), 3);
+	let mut model = Model::new();
+	model.apply_hook(0, "fixture", &halo_core::hook::HookInput::from_value(&serde_json::json!({ "hook_event_name": "Stop", "session_id": "s" })).unwrap());
+	model.tick(10_000);
+	assert!(model.sync_background_agents("s", &agents, now));
+	assert!(!model.sync_background_agents("s", &agents, now));
+	let session = model.session("s").unwrap();
+	assert_eq!(session.live_agents(), 2);
+	assert_eq!(session.urgency(), Urgency::Working);
+	let view = snapshot(&model, now);
+	let release = view.sessions[0].agents.iter().find(|agent| agent.id == "a1").unwrap();
+	assert_eq!(release.tool.as_deref(), Some("Bash · Build the release"));
+	assert!(!release.waiting);
+	let nested = view.sessions[0].agents.iter().find(|agent| agent.id == "a2").unwrap();
+	assert_eq!(nested.depth, 1);
+	assert!(nested.waiting);
+	assert_eq!(view.active_agents, 2);
+	let done: Vec<_> = agents.iter().cloned().map(|mut agent| { agent.finished = agent.id == "a1" || agent.finished; agent }).collect();
+	model.sync_background_agents("s", &done, now + 1);
+	assert_eq!(model.session("s").unwrap().live_agents(), 1);
+}

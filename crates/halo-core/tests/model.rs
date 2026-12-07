@@ -386,3 +386,36 @@ fn accounts_take_their_profile_and_flag_missing_hooks() {
 	model.tick(21);
 	assert!(snapshot(&model, 22).alerts.is_empty());
 }
+
+#[test]
+fn a_session_title_follows_what_it_does_now() {
+	let mut model = Model::new();
+	hook(&mut model, 0, json!({ "hook_event_name": "SessionStart", "session_id": "s", "source": "startup", "cwd": "C:/work/api" }));
+	model.set_ai_title("s", "Old migration task");
+	hook(&mut model, 60_000, json!({ "hook_event_name": "UserPromptSubmit", "session_id": "s", "prompt": "Fix the login page" }));
+	assert_eq!(model.session("s").unwrap().title().as_deref(), Some("Old migration task"));
+	hook(&mut model, 5 * 3_600_000, json!({ "hook_event_name": "UserPromptSubmit", "session_id": "s", "prompt": "**Add** dark mode to the settings panel and keep the user's choice between restarts please" }));
+	assert_eq!(model.session("s").unwrap().title().as_deref(), Some("Add dark mode to the settings panel and keep the user's…"));
+	hook(&mut model, 5 * 3_600_000 + 1, json!({ "hook_event_name": "UserPromptSubmit", "session_id": "s", "prompt": "<agent-message from=\"x\">done</agent-message>" }));
+	assert!(model.session("s").unwrap().title().unwrap().starts_with("Add dark mode"));
+	model.set_custom_title("s", "Dark mode");
+	assert_eq!(model.session("s").unwrap().title().as_deref(), Some("Dark mode"));
+}
+
+#[test]
+fn an_automatic_registry_name_is_not_a_custom_title() {
+	let mut model = Model::new();
+	let auto = RegistryEntry::parse(r#"{"pid":7,"sessionId":"a","startedAt":0,"name":"Generated","nameSource":"auto"}"#).unwrap();
+	let renamed = RegistryEntry::parse(r#"{"pid":8,"sessionId":"b","startedAt":0,"name":"Renamed","nameSource":"user"}"#).unwrap();
+	model.apply_registry(0, CONFIG, &[auto, renamed]);
+	assert_eq!(model.session("a").unwrap().name, None);
+	assert_eq!(model.session("a").unwrap().ai_title.as_deref(), Some("Generated"));
+	assert_eq!(model.session("b").unwrap().name.as_deref(), Some("Renamed"));
+}
+
+#[test]
+fn commands_show_their_description_or_short_paths() {
+	use halo_core::model::tool_detail;
+	assert_eq!(tool_detail("Bash", Some(&json!({ "command": "cargo test --workspace", "description": "Run all tests" }))).as_deref(), Some("Run all tests"));
+	assert_eq!(tool_detail("Bash", Some(&json!({ "command": "cd \"/c/Users/dev/AppData/Local/Temp/claude/abc/scratchpad/run\" && ls" }))).as_deref(), Some("cd …/scratchpad/run && ls"));
+}

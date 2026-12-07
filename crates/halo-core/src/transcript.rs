@@ -14,6 +14,8 @@ const DENIAL_MARKERS: [&str; 3] = ["doesn't want to proceed", "user rejected", "
 pub enum Signal {
 	Hook(Box<HookInput>),
 	Title(String),
+	CustomTitle(String),
+	Prompt(String),
 	Owner(String),
 	Branch(String),
 	AgentDetails { agent_id: String, description: Option<String>, parent_id: Option<String> },
@@ -134,6 +136,16 @@ impl Synthesizer {
 			return out;
 		}
 		match record.get("type").and_then(Value::as_str).unwrap_or("") {
+			"custom-title" => {
+				if let Some(title) = record.get("customTitle").and_then(Value::as_str) {
+					out.push(self.emit(Signal::CustomTitle(title.to_owned())));
+				}
+			}
+			"last-prompt" => {
+				if let Some(prompt) = record.get("lastPrompt").and_then(Value::as_str) {
+					out.push(self.emit(Signal::Prompt(prompt.to_owned())));
+				}
+			}
 			"ai-title" => {
 				if let Some(title) = record.get("aiTitle").and_then(Value::as_str) {
 					out.push(self.emit(Signal::Title(title.to_owned())));
@@ -332,6 +344,8 @@ pub fn apply(model: &mut Model, config_dir: &str, timed: &TimedSignal) -> bool {
 	match &timed.signal {
 		Signal::Hook(input) => model.apply_hook(timed.at, config_dir, input),
 		Signal::Title(title) => model.set_ai_title(&timed.session_id, title),
+		Signal::CustomTitle(title) => model.set_custom_title(&timed.session_id, title),
+		Signal::Prompt(prompt) => model.set_last_prompt(&timed.session_id, prompt, timed.at),
 		Signal::Owner(owner) => model.set_owner(&timed.session_id, owner),
 		Signal::Branch(branch) => model.set_branch(&timed.session_id, branch),
 		Signal::AgentDetails { agent_id, description, parent_id } => {

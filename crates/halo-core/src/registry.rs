@@ -14,6 +14,7 @@ pub struct RegistryEntry {
 	pub kind: Option<String>,
 	pub entrypoint: Option<String>,
 	pub name: Option<String>,
+	pub name_source: Option<String>,
 	pub status: Option<String>,
 	pub status_updated_at: Option<i64>,
 	pub updated_at: Option<i64>,

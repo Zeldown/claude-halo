@@ -55,7 +55,7 @@ body.demo.light { --desktop: #E4E5E8; }
 .branch::before { content: ""; position: absolute; left: 4px; top: 0; bottom: 50%; width: 1px; background: rgba(255, 255, 255, 0.14); }
 .branch::after { content: ""; position: absolute; left: 4px; top: 50%; width: 6px; height: 1px; background: rgba(255, 255, 255, 0.14); }
 .branch.mid::before { bottom: 0; }
-.agent .type { font-size: 12px; font-weight: 560; color: var(--text); white-space: nowrap; flex: none; max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+.agent .type { font-size: 12px; font-weight: 560; color: var(--text); white-space: nowrap; flex: 0 1 auto; max-width: 62%; overflow: hidden; text-overflow: ellipsis; }
 .agent .desc { font-size: 12px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .time { font-variant-numeric: tabular-nums; font-size: 12px; font-weight: 500; color: var(--text-tertiary); min-width: 40px; text-align: right; flex: none; white-space: nowrap; }
 .faded { opacity: 0.55; }

@@ -212,7 +212,7 @@
 			}
 			case "problem": return "<span class=\"meta keep\" style=\"color: var(--red);\">" + escape(problemTitle(session.problem.kind)) + "</span>";
 			case "question": return "<span class=\"meta keep\" style=\"color: var(--accent);\">" + escape(t("status.waiting")) + "</span>";
-			case "working": return "<span class=\"meta\">" + escape(toolLine(session) || t("status.thinking")) + "</span>";
+			case "working": return "<span class=\"meta\" title=\"" + escape(toolLine(session)) + "\">" + escape(toolLine(session) || t("status.thinking")) + "</span>";
 			case "done": return "<span class=\"meta keep\">" + escape(t("status.done")) + "</span>";
 			default: return "<span class=\"meta dim keep\">" + escape(t("status.paused")) + "</span>";
 		}
@@ -364,8 +364,9 @@
 			const finished = Boolean(agent.endedAt);
 			const icon = agent.blocked ? ICONS.shield(true) : finished ? ICONS.check(true) : ICONS.spinner(true);
 			const time = finished ? "<span class=\"time\">" + duration(agent.endedAt - agent.startedAt) + "</span>" : "<span class=\"time\" data-since=\"" + agent.startedAt + "\" data-format=\"duration\">" + duration(nowMs() - agent.startedAt) + "</span>";
-			const description = agent.tool && !finished ? agent.tool : agent.description || "";
-			return "<div class=\"row agent" + (finished ? " faded" : "") + "\" style=\"padding-left: " + (26 + agent.depth * 16) + "px;\"><span class=\"branch" + (index < visible.length - 1 ? " mid" : "") + "\"></span>" + icon + "<span class=\"type\">" + escape(agent.kind) + "</span><span class=\"desc grow\">" + escape(description) + "</span>" + time + "</div>";
+			const primary = agent.description || agent.kind;
+			const secondary = agent.tool && !finished ? agent.tool : agent.description ? agent.kind : "";
+			return "<div class=\"row agent" + (finished ? " faded" : "") + "\" style=\"padding-left: " + (26 + agent.depth * 16) + "px;\"><span class=\"branch" + (index < visible.length - 1 ? " mid" : "") + "\"></span>" + icon + "<span class=\"type\">" + escape(primary) + "</span><span class=\"desc grow\">" + escape(secondary) + "</span>" + time + "</div>";
 		}).join("");
 	}
 

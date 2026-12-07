@@ -13,6 +13,7 @@ pub const CRASHED_RETENTION_MS: i64 = 10 * 60_000;
 pub const FINISHED_AGENT_RETENTION_MS: i64 = 2 * 60_000;
 pub const TOOL_FAILURE_THRESHOLD: u32 = 3;
 pub const ORPHAN_GRACE_MS: i64 = 60_000;
+pub const STALE_TITLE_MS: i64 = 3 * 3_600_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -152,6 +153,7 @@ pub struct Session {
 	pub branch: Option<String>,
 	pub name: Option<String>,
 	pub ai_title: Option<String>,
+	pub last_prompt: Option<(String, i64)>,
 	pub transcript_path: Option<String>,
 	pub pid: Option<u32>,
 	pub entrypoint: Option<String>,
@@ -222,6 +224,7 @@ impl Session {
 			branch: None,
 			name: None,
 			ai_title: None,
+			last_prompt: None,
 			transcript_path: None,
 			pid: None,
 			entrypoint: None,
@@ -253,7 +256,15 @@ impl Session {
 	}
 
 	pub fn title(&self) -> Option<String> {
-		self.name.clone().or_else(|| self.ai_title.clone()).or_else(|| self.project())
+		if self.name.is_some() {
+			return self.name.clone();
+		}
+		let prompt = self.last_prompt.as_ref().map(|(text, _)| prompt_label(text));
+		match (&self.ai_title, &self.last_prompt) {
+			(Some(_), Some((_, at))) if at - self.started_at > STALE_TITLE_MS => prompt,
+			(Some(title), _) => Some(title.clone()),
+			(None, _) => prompt.or_else(|| self.project()),
+		}
 	}
 
 	pub fn project(&self) -> Option<String> {
@@ -408,6 +419,9 @@ impl Model {
 				session.ended = Some(Ended { at, reason: input.reason.clone().unwrap_or_else(|| "other".to_owned()), crashed: false });
 			}
 			HookEvent::UserPromptSubmit => {
+				if let Some(prompt) = input.prompt.as_deref().filter(|prompt| is_user_prompt(prompt)) {
+					session.last_prompt = Some((prompt.to_owned(), at));
+				}
 				session.activity = Activity::Working { since: at };
 				session.blocking.clear();
 				if session.problem.as_ref().is_some_and(|problem| problem.kind != ProblemKind::Crashed) {
@@ -714,6 +728,27 @@ impl Model {
 		true
 	}
 
+	pub fn set_custom_title(&mut self, session_id: &str, title: &str) -> bool {
+		self.update(session_id, |session| {
+			let changed = session.name.as_deref() != Some(title);
+			session.name = Some(title.to_owned());
+			changed
+		})
+	}
+
+	pub fn set_last_prompt(&mut self, session_id: &str, prompt: &str, at: i64) -> bool {
+		if !is_user_prompt(prompt) {
+			return false;
+		}
+		self.update(session_id, |session| {
+			let changed = session.last_prompt.as_ref().map(|(text, _)| text.as_str()) != Some(prompt);
+			if changed {
+				session.last_prompt = Some((prompt.to_owned(), at));
+			}
+			changed
+		})
+	}
+
 	pub fn set_ai_title(&mut self, session_id: &str, title: &str) -> bool {
 		self.update(session_id, |session| {
 			let changed = session.ai_title.as_deref() != Some(title);
@@ -777,8 +812,14 @@ impl Model {
 			if entry.entrypoint.is_some() {
 				session.entrypoint = entry.entrypoint.clone();
 			}
-			if entry.name.is_some() {
-				session.name = entry.name.clone();
+			match (&entry.name, entry.name_source.as_deref()) {
+				(Some(_), Some("auto")) => {
+					if session.ai_title.is_none() {
+						session.ai_title = entry.name.clone();
+					}
+				}
+				(Some(_), _) => session.name = entry.name.clone(),
+				_ => {}
 			}
 			if session.cwd.is_none() {
 				session.cwd = entry.cwd.clone();
@@ -871,6 +912,47 @@ impl Model {
 	}
 }
 
+fn is_user_prompt(prompt: &str) -> bool {
+	let trimmed = prompt.trim_start();
+	!trimmed.is_empty() && !trimmed.starts_with('<') && !trimmed.starts_with("[Request interrupted")
+}
+
+pub fn prompt_label(prompt: &str) -> String {
+	let line = prompt.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("");
+	let cleaned: String = line.chars().filter(|character| !matches!(character, '*' | '`' | '#' | '>')).collect();
+	let words: Vec<&str> = cleaned.split_whitespace().collect();
+	let mut label = String::new();
+	for word in &words {
+		if label.chars().count() + word.chars().count() + 1 > 60 {
+			label.push('…');
+			return label;
+		}
+		if !label.is_empty() {
+			label.push(' ');
+		}
+		label.push_str(word);
+	}
+	label
+}
+
+pub fn shorten_paths(command: &str) -> String {
+	command
+		.split(' ')
+		.map(|token| {
+			let bare = token.trim_matches(|character| character == '"' || character == '\'');
+			if bare.chars().count() <= 24 || !(bare.contains('/') || bare.contains('\\')) {
+				return token.to_owned();
+			}
+			let parts: Vec<&str> = bare.split(['/', '\\']).filter(|part| !part.is_empty()).collect();
+			if parts.len() <= 2 {
+				return token.to_owned();
+			}
+			format!("…/{}", parts[parts.len() - 2..].join("/"))
+		})
+		.collect::<Vec<_>>()
+		.join(" ")
+}
+
 fn parse_limit(value: Option<&Value>) -> Option<Limit> {
 	let value = value?;
 	let percent = value.get("used_percentage").and_then(Value::as_f64)?;
@@ -887,7 +969,7 @@ pub fn tool_detail(tool: &str, input: Option<&Value>) -> Option<String> {
 	let text = |key: &str| input.get(key).and_then(Value::as_str);
 	let file_name = |key: &str| text(key).map(|path| path.rsplit(['\\', '/']).next().unwrap_or(path).to_owned());
 	let detail = match tool {
-		"Bash" | "PowerShell" => text("command").map(|command| command.lines().next().unwrap_or("").to_owned()),
+		"Bash" | "PowerShell" => text("description").filter(|value| !value.trim().is_empty()).map(str::to_owned).or_else(|| text("command").map(|command| shorten_paths(command.lines().next().unwrap_or("")))),
 		"Read" | "Edit" | "Write" | "MultiEdit" | "NotebookEdit" => file_name("file_path").or_else(|| file_name("notebook_path")),
 		"Grep" | "Glob" => text("pattern").map(str::to_owned),
 		"WebFetch" => text("url").map(|url| url.split("://").nth(1).unwrap_or(url).split('/').next().unwrap_or(url).to_owned()),

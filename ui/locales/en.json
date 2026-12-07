@@ -39,7 +39,6 @@
 		"unpin": "unpin",
 		"fiveHours": "5h",
 		"sevenDays": "7d",
-		"until": "until {time}",
 		"subagent": "subagent",
 		"language": "Language"
 	},
@@ -69,7 +68,8 @@
 		"compact": "Compacting"
 	},
 	"time": {
-		"hoursMinutes": "{hours}h {minutes}"
+		"hoursMinutes": "{hours}h {minutes}",
+		"underMinute": "< {value}"
 	},
 	"permission": {
 		"command": "Claude wants to run a command.",
@@ -170,7 +170,8 @@
 		"approaching": "{window} at {percent}",
 		"reached": "{window} reached",
 		"asOf": "as of {time}",
-		"resets": "resets {time}"
+		"resets": "resets {time}",
+		"in": "in {time}"
 	},
 	"extensions": {
 		"confirm": "Install {name} {version} ({id})? It asks for:",

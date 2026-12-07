@@ -352,8 +352,8 @@
 		const percent = Math.max(0, Math.min(100, Math.floor(limit.percent)));
 		const level = plain ? "" : percent >= 100 ? "full" : percent >= 80 ? "warn" : "";
 		let html = "<span class=\"row usage\"><span class=\"meta keep\">" + escape(label) + "</span><span class=\"bar\"><i class=\"" + level + "\" style=\"width: " + percent + "%;\"></i></span><span class=\"meta keep\" style=\"color: var(--text);\">" + escape(tr.number(percent / 100, { style: "percent", maximumFractionDigits: 0 })) + "</span>";
-		if (resets && limit.resetsAt) {
-			html += "<span class=\"meta dim keep\">" + escape(t("island.until", { time: tr.moment(limit.resetsAt, nowMs()) })) + "</span>";
+		if (!plain && limit.resetsAt && limit.resetsAt > nowMs()) {
+			html += "<span class=\"meta dim keep\">· <span data-reset=\"" + limit.resetsAt + "\">" + escape(tr.remaining(limit.resetsAt - nowMs())) + "</span></span>";
 		}
 		return html + "</span>";
 	}
@@ -551,25 +551,28 @@
 		const usage = alert.kind === "quotaHigh" || (alert.kind === "rateLimit" && alert.window);
 		const parts = [];
 		if (alert.sessions.length > 1) {
-			parts.push(t("problem.paused", { count: alert.sessions.length }));
+			parts.push(escape(t("problem.paused", { count: alert.sessions.length })));
 		} else if (alert.sessions.length === 1) {
 			const session = sessionById(alert.sessions[0]);
 			if (session) {
-				parts.push(titleOf(session));
+				parts.push(escape(titleOf(session)));
 			}
 		}
 		const resets = alert.resetsAt || zonedTimestamp(alert.resets, nowMs());
 		if (resets) {
-			parts.push(t(alert.kind === "quotaHigh" ? "limit.resets" : "problem.resumes", { time: tr.moment(resets, nowMs()) }));
+			parts.push(escape(t(alert.kind === "quotaHigh" ? "limit.resets" : "problem.resumes", { time: tr.moment(resets, nowMs()) })));
+			if (resets > nowMs()) {
+				parts.push(escape(t("limit.in", { time: "{time}" })).replace("{time}", "<span data-reset=\"" + resets + "\">" + escape(tr.remaining(resets - nowMs())) + "</span>"));
+			}
 		}
 		if (alert.kind === "hooksMissing") {
-			parts.push(t("problem.hooksHint"));
+			parts.push(escape(t("problem.hooksHint")));
 		} else if (alert.message && !usage && alert.kind !== "rateLimit") {
-			parts.push(alert.message);
+			parts.push(escape(alert.message));
 		}
 		const color = alert.kind === "quotaHigh" ? "var(--amber)" : "var(--red)";
 		const title = usage ? limitTitle(alert) : problemTitle(alert.kind);
-		return "<div class=\"alert\"><div class=\"row\" style=\"gap: 12px;\">" + (alert.kind === "quotaHigh" ? ICONS.gauge() : ICONS.warn()) + "<div class=\"grow\"><div class=\"title\" style=\"color: " + color + ";\">" + escape(title) + "</div><div class=\"meta\" style=\"margin-top: 3px;\">" + escape(parts.join(" · ")) + "</div></div><button class=\"btn\" data-action=\"details\">" + escape(t("button.details")) + "</button></div></div>";
+		return "<div class=\"alert\"><div class=\"row\" style=\"gap: 12px;\">" + (alert.kind === "quotaHigh" ? ICONS.gauge() : ICONS.warn()) + "<div class=\"grow\"><div class=\"title\" style=\"color: " + color + ";\">" + escape(title) + "</div><div class=\"meta\" style=\"margin-top: 3px;\">" + parts.join(" · ") + "</div></div><button class=\"btn\" data-action=\"details\">" + escape(t("button.details")) + "</button></div></div>";
 	}
 
 	function renderGame(current) {
@@ -783,7 +786,29 @@
 		requestAnimationFrame(frame);
 	}
 
+	let minuteTicker = 0;
+
+	function scheduleMinuteTicker() {
+		clearTimeout(minuteTicker);
+		const elements = [...island.querySelectorAll("[data-reset]")];
+		if (virtualNow !== null || mode.name === "hidden" || !elements.length) {
+			return;
+		}
+		const now = Date.now();
+		const wait = Math.min(...elements.map((element) => Math.max(0, Number(element.dataset.reset) - now) % 60000)) + 50;
+		minuteTicker = setTimeout(() => {
+			for (const element of island.querySelectorAll("[data-reset]")) {
+				const text = tr.remaining(Number(element.dataset.reset) - nowMs());
+				if (element.textContent !== text) {
+					element.textContent = text;
+				}
+			}
+			scheduleMinuteTicker();
+		}, wait);
+	}
+
 	function scheduleTicker() {
+		scheduleMinuteTicker();
 		clearTimeout(ticker);
 		if (virtualNow !== null || mode.name === "hidden" || !island.querySelector("[data-since]")) {
 			return;

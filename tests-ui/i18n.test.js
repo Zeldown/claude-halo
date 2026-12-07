@@ -7,7 +7,7 @@ const { Translator, flatten, isPlural, parameters, resolveLanguage } = require("
 const ROOT = path.join(__dirname, "..");
 const LOCALES = path.join(ROOT, "ui", "locales");
 const SOURCES = [
-	...["island.js", "demo.js", "mode.js"].map((name) => path.join(ROOT, "ui", name)),
+	...["island.js", "demo.js", "mode.js", "i18n.js"].map((name) => path.join(ROOT, "ui", name)),
 	...fs.readdirSync(path.join(ROOT, "app", "src")).map((name) => path.join(ROOT, "app", "src", name)),
 	...fs.readdirSync(path.join(ROOT, "crates", "halo-core", "src")).map((name) => path.join(ROOT, "crates", "halo-core", "src", name))
 ];
@@ -128,4 +128,18 @@ test("dates and durations follow the language", () => {
 	assert.match(french.elapsed(120000), /^2\smin/);
 	assert.strictEqual(resolveLanguage(["fr-CA"], ["en", "fr"]), "fr");
 	assert.strictEqual(resolveLanguage(["xx"], ["en", "fr"]), "en");
+});
+
+test("remaining time is compact and changes unit at the thresholds", () => {
+	const french = new Translator("fr", all);
+	const english = new Translator("en", all);
+	const clean = (text) => text.replace(/\s/g, " ");
+	assert.strictEqual(clean(french.remaining(30000)), "< 1 min");
+	assert.strictEqual(clean(french.remaining(60000)), "1 min");
+	assert.strictEqual(clean(french.remaining(72 * 60000)), "1 h 12 min");
+	assert.strictEqual(clean(french.remaining(3600000)), "1 h");
+	assert.strictEqual(clean(french.remaining(24 * 3600000 - 1)), "23 h 59 min");
+	assert.strictEqual(clean(french.remaining(52 * 3600000 + 59 * 60000)), "2 j 4 h");
+	assert.match(clean(english.remaining(72 * 60000)), /^1 hr 12 min$/);
+	assert.match(clean(english.remaining(52 * 3600000)), /^2 days 4 hr$/);
 });

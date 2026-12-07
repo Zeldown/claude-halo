@@ -135,6 +135,18 @@
 			return new Intl.DateTimeFormat(this.language, { hour: "2-digit", minute: "2-digit" }).format(new Date(timestamp));
 		}
 
+		remaining(milliseconds) {
+			const minutes = Math.floor(milliseconds / 60000);
+			if (minutes < 1) {
+				return this.t("time.underMinute", { value: this.unit(1, "minute") });
+			}
+			const days = Math.floor(minutes / 1440);
+			const hours = Math.floor((minutes % 1440) / 60);
+			const rest = minutes % 60;
+			const parts = days > 0 ? [[days, "day"], [hours, "hour"]] : hours > 0 ? [[hours, "hour"], [rest, "minute"]] : [[rest, "minute"]];
+			return parts.filter(([value], index) => index === 0 || value > 0).map(([value, unit]) => this.unit(value, unit)).join(" ");
+		}
+
 		moment(timestamp, now) {
 			if (Math.abs(timestamp - now) < 20 * 3600000) {
 				return this.time(timestamp);

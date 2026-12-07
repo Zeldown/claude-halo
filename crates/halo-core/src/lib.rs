@@ -1,5 +1,6 @@
 pub mod decision;
 pub mod hook;
+pub mod i18n;
 pub mod install;
 pub mod model;
 pub mod presence;

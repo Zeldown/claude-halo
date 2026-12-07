@@ -1,6 +1,7 @@
 (function () {
 	const TAU = Math.PI * 2;
 	const { SIZES, deriveMode, alertKey, modeKey } = window.HaloMode;
+	const { Translator, resolveLanguage } = window.HaloI18n;
 	const tauri = window.__TAURI__;
 	const params = new URLSearchParams(location.search);
 
@@ -56,6 +57,13 @@
 	let hoverTimer = 0;
 	let ticker = 0;
 	let reportedBox = "";
+	let tr = new Translator("en", {});
+	let languages = [];
+	let languageSetting = null;
+
+	function t(key, params) {
+		return tr.t(key, params);
+	}
 
 	function nowMs() {
 		return virtualNow !== null ? virtualNow : Date.now() + clockOffset;
@@ -103,28 +111,13 @@
 		const minutes = Math.floor((seconds % 3600) / 60);
 		const rest = seconds % 60;
 		if (hours > 0) {
-			return hours + " h " + String(minutes).padStart(2, "0");
+			return t("time.hoursMinutes", { hours: String(hours), minutes: String(minutes).padStart(2, "0") });
 		}
 		return minutes + ":" + String(rest).padStart(2, "0");
 	}
 
-	function ago(milliseconds) {
-		const seconds = Math.max(0, Math.floor(milliseconds / 1000));
-		if (seconds < 60) {
-			return seconds + " s";
-		}
-		if (seconds < 3600) {
-			return Math.floor(seconds / 60) + " min";
-		}
-		if (seconds < 86400) {
-			return Math.floor(seconds / 3600) + " h";
-		}
-		return Math.floor(seconds / 86400) + " j";
-	}
-
 	function clockTime(timestamp) {
-		const date = new Date(timestamp);
-		return String(date.getHours()).padStart(2, "0") + ":" + String(date.getMinutes()).padStart(2, "0");
+		return tr.time(timestamp);
 	}
 
 	function since(timestamp, format, extraClass) {
@@ -137,26 +130,66 @@
 			return duration(elapsed);
 		}
 		if (format === "relative") {
-			return "il y a " + ago(elapsed);
+			return tr.ago(elapsed);
 		}
-		return ago(elapsed);
+		return tr.elapsed(elapsed);
 	}
 
 	const PROBLEMS = {
-		rateLimit: "Limite d'usage atteinte",
-		offline: "Hors ligne",
-		server: "Erreur du serveur d'Anthropic",
-		authentication: "Connexion requise",
-		billing: "Problème de facturation",
-		authStorage: "Identifiants inaccessibles",
-		toolFailures: "Échecs répétés",
-		crashed: "Session interrompue",
-		quotaHigh: "Quota presque atteint",
-		unknown: "Erreur de Claude"
+		rateLimit: "problem.rateLimit",
+		offline: "problem.offline",
+		server: "problem.server",
+		authentication: "problem.authentication",
+		billing: "problem.billing",
+		authStorage: "problem.authStorage",
+		toolFailures: "problem.toolFailures",
+		crashed: "problem.crashed",
+		quotaHigh: "problem.quotaHigh",
+		unknown: "problem.unknown"
 	};
 
-	function plural(count, singular, pluralForm) {
-		return count + " " + (count > 1 ? pluralForm : singular);
+	const ORIGINS = {
+		terminal: "origin.terminal",
+		desktop: "origin.desktop",
+		vscode: "origin.vscode",
+		jetbrains: "origin.jetbrains",
+		sdk: "origin.sdk"
+	};
+
+	const TOOLS = {
+		Compact: "tool.compact"
+	};
+
+	const BLOCKING_STATUS = {
+		permission: "status.permission",
+		question: "status.question",
+		plan: "status.plan",
+		elicitation: "status.input",
+		agentInput: "status.input"
+	};
+
+	const PERMISSIONS = {
+		Bash: "permission.command",
+		PowerShell: "permission.command",
+		Edit: "permission.edit",
+		MultiEdit: "permission.edit",
+		Write: "permission.edit",
+		NotebookEdit: "permission.edit",
+		Read: "permission.read",
+		WebFetch: "permission.fetch",
+		WebSearch: "permission.search"
+	};
+
+	function problemTitle(kind) {
+		return t(PROBLEMS[kind] || PROBLEMS.unknown);
+	}
+
+	function toolName(name) {
+		return TOOLS[name] ? t(TOOLS[name]) : name;
+	}
+
+	function titleOf(session) {
+		return session.title || t("island.untitled");
 	}
 
 	function sessionById(id) {
@@ -167,21 +200,20 @@
 		if (!session.tool) {
 			return "";
 		}
-		return session.detail ? session.tool + " · " + session.detail : session.tool;
+		return session.detail ? toolName(session.tool) + " · " + session.detail : toolName(session.tool);
 	}
 
 	function statusMeta(session) {
 		switch (session.urgency) {
 			case "blocking": {
 				const kind = session.blocking ? session.blocking.kind : "permission";
-				const label = kind === "question" ? "Question bloquante" : kind === "plan" ? "Plan à valider" : kind === "permission" ? "Permission requise" : "Attend une saisie";
-				return "<span class=\"meta keep\" style=\"color: var(--amber);\">" + label + "</span>";
+				return "<span class=\"meta keep\" style=\"color: var(--amber);\">" + escape(t(BLOCKING_STATUS[kind] || BLOCKING_STATUS.permission)) + "</span>";
 			}
-			case "problem": return "<span class=\"meta keep\" style=\"color: var(--red);\">" + escape(PROBLEMS[session.problem.kind] || PROBLEMS.unknown) + "</span>";
-			case "question": return "<span class=\"meta keep\" style=\"color: var(--accent);\">Attend ta réponse</span>";
-			case "working": return "<span class=\"meta\">" + escape(toolLine(session) || "Réfléchit") + "</span>";
-			case "done": return "<span class=\"meta keep\">Terminé</span>";
-			default: return "<span class=\"meta dim keep\">En pause</span>";
+			case "problem": return "<span class=\"meta keep\" style=\"color: var(--red);\">" + escape(problemTitle(session.problem.kind)) + "</span>";
+			case "question": return "<span class=\"meta keep\" style=\"color: var(--accent);\">" + escape(t("status.waiting")) + "</span>";
+			case "working": return "<span class=\"meta\">" + escape(toolLine(session) || t("status.thinking")) + "</span>";
+			case "done": return "<span class=\"meta keep\">" + escape(t("status.done")) + "</span>";
+			default: return "<span class=\"meta dim keep\">" + escape(t("status.paused")) + "</span>";
 		}
 	}
 
@@ -189,45 +221,45 @@
 		const session = current.session;
 		let middle = "";
 		if (session.urgency === "question") {
-			middle = "<span class=\"meta keep\" style=\"color: var(--accent);\">Attend ta réponse</span>";
+			middle = "<span class=\"meta keep\" style=\"color: var(--accent);\">" + escape(t("status.waiting")) + "</span>";
 		} else {
 			const parts = [];
 			if (session.tool) {
-				parts.push("<span class=\"meta\" style=\"max-width: 110px;\">" + escape(session.tool) + "</span>");
+				parts.push("<span class=\"meta\" style=\"max-width: 110px;\">" + escape(toolName(session.tool)) + "</span>");
 			}
 			if (session.activeAgents > 0) {
 				if (parts.length) {
 					parts.push("<span class=\"sep\"></span>");
 				}
-				parts.push("<span class=\"meta keep\">" + plural(session.activeAgents, "agent", "agents") + "</span>");
+				parts.push("<span class=\"meta keep\">" + escape(t("island.agents", { count: session.activeAgents })) + "</span>");
 			}
 			parts.push(since(session.since, "duration", "meta dim keep"));
 			middle = parts.join("");
 		}
-		return "<div class=\"row pill\">" + sessionIcon(session) + "<span class=\"title grow\">" + escape(session.title) + "</span>" + middle + "</div>";
+		return "<div class=\"row pill\">" + sessionIcon(session) + "<span class=\"title grow\">" + escape(titleOf(session)) + "</span>" + middle + "</div>";
 	}
 
 	function renderMulti(current) {
 		const working = current.active.filter((session) => session.urgency === "working" || session.urgency === "blocking").length;
 		const questions = current.active.filter((session) => session.urgency === "question").length;
-		let meta = "<span class=\"meta keep\">" + working + " en cours</span>";
+		let meta = "<span class=\"meta keep\">" + escape(t("island.running", { count: working })) + "</span>";
 		if (questions > 0) {
-			meta += "<span class=\"sep\"></span><span class=\"meta keep\" style=\"color: var(--accent);\">" + plural(questions, "question", "questions") + "</span>";
+			meta += "<span class=\"sep\"></span><span class=\"meta keep\" style=\"color: var(--accent);\">" + escape(t("island.questions", { count: questions })) + "</span>";
 		}
-		return "<div class=\"row pill\">" + sessionIcon(current.session) + "<span class=\"title grow\">" + escape(current.session.title) + "</span>" + meta + "</div>";
+		return "<div class=\"row pill\">" + sessionIcon(current.session) + "<span class=\"title grow\">" + escape(titleOf(current.session)) + "</span>" + meta + "</div>";
 	}
 
 	function renderDone(current) {
 		const session = current.session;
-		return "<div class=\"row pill\">" + ICONS.check() + "<span class=\"title\" style=\"color: var(--green); flex: none;\">Terminé</span><span class=\"meta grow\">" + escape(session.title) + "</span></div>";
+		return "<div class=\"row pill\">" + ICONS.check() + "<span class=\"title\" style=\"color: var(--green); flex: none;\">" + escape(t("status.done")) + "</span><span class=\"meta grow\">" + escape(titleOf(session)) + "</span></div>";
 	}
 
 	function limitBar(label, limit, resets) {
 		const percent = Math.max(0, Math.min(100, Math.round(limit.percent)));
 		const level = percent >= 100 ? "full" : percent >= 90 ? "warn" : "";
-		let html = "<span class=\"row usage\"><span class=\"meta keep\">" + label + "</span><span class=\"bar\"><i class=\"" + level + "\" style=\"width: " + percent + "%;\"></i></span><span class=\"meta keep\" style=\"color: var(--text);\">" + percent + " %</span>";
+		let html = "<span class=\"row usage\"><span class=\"meta keep\">" + escape(label) + "</span><span class=\"bar\"><i class=\"" + level + "\" style=\"width: " + percent + "%;\"></i></span><span class=\"meta keep\" style=\"color: var(--text);\">" + escape(tr.number(percent / 100, { style: "percent", maximumFractionDigits: 0 })) + "</span>";
 		if (resets && limit.resetsAt) {
-			html += "<span class=\"meta dim keep\">jusqu'à " + clockTime(limit.resetsAt) + "</span>";
+			html += "<span class=\"meta dim keep\">" + escape(t("island.until", { time: clockTime(limit.resetsAt) })) + "</span>";
 		}
 		return html + "</span>";
 	}
@@ -246,21 +278,21 @@
 	function renderExpanded() {
 		const accounts = snapshot.accounts;
 		const primary = accounts.find((account) => account.fiveHour || account.sevenDay) || accounts[0];
-		let head = "<div class=\"row head\"><span class=\"title\" style=\"flex: none;\">Claude</span>";
+		let head = "<div class=\"row head\"><span class=\"title\" style=\"flex: none;\">" + escape(t("island.brand")) + "</span>";
 		if (accounts.length > 1) {
-			head += "<span class=\"meta\">" + plural(accounts.length, "compte", "comptes") + "</span>";
-		} else if (primary) {
+			head += "<span class=\"meta\">" + escape(t("island.accounts", { count: accounts.length })) + "</span>";
+		} else if (primary && primary.label) {
 			head += "<span class=\"meta\">" + escape(primary.label + (primary.plan ? " · " + primary.plan : "")) + "</span>";
 		}
 		head += "<span class=\"grow\"></span>";
 		if (primary && primary.fiveHour) {
-			head += limitBar("5 h", primary.fiveHour, true);
+			head += limitBar(t("island.fiveHours"), primary.fiveHour, true);
 		}
 		if (primary && primary.fiveHour && primary.sevenDay) {
 			head += "<span class=\"sep\"></span>";
 		}
 		if (primary && primary.sevenDay) {
-			head += limitBar("7 j", primary.sevenDay, false);
+			head += limitBar(t("island.sevenDays"), primary.sevenDay, false);
 		}
 		head += "</div><div class=\"divider\"></div>";
 		const sessions = snapshot.sessions;
@@ -269,51 +301,45 @@
 			const faded = session.urgency === "done" || session.urgency === "idle" || session.ended;
 			const timeFormat = session.urgency === "working" ? "duration" : "ago";
 			const time = "<span class=\"time\" data-since=\"" + session.since + "\" data-format=\"" + timeFormat + "\">" + escape(formatSince(session.since, timeFormat)) + "</span>";
-			const where = [session.project, session.branch, session.origin, session.account].filter(Boolean).join(" · ");
+			const where = [session.project, session.branch, ORIGINS[session.origin] ? t(ORIGINS[session.origin]) : session.origin, session.account].filter(Boolean).join(" · ");
 			const second = session.question ? "« " + session.question + " »" : session.urgency === "problem" && session.problem.message ? session.problem.message : where;
-			return "<div class=\"session" + (faded ? " faded" : "") + "\" data-row data-session=\"" + escape(session.id) + "\"><div class=\"row line1\">" + sessionIcon(session) + "<span class=\"title grow\">" + escape(session.title) + "</span>" + statusMeta(session) + time + "</div><div class=\"row line2\"><span class=\"meta dim\">" + escape(second) + "</span></div>" + renderAgents(session) + "</div>";
+			return "<div class=\"session" + (faded ? " faded" : "") + "\" data-row data-session=\"" + escape(session.id) + "\"><div class=\"row line1\">" + sessionIcon(session) + "<span class=\"title grow\">" + escape(titleOf(session)) + "</span>" + statusMeta(session) + time + "</div><div class=\"row line2\"><span class=\"meta dim\">" + escape(second) + "</span></div>" + renderAgents(session) + "</div>";
 		}).join("");
 		if (sessions.length > shown.length) {
-			rows += "<div class=\"row more\" data-row><span class=\"meta dim\">" + plural(sessions.length - shown.length, "autre session", "autres sessions") + "</span></div>";
+			rows += "<div class=\"row more\" data-row><span class=\"meta dim\">" + escape(t("island.moreSessions", { count: sessions.length - shown.length })) + "</span></div>";
 		}
 		if (sessions.length === 0) {
-			rows = "<div class=\"session\" data-row><span class=\"meta dim\">Aucune session</span></div>";
+			rows = "<div class=\"session\" data-row><span class=\"meta dim\">" + escape(t("island.noSession")) + "</span></div>";
 		}
-		const summary = [plural(accounts.length || 1, "compte", "comptes"), plural(snapshot.liveSessions, "session", "sessions"), plural(snapshot.activeAgents, "sous-agent actif", "sous-agents actifs")].join(" · ");
-		const foot = "<div class=\"row foot\"><span class=\"meta dim\">" + summary + "</span><span class=\"grow\"></span><span class=\"meta dim keep\"><span class=\"kbd\">Ctrl</span> <span class=\"kbd\">Alt</span> <span class=\"kbd\">Espace</span> " + (ui.pinned ? "détacher" : "épingler") + "</span></div>";
+		const summary = [t("island.accounts", { count: accounts.length || 1 }), t("island.sessions", { count: snapshot.liveSessions }), t("island.activeAgents", { count: snapshot.activeAgents })].join(" · ");
+		const current = languages.find((language) => language.code === languageSetting);
+		const languageLabel = languageSetting ? (current ? current.name : languageSetting) : t("language.system");
+		const switcher = languages.length > 1 ? "<button class=\"btn chip\" data-action=\"language\" title=\"" + escape(t("island.language")) + "\">" + escape(languageLabel) + "</button>" : "";
+		const shortcut = "<span class=\"kbd\">" + escape(t("keys.ctrl")) + "</span> <span class=\"kbd\">" + escape(t("keys.alt")) + "</span> <span class=\"kbd\">" + escape(t("keys.space")) + "</span> " + escape(t(ui.pinned ? "island.unpin" : "island.pin"));
+		const foot = "<div class=\"row foot\"><span class=\"meta dim\">" + escape(summary) + "</span><span class=\"grow\"></span>" + switcher + "<span class=\"meta dim keep\">" + shortcut + "</span></div>";
 		return "<div class=\"panel\">" + head + rows + foot + "</div>";
 	}
 
 	function permissionSentence(blocking) {
-		switch (blocking.toolName) {
-			case "Bash":
-			case "PowerShell": return "Claude veut lancer une commande.";
-			case "Edit":
-			case "MultiEdit":
-			case "Write":
-			case "NotebookEdit": return "Claude veut modifier un fichier.";
-			case "Read": return "Claude veut lire un fichier.";
-			case "WebFetch": return "Claude veut ouvrir une page web.";
-			case "WebSearch": return "Claude veut faire une recherche web.";
-			case undefined:
-			case null: return blocking.message || "Claude demande une permission.";
-			default: return "Claude veut utiliser " + blocking.toolName + ".";
+		if (!blocking.toolName) {
+			return blocking.message || t("permission.generic");
 		}
+		return PERMISSIONS[blocking.toolName] ? t(PERMISSIONS[blocking.toolName]) : t("permission.tool", { tool: blocking.toolName });
 	}
 
 	function alertHead(icon, label, session, blocking) {
-		const origin = blocking.agentId ? " · sous-agent" : "";
-		return "<div class=\"row head\">" + icon + "<span class=\"label\" style=\"color: var(--amber);\">" + label + "</span><span class=\"meta dim\">· " + escape(session.title + origin) + "</span><span class=\"grow\"></span>" + since(blocking.at, "relative") + "</div>";
+		const origin = blocking.agentId ? " · " + t("island.subagent") : "";
+		return "<div class=\"row head\">" + icon + "<span class=\"label\" style=\"color: var(--amber);\">" + escape(label) + "</span><span class=\"meta dim\">· " + escape(titleOf(session) + origin) + "</span><span class=\"grow\"></span>" + since(blocking.at, "relative") + "</div>";
 	}
 
 	function terminalButton() {
-		return "<button class=\"btn ghost\" data-action=\"terminal\">Ouvrir le terminal</button>";
+		return "<button class=\"btn ghost\" data-action=\"terminal\">" + escape(t("action.terminal")) + "</button>";
 	}
 
 	function renderPermission(current) {
 		const session = current.session;
 		const blocking = session.blocking;
-		let html = "<div class=\"alert\">" + alertHead(ICONS.shield(true), "Permission requise", session, blocking);
+		let html = "<div class=\"alert\">" + alertHead(ICONS.shield(true), t("status.permission"), session, blocking);
 		html += "<div class=\"question\">" + escape(permissionSentence(blocking)) + "</div>";
 		if (blocking.toolName) {
 			const input = blocking.toolInput || {};
@@ -322,13 +348,13 @@
 		}
 		html += "<div class=\"row actions\">" + terminalButton() + "<span class=\"grow\"></span>";
 		if (blocking.answerable) {
-			html += "<button class=\"btn\" data-action=\"deny\">Refuser</button>";
+			html += "<button class=\"btn\" data-action=\"deny\">" + escape(t("action.deny")) + "</button>";
 			if (blocking.suggestions && blocking.suggestions.length) {
-				html += "<button class=\"btn\" data-action=\"always\">Toujours</button>";
+				html += "<button class=\"btn\" data-action=\"always\">" + escape(t("action.always")) + "</button>";
 			}
-			html += "<button class=\"btn primary\" data-action=\"allow\">Autoriser</button>";
+			html += "<button class=\"btn primary\" data-action=\"allow\">" + escape(t("action.allow")) + "</button>";
 		} else {
-			html += "<span class=\"note\">Réponds dans le terminal</span>";
+			html += "<span class=\"note\">" + escape(t("action.answerInTerminal")) + "</span>";
 		}
 		return html + "</div></div>";
 	}
@@ -337,25 +363,25 @@
 		const session = current.session;
 		const blocking = session.blocking;
 		const questions = (blocking.toolInput && blocking.toolInput.questions) || [];
-		const question = questions[0] || { question: "Claude te pose une question.", options: [] };
+		const question = questions[0] || { question: t("ask.fallback"), options: [] };
 		if (!ui.selections[blocking.id]) {
 			const recommended = (question.options || []).findIndex((option) => /\(recommended\)|\(recommandé\)/i.test(option.label || ""));
 			ui.selections[blocking.id] = recommended >= 0 ? [recommended] : [];
 		}
 		const selected = ui.selections[blocking.id];
-		const label = "Question bloquante" + (questions.length > 1 ? " · 1/" + questions.length : "");
+		const label = t("status.question") + (questions.length > 1 ? " · " + t("ask.counter", { index: 1, total: questions.length }) : "");
 		let html = "<div class=\"alert\">" + alertHead(ICONS.chat(true), label, session, blocking);
 		html += "<div class=\"question\">" + escape(question.question) + "</div><div class=\"options\">";
 		(question.options || []).slice(0, 6).forEach((option, index) => {
 			const recommended = /\(recommended\)|\(recommandé\)/i.test(option.label || "");
 			const text = (option.label || "").replace(/\s*\((recommended|recommandé)\)\s*/i, "");
-			html += "<div class=\"row option" + (selected.includes(index) ? " selected" : "") + "\" data-option=\"" + index + "\"><span class=\"num\">" + (index + 1) + "</span><span class=\"text\">" + escape(text) + "</span>" + (recommended ? "<span class=\"hint\">Recommandé</span>" : "") + "</div>";
+			html += "<div class=\"row option" + (selected.includes(index) ? " selected" : "") + "\" data-option=\"" + index + "\"><span class=\"num\">" + (index + 1) + "</span><span class=\"text\">" + escape(text) + "</span>" + (recommended ? "<span class=\"hint\">" + escape(t("ask.recommended")) + "</span>" : "") + "</div>";
 		});
 		html += "</div><div class=\"row actions\">" + terminalButton() + "<span class=\"grow\"></span>";
 		if (blocking.answerable && questions.length === 1) {
-			html += "<button class=\"btn primary\" data-action=\"answer\"" + (selected.length ? "" : " disabled") + ">Répondre</button>";
+			html += "<button class=\"btn primary\" data-action=\"answer\"" + (selected.length ? "" : " disabled") + ">" + escape(t("action.answer")) + "</button>";
 		} else {
-			html += "<span class=\"note\">Réponds dans le terminal</span>";
+			html += "<span class=\"note\">" + escape(t("action.answerInTerminal")) + "</span>";
 		}
 		return html + "</div></div>";
 	}
@@ -364,28 +390,31 @@
 		const session = current.session;
 		const blocking = session.blocking;
 		const plan = blocking.kind === "plan";
-		const label = plan ? "Plan à valider" : "Attend une saisie";
-		const text = plan ? "Claude a préparé un plan et attend ta validation." : blocking.message || "Claude attend une saisie dans le terminal.";
-		return "<div class=\"alert\">" + alertHead(plan ? ICONS.plan(true) : ICONS.shield(true), label, session, blocking) + "<div class=\"question\">" + escape(text) + "</div><div class=\"row actions\">" + terminalButton() + "<span class=\"grow\"></span><span class=\"note\">Réponds dans le terminal</span></div></div>";
+		const label = t(plan ? "status.plan" : "status.input");
+		const text = plan ? t("notice.plan") : blocking.message || t("notice.input");
+		return "<div class=\"alert\">" + alertHead(plan ? ICONS.plan(true) : ICONS.shield(true), label, session, blocking) + "<div class=\"question\">" + escape(text) + "</div><div class=\"row actions\">" + terminalButton() + "<span class=\"grow\"></span><span class=\"note\">" + escape(t("action.answerInTerminal")) + "</span></div></div>";
 	}
 
 	function renderProblem(current) {
 		const alert = current.alert;
 		const parts = [];
 		if (alert.sessions.length > 1) {
-			parts.push(plural(alert.sessions.length, "session en pause", "sessions en pause"));
+			parts.push(t("problem.paused", { count: alert.sessions.length }));
 		} else if (alert.sessions.length === 1) {
 			const session = sessionById(alert.sessions[0]);
 			if (session) {
-				parts.push(session.title);
+				parts.push(titleOf(session));
 			}
 		}
+		if (alert.percent !== null && alert.percent !== undefined) {
+			parts.push(t("problem.used", { percent: Math.round(alert.percent) }));
+		}
 		if (alert.resetsAt) {
-			parts.push("reprise à " + clockTime(alert.resetsAt));
+			parts.push(t("problem.resumes", { time: clockTime(alert.resetsAt) }));
 		} else if (alert.message && alert.kind !== "rateLimit") {
 			parts.push(alert.message);
 		}
-		return "<div class=\"alert\"><div class=\"row\" style=\"gap: 12px;\">" + ICONS.warn() + "<div class=\"grow\"><div class=\"title\" style=\"color: var(--red);\">" + escape(PROBLEMS[alert.kind] || PROBLEMS.unknown) + "</div><div class=\"meta\" style=\"margin-top: 3px;\">" + escape(parts.join(" · ")) + "</div></div><button class=\"btn\" data-action=\"details\">Détails</button></div></div>";
+		return "<div class=\"alert\"><div class=\"row\" style=\"gap: 12px;\">" + ICONS.warn() + "<div class=\"grow\"><div class=\"title\" style=\"color: var(--red);\">" + escape(problemTitle(alert.kind)) + "</div><div class=\"meta\" style=\"margin-top: 3px;\">" + escape(parts.join(" · ")) + "</div></div><button class=\"btn\" data-action=\"details\">" + escape(t("action.details")) + "</button></div></div>";
 	}
 
 	function renderGame() {
@@ -709,6 +738,12 @@
 
 	function handleAction(action) {
 		const session = mode.session;
+		if (action === "language") {
+			const order = [null].concat(languages.map((language) => language.code));
+			const next = order[(order.indexOf(languageSetting) + 1) % order.length];
+			invoke("set_language", { language: next }).then((info) => info && applyLocale(info));
+			return;
+		}
 		if (action === "details") {
 			if (mode.alert) {
 				ui.dismissedAlerts.push(alertKey(mode.alert));
@@ -772,11 +807,65 @@
 		}
 	};
 
-	document.fonts.ready.then(() => {
+	function loadJson(path) {
+		return new Promise((resolve) => {
+			const request = new XMLHttpRequest();
+			request.open("GET", path);
+			request.onload = () => {
+				try {
+					resolve(JSON.parse(request.responseText));
+				} catch {
+					resolve(null);
+				}
+			};
+			request.onerror = () => resolve(null);
+			request.send();
+		});
+	}
+
+	async function loadTranslator(requested) {
+		const catalogs = { en: await loadJson("locales/en.json") };
+		let language = "en";
+		for (const candidate of [].concat(requested).filter(Boolean).flatMap((value) => [value.toLowerCase(), value.toLowerCase().split(/[-_]/)[0]])) {
+			if (catalogs[candidate]) {
+				language = candidate;
+				break;
+			}
+			const messages = await loadJson("locales/" + candidate + ".json");
+			if (messages) {
+				catalogs[candidate] = messages;
+				language = candidate;
+				break;
+			}
+		}
+		return new Translator(language, catalogs);
+	}
+
+	async function applyLocale(info) {
+		languages = info.languages || [];
+		languageSetting = info.setting || null;
+		tr = await loadTranslator([resolveLanguage(info.language, languages.map((language) => language.code).concat("en"))]);
+		document.documentElement.lang = tr.language;
+		currentKey = "";
+		refresh();
+	}
+
+	document.fonts.ready.then(async () => {
 		width.snap();
 		height.snap();
 		radius.snap();
 		render();
+		if (tauri) {
+			const info = await invoke("locale_info");
+			if (info) {
+				await applyLocale(info);
+			}
+			tauri.event.listen("halo://language", (event) => applyLocale(event.payload));
+		} else {
+			tr = await loadTranslator([params.get("lang"), navigator.language]);
+			document.documentElement.lang = tr.language;
+		}
+		window.HaloIsland.t = t;
 		if (tauri && params.has("live-demo")) {
 			tauri.event.listen("halo://demo", (event) => window.HaloDemo.show(window.HaloIsland, event.payload));
 			tauri.event.listen("halo://fullscreen", (event) => window.HaloDemo.setFullscreen(window.HaloIsland, event.payload));

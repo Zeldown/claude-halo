@@ -3,6 +3,7 @@
 mod cli;
 mod engine;
 mod gui;
+mod locale;
 mod native;
 mod platform;
 
@@ -34,7 +35,7 @@ fn main() {
 		Some("demo") => gui::run(true),
 		_ => {
 			platform::attach_parent_console();
-			eprintln!("[Claude Halo] usage : claude-halo hook [--wait] | tap | install [--dry-run] [--exe <chemin>] | uninstall [--dry-run] | replay <transcript> | collect");
+			locale::warn("cli.usage", &[]);
 			2
 		}
 	};

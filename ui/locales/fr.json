@@ -1,0 +1,127 @@
+{
+	"language": {
+		"name": "Français",
+		"system": "Système"
+	},
+	"island": {
+		"brand": "Claude",
+		"accounts": { "one": "{count} compte", "other": "{count} comptes" },
+		"sessions": { "one": "{count} session", "other": "{count} sessions" },
+		"activeAgents": { "one": "{count} sous-agent actif", "other": "{count} sous-agents actifs" },
+		"agents": { "one": "{count} agent", "other": "{count} agents" },
+		"running": { "one": "{count} en cours", "other": "{count} en cours" },
+		"questions": { "one": "{count} question", "other": "{count} questions" },
+		"moreSessions": { "one": "{count} autre session", "other": "{count} autres sessions" },
+		"noSession": "Aucune session",
+		"untitled": "Session",
+		"pin": "épingler",
+		"unpin": "détacher",
+		"fiveHours": "5 h",
+		"sevenDays": "7 j",
+		"until": "jusqu'à {time}",
+		"subagent": "sous-agent",
+		"language": "Langue"
+	},
+	"keys": {
+		"ctrl": "Ctrl",
+		"alt": "Alt",
+		"space": "Espace"
+	},
+	"status": {
+		"permission": "Permission requise",
+		"question": "Question bloquante",
+		"plan": "Plan à valider",
+		"input": "Attend une saisie",
+		"waiting": "Attend ta réponse",
+		"thinking": "Réfléchit",
+		"done": "Terminé",
+		"paused": "En pause"
+	},
+	"origin": {
+		"terminal": "Terminal",
+		"desktop": "Claude Desktop",
+		"vscode": "VS Code",
+		"jetbrains": "JetBrains",
+		"sdk": "SDK"
+	},
+	"tool": {
+		"compact": "Compactage"
+	},
+	"time": {
+		"hoursMinutes": "{hours} h {minutes}"
+	},
+	"permission": {
+		"command": "Claude veut lancer une commande.",
+		"edit": "Claude veut modifier un fichier.",
+		"read": "Claude veut lire un fichier.",
+		"fetch": "Claude veut ouvrir une page web.",
+		"search": "Claude veut faire une recherche web.",
+		"generic": "Claude demande une permission.",
+		"tool": "Claude veut utiliser {tool}."
+	},
+	"ask": {
+		"fallback": "Claude te pose une question.",
+		"counter": "{index}/{total}",
+		"recommended": "Recommandé"
+	},
+	"notice": {
+		"plan": "Claude a préparé un plan et attend ta validation.",
+		"input": "Claude attend une saisie dans le terminal."
+	},
+	"action": {
+		"terminal": "Ouvrir le terminal",
+		"deny": "Refuser",
+		"always": "Toujours",
+		"allow": "Autoriser",
+		"answer": "Répondre",
+		"details": "Détails",
+		"answerInTerminal": "Réponds dans le terminal"
+	},
+	"problem": {
+		"rateLimit": "Limite d'usage atteinte",
+		"offline": "Hors ligne",
+		"server": "Erreur du serveur d'Anthropic",
+		"authentication": "Connexion requise",
+		"billing": "Problème de facturation",
+		"authStorage": "Identifiants inaccessibles",
+		"toolFailures": "Échecs répétés",
+		"crashed": "Session interrompue",
+		"quotaHigh": "Quota presque atteint",
+		"unknown": "Erreur de Claude",
+		"paused": { "one": "{count} session en pause", "other": "{count} sessions en pause" },
+		"resumes": "reprise à {time}",
+		"used": "{percent} % du quota utilisé"
+	},
+	"demo": {
+		"hidden": "Aucune session : rien n'est affiché",
+		"idle": "Sessions ouvertes, rien à signaler : une fine pastille",
+		"compact": "Une session au travail : action en cours, sous-agents, durée",
+		"multi": "Plusieurs sessions : la plus urgente au centre, la suivante en bulle",
+		"expanded": "Étendu au survol : compte, quotas, sessions, sous-agents",
+		"permission": "Permission : s'ouvre seule, sans prendre le focus",
+		"ask": "Question bloquante : réponse au clic",
+		"problem": "Problème commun à 3 sessions : une seule alerte",
+		"done": "Terminé : confirmation brève, puis repos",
+		"game": "Jeu en plein écran : seule une pastille ambre signale un bloquant",
+		"long": "Textes très longs : abrégés, rien ne déborde",
+		"longPermission": "Permission d'un sous-agent, commande très longue, réponse au terminal",
+		"longExpanded": "Étendu avec 7 sessions et textes longs"
+	},
+	"cli": {
+		"usage": "usage : claude-halo hook [--wait] | tap | install [--dry-run] [--exe <chemin>] | uninstall [--dry-run] | replay <transcript> | collect | demo",
+		"unreadable": "{path} illisible, non modifié : {error}",
+		"unchanged": "{path} : aucun changement",
+		"simulated": "{path} : simulation, rien n'est écrit",
+		"written": "{path} : écrit",
+		"writtenWithBackup": "{path} : écrit, sauvegarde {backup}",
+		"writeFailed": "{path} : échec de l'écriture : {error}",
+		"replayed": { "one": "{count} signal rejoué", "other": "{count} signaux rejoués" },
+		"readFailed": "lecture du transcript impossible : {error}",
+		"collectorFailed": "collecteur indisponible : {error}",
+		"before": "avant",
+		"after": "après"
+	},
+	"hook": {
+		"denied": "Refusé depuis Claude Halo."
+	}
+}

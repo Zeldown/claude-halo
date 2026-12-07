@@ -10,7 +10,7 @@
 			title,
 			project: "api-server",
 			branch: "main",
-			origin: "Terminal",
+			origin: "terminal",
 			account: null,
 			urgency,
 			since: BASE - 252000,
@@ -26,20 +26,20 @@
 		}, extra || {});
 	}
 
-	const WORKING = session("a", "Migration de la base", "working", {
+	const WORKING = session("a", "Database migration", "working", {
 		tool: "Edit",
 		detail: "schema.sql",
 		activeAgents: 1,
 		agents: [
-			{ id: "e1", kind: "Explore", description: "Usages du schéma dans les services", depth: 0, startedAt: BASE - 62000, endedAt: null, tool: null, blocked: false },
-			{ id: "g1", kind: "general-purpose", description: "Compilation et tests", depth: 0, startedAt: BASE - 110000, endedAt: BASE - 62000, tool: null, blocked: false }
+			{ id: "e1", kind: "Explore", description: "Schema usages across services", depth: 0, startedAt: BASE - 62000, endedAt: null, tool: null, blocked: false },
+			{ id: "g1", kind: "general-purpose", description: "Build and tests", depth: 0, startedAt: BASE - 110000, endedAt: BASE - 62000, tool: null, blocked: false }
 		]
 	});
-	const ASKING = session("b", "Design du tableau de bord", "question", { project: "claude-halo", question: "Garde-t-on la barre latérale repliée par défaut ?", since: BASE - 120000 });
-	const REFACTO = session("c", "Refonte du middleware d'auth", "working", { project: "web-app", branch: "feat/auth", origin: "Claude Desktop", tool: "Bash", detail: "npm test", since: BASE - 1104000 });
-	const DONE = session("d", "Notes de version 2.0", "done", { project: "docs-site", account: "compte perso", since: BASE - 3000 });
-	const IDLE = session("e", "Notes de version 2.0", "idle", { project: "docs-site", since: BASE - 180000 });
-	const LONG = session("f", "Migration complète du système de permissions vers le nouveau registre unifié avec compatibilité ascendante", "working", { project: "Extremely-Long-Monorepo-Package-Name-For-Testing", branch: "feature/very-long-branch-name-for-testing", tool: "Bash", detail: "npm run test -- --filter=@acme/permissions --reporter=verbose --coverage --runInBand", since: BASE - 4000000 });
+	const ASKING = session("b", "Dashboard design", "question", { project: "claude-halo", question: "Should the sidebar stay collapsed by default?", since: BASE - 120000 });
+	const REFACTO = session("c", "Auth middleware refactor", "working", { project: "web-app", branch: "feat/auth", origin: "desktop", tool: "Bash", detail: "npm test", since: BASE - 1104000 });
+	const DONE = session("d", "Release notes 2.0", "done", { project: "docs-site", account: "personal", since: BASE - 3000 });
+	const IDLE = session("e", "Release notes 2.0", "idle", { project: "docs-site", since: BASE - 180000 });
+	const LONG = session("f", "Complete migration of the permission system to the new unified registry with full backward compatibility", "working", { project: "Extremely-Long-Monorepo-Package-Name-For-Testing", branch: "feature/very-long-branch-name-for-testing", tool: "Bash", detail: "npm run test -- --filter=@acme/permissions --reporter=verbose --coverage --runInBand", since: BASE - 4000000 });
 
 	const ACCOUNTS = [{ configDir: "C:\\Users\\dev\\.claude", label: "alex", plan: "Max", fiveHour: { percent: 42, resetsAt: BASE + 7440000 }, sevenDay: { percent: 18, resetsAt: null }, sessions: 4 }];
 
@@ -55,10 +55,10 @@
 		}, extra || {});
 	}
 
-	const PERMISSION = session("a", "Migration de la base", "blocking", {
+	const PERMISSION = session("a", "Database migration", "blocking", {
 		blocking: { id: 11, kind: "permission", agentId: null, toolUseId: "t1", toolName: "Bash", detail: "npm publish --tag latest", message: null, toolInput: { command: "npm publish --tag latest" }, suggestions: [{ type: "addRules" }], at: BASE - 8000, answerable: true }
 	});
-	const ASK = session("b", "Design du tableau de bord", "blocking", {
+	const ASK = session("b", "Dashboard design", "blocking", {
 		blocking: {
 			id: 12,
 			kind: "question",
@@ -67,7 +67,7 @@
 			toolName: "AskUserQuestion",
 			detail: null,
 			message: null,
-			toolInput: { questions: [{ question: "Quelle position pour l'island ?", header: "Position", multiSelect: false, options: [{ label: "En haut au centre (Recommended)", description: "" }, { label: "En haut à droite", description: "" }, { label: "Au-dessus de la barre des tâches", description: "" }] }] },
+			toolInput: { questions: [{ question: "Where should the island sit?", header: "Position", multiSelect: false, options: [{ label: "Top center (Recommended)", description: "" }, { label: "Top right", description: "" }, { label: "Above the taskbar", description: "" }] }] },
 			suggestions: null,
 			at: BASE - 3000,
 			answerable: true
@@ -79,19 +79,19 @@
 	const RATE = { kind: "rateLimit", message: "API Error: Rate limit reached", sessions: ["a", "c", "f"], at: BASE - 5000, resetsAt: BASE + 7440000 };
 
 	const STATES = {
-		hidden: { payload: { snapshot: snapshot([]), surface: "hidden" }, caption: "Aucune session : rien n'est affiché" },
-		idle: { payload: { snapshot: snapshot([IDLE]), surface: "island" }, caption: "Sessions ouvertes, rien à signaler : une fine pastille" },
-		compact: { payload: { snapshot: snapshot([WORKING, IDLE]), surface: "island" }, caption: "Une session au travail : action en cours, sous-agents, durée" },
-		multi: { payload: { snapshot: snapshot([WORKING, ASKING, REFACTO]), surface: "island" }, caption: "Plusieurs sessions : la plus urgente au centre, la suivante en bulle" },
-		expanded: { payload: { snapshot: snapshot([ASKING, WORKING, REFACTO, DONE]), surface: "island" }, hover: true, caption: "Étendu au survol : compte, quotas, sessions, sous-agents" },
-		permission: { payload: { snapshot: snapshot([PERMISSION, ASKING]), surface: "island" }, caption: "Permission : s'ouvre seule, sans prendre le focus" },
-		ask: { payload: { snapshot: snapshot([ASK, WORKING]), surface: "island" }, caption: "Question bloquante : réponse au clic" },
-		problem: { payload: { snapshot: snapshot([WORKING, REFACTO], { alerts: [RATE] }), surface: "island" }, caption: "Problème commun à 3 sessions : une seule alerte" },
-		done: { payload: { snapshot: snapshot([DONE]), surface: "island" }, caption: "Terminé : confirmation brève, puis repos" },
-		game: { payload: { snapshot: snapshot([PERMISSION]), surface: "gameAlert" }, caption: "Jeu en plein écran : seule une pastille ambre signale un bloquant" },
-		long: { payload: { snapshot: snapshot([LONG, IDLE]), surface: "island" }, caption: "Textes très longs : abrégés, rien ne déborde" },
-		"long-permission": { payload: { snapshot: snapshot([LONG_PERMISSION]), surface: "island" }, caption: "Permission d'un sous-agent, commande très longue, réponse au terminal" },
-		"long-expanded": { payload: { snapshot: snapshot([LONG, WORKING, ASKING, REFACTO, DONE, IDLE, session("g", "Septième session", "idle")]), surface: "island" }, hover: true, caption: "Étendu avec 7 sessions et textes longs" }
+		hidden: { payload: { snapshot: snapshot([]), surface: "hidden" }, caption: "demo.hidden" },
+		idle: { payload: { snapshot: snapshot([IDLE]), surface: "island" }, caption: "demo.idle" },
+		compact: { payload: { snapshot: snapshot([WORKING, IDLE]), surface: "island" }, caption: "demo.compact" },
+		multi: { payload: { snapshot: snapshot([WORKING, ASKING, REFACTO]), surface: "island" }, caption: "demo.multi" },
+		expanded: { payload: { snapshot: snapshot([ASKING, WORKING, REFACTO, DONE]), surface: "island" }, hover: true, caption: "demo.expanded" },
+		permission: { payload: { snapshot: snapshot([PERMISSION, ASKING]), surface: "island" }, caption: "demo.permission" },
+		ask: { payload: { snapshot: snapshot([ASK, WORKING]), surface: "island" }, caption: "demo.ask" },
+		problem: { payload: { snapshot: snapshot([WORKING, REFACTO], { alerts: [RATE] }), surface: "island" }, caption: "demo.problem" },
+		done: { payload: { snapshot: snapshot([DONE]), surface: "island" }, caption: "demo.done" },
+		game: { payload: { snapshot: snapshot([PERMISSION]), surface: "gameAlert" }, caption: "demo.game" },
+		long: { payload: { snapshot: snapshot([LONG, IDLE]), surface: "island" }, caption: "demo.long" },
+		"long-permission": { payload: { snapshot: snapshot([LONG_PERMISSION]), surface: "island" }, caption: "demo.longPermission" },
+		"long-expanded": { payload: { snapshot: snapshot([LONG, WORKING, ASKING, REFACTO, DONE, IDLE, session("g", "Seventh session", "idle")]), surface: "island" }, hover: true, caption: "demo.longExpanded" }
 	};
 
 	const TIMELINE = [
@@ -127,7 +127,7 @@
 		island.update(Object.assign({}, state.payload, { surface }));
 		const caption = document.getElementById("caption");
 		if (caption && !new URLSearchParams(location.search).has("nocaption")) {
-			caption.textContent = state.caption;
+			caption.textContent = island.t(state.caption);
 		}
 	}
 

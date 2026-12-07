@@ -4,7 +4,7 @@ A Dynamic Island for [Claude Code](https://code.claude.com) on Windows. A small 
 
 ![Transitions](docs/images/transitions.gif)
 
-> The interface is in French. Claude Halo is an independent project, not affiliated with Anthropic.
+> Available in English and French. Claude Halo is an independent project, not affiliated with Anthropic.
 
 ## What it shows
 
@@ -51,7 +51,7 @@ Requirements: Windows 10 or 11, [Rust](https://rustup.rs) (MSVC toolchain), and 
 ```sh
 cargo build --release -p claude-halo
 cargo test --workspace
-node --test tests-ui/mode.test.js
+node --test tests-ui/mode.test.js tests-ui/i18n.test.js
 ```
 
 The binary is `target/release/claude-halo.exe`.
@@ -81,6 +81,30 @@ Other commands:
 - `app`: the Tauri application and the command line.
 - `ui`: the island (plain HTML, CSS and JavaScript). Open `ui/index.html?state=expanded` in a browser to see a state with test data.
 - `tools/capture.mjs` renders every state and the transition video with headless Chrome; `tools/check-clip.mjs` checks frame by frame that no content leaves the animated shape.
+
+## Languages
+
+Claude Halo follows the language of the system and can be switched from the language chip at the bottom of the expanded view; the change applies immediately.
+
+Every text lives in `ui/locales/<language>.json`, one file per language, English (`en.json`) being the reference. Keys are hierarchical and the same files serve the island and the command line:
+
+```json
+{
+	"island": {
+		"sessions": { "one": "{count} session", "other": "{count} sessions" },
+		"until": "until {time}"
+	}
+}
+```
+
+- `{name}` inserts a parameter, numbers are formatted for the language.
+- An object with `one`, `other` (and `zero`, `two`, `few`, `many` when the language needs them) is a plural, chosen with `Intl.PluralRules`.
+- Dates, relative times and durations use `Intl` in the selected language.
+- A missing key falls back to English.
+
+**To add a language**, copy `ui/locales/en.json` to `ui/locales/<code>.json` (for example `de.json`), translate the values and set `language.name`. No code change is needed. Then run `node --test tests-ui/i18n.test.js`: it fails if a key is missing or extra, if a translation uses different parameters or plural shape than English, if a key is unused, or if text is hardcoded in the island or the command line.
+
+Plugins will ship their own locale files, translated in their own namespace (`<plugin-id>:key`), with the same English fallback.
 
 ## Plugins
 

@@ -187,8 +187,8 @@ fn registry_adopts_running_sessions_and_sees_exits() {
 	let entry = RegistryEntry::parse(r#"{"pid":42,"sessionId":"r1","cwd":"C:\\git\\web-app","startedAt":5,"entrypoint":"claude-desktop","name":"Refacto","status":"busy","statusUpdatedAt":7}"#).unwrap();
 	assert!(model.apply_registry(10, CONFIG, &[entry]));
 	let view = snapshot(&model, 11);
-	assert_eq!(view.sessions[0].title, "Refacto");
-	assert_eq!(view.sessions[0].origin, "Claude Desktop");
+	assert_eq!(view.sessions[0].title.as_deref(), Some("Refacto"));
+	assert_eq!(view.sessions[0].origin, "desktop");
 	assert_eq!(view.sessions[0].urgency, Urgency::Working);
 	assert_eq!(view.sessions[0].pid, Some(42));
 	assert!(model.apply_registry(20, CONFIG, &[]));

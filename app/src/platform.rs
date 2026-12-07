@@ -3,6 +3,7 @@ use std::thread;
 #[cfg(windows)]
 mod imp {
 	use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, WAIT_OBJECT_0};
+	use windows_sys::Win32::Globalization::GetUserDefaultLocaleName;
 	use windows_sys::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
 	use windows_sys::Win32::System::Threading::{GetProcessTimes, OpenProcess, WaitForSingleObject, INFINITE, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE};
 
@@ -22,6 +23,15 @@ mod imp {
 		unsafe {
 			AttachConsole(ATTACH_PARENT_PROCESS);
 		}
+	}
+
+	pub fn system_languages() -> Vec<String> {
+		let mut buffer = [0u16; 85];
+		let length = unsafe { GetUserDefaultLocaleName(buffer.as_mut_ptr(), buffer.len() as i32) };
+		if length <= 1 {
+			return Vec::new();
+		}
+		vec![String::from_utf16_lossy(&buffer[..length as usize - 1])]
 	}
 
 	pub fn open(pid: u32, created: Option<u64>) -> Option<Process> {
@@ -60,6 +70,10 @@ mod imp {
 
 	pub fn attach_parent_console() {}
 
+	pub fn system_languages() -> Vec<String> {
+		["LC_ALL", "LC_MESSAGES", "LANG"].iter().filter_map(|name| std::env::var(name).ok()).map(|value| value.split('.').next().unwrap_or("").to_owned()).filter(|value| !value.is_empty()).collect()
+	}
+
 	pub fn open(pid: u32, _created: Option<u64>) -> Option<Process> {
 		std::path::Path::new(&format!("/proc/{pid}")).exists().then_some(Process(pid))
 	}
@@ -71,7 +85,7 @@ mod imp {
 	}
 }
 
-pub use imp::attach_parent_console;
+pub use imp::{attach_parent_console, system_languages};
 
 pub fn is_alive(pid: u32, created: Option<u64>) -> bool {
 	imp::open(pid, created).is_some()

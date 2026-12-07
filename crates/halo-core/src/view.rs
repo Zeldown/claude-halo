@@ -18,7 +18,7 @@ pub struct Snapshot {
 #[serde(rename_all = "camelCase")]
 pub struct SessionView {
 	pub id: String,
-	pub title: String,
+	pub title: Option<String>,
 	pub project: Option<String>,
 	pub branch: Option<String>,
 	pub origin: String,
@@ -68,15 +68,16 @@ pub struct Alert {
 	pub sessions: Vec<String>,
 	pub at: i64,
 	pub resets_at: Option<i64>,
+	pub percent: Option<f64>,
 }
 
 pub fn origin(entrypoint: Option<&str>) -> String {
 	match entrypoint {
-		Some("cli") | None => "Terminal".to_owned(),
-		Some(value) if value.contains("desktop") => "Claude Desktop".to_owned(),
-		Some(value) if value.contains("vscode") => "VS Code".to_owned(),
-		Some(value) if value.contains("jetbrains") => "JetBrains".to_owned(),
-		Some(value) if value.starts_with("sdk") => "SDK".to_owned(),
+		Some("cli") | None => "terminal".to_owned(),
+		Some(value) if value.contains("desktop") => "desktop".to_owned(),
+		Some(value) if value.contains("vscode") => "vscode".to_owned(),
+		Some(value) if value.contains("jetbrains") => "jetbrains".to_owned(),
+		Some(value) if value.starts_with("sdk") => "sdk".to_owned(),
 		Some(value) => value.to_owned(),
 	}
 }
@@ -87,7 +88,7 @@ fn account_label(account: &Account) -> String {
 		.clone()
 		.or_else(|| account.email.as_deref().map(|email| email.split('@').next().unwrap_or(email).to_owned()))
 		.unwrap_or_else(|| {
-			account.config_dir.trim_end_matches(['\\', '/']).rsplit(['\\', '/']).next().unwrap_or("Claude").to_owned()
+			account.config_dir.trim_end_matches(['\\', '/']).rsplit(['\\', '/']).next().unwrap_or_default().to_owned()
 		})
 }
 
@@ -192,7 +193,7 @@ pub fn snapshot(model: &Model, now: i64) -> Snapshot {
 				continue;
 			}
 		}
-		alerts.push(Alert { kind: problem.kind, message: problem.message.clone(), sessions: vec![session.id.clone()], at: problem.at, resets_at: None });
+		alerts.push(Alert { kind: problem.kind, message: problem.message.clone(), sessions: vec![session.id.clone()], at: problem.at, resets_at: None, percent: None });
 	}
 	for account in &accounts {
 		let Some(limit) = [account.five_hour, account.seven_day].into_iter().flatten().filter(|limit| limit.percent >= QUOTA_WARNING_PERCENT).max_by(|left, right| left.percent.total_cmp(&right.percent)) else {
@@ -203,10 +204,11 @@ pub fn snapshot(model: &Model, now: i64) -> Snapshot {
 		}
 		alerts.push(Alert {
 			kind: ProblemKind::QuotaHigh,
-			message: Some(format!("{} % du quota utilisé", limit.percent.round())),
+			message: None,
 			sessions: Vec::new(),
 			at: account.limits_at.unwrap_or(now),
 			resets_at: limit.resets_at,
+			percent: Some(limit.percent),
 		});
 	}
 	for alert in alerts.iter_mut().filter(|alert| alert.kind == ProblemKind::RateLimit) {

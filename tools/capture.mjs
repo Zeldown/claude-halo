@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 const root = resolve(process.argv[2] || ".");
 const output = resolve(process.argv[3] || join(root, "captures"));
 const mode = process.argv[4] || "stills";
+const language = process.env.HALO_LANG ? "&lang=" + process.env.HALO_LANG : "";
 const page = pathToFileURL(join(root, "ui", "index.html")).href;
 const profile = join(tmpdir(), "claude-halo-capture-" + process.pid);
 const port = 9300 + (process.pid % 500);
@@ -71,7 +72,7 @@ if (mode === "stills") {
 	for (const state of stills) {
 		const light = state.endsWith("@light");
 		const name = state.replace("@light", "");
-		await open(page + "?state=" + name + (light ? "&light" : ""), 900, 640, 2);
+		await open(page + "?state=" + name + (light ? "&light" : "") + language, 900, 640, 2);
 		const file = String(index).padStart(2, "0") + "-" + name + (light ? "-clair" : "") + ".png";
 		await shot(join(output, file));
 		const info = await evaluate("JSON.stringify(window.HaloIsland.state())");
@@ -82,7 +83,7 @@ if (mode === "stills") {
 	const frames = join(output, "frames");
 	rmSync(frames, { recursive: true, force: true });
 	mkdirSync(frames, { recursive: true });
-	await open(page + "?capture", 960, 600, 1);
+	await open(page + "?capture" + language, 960, 600, 1);
 	const end = await evaluate("window.__end");
 	const fps = 30;
 	const geometry = [];

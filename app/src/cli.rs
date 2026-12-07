@@ -16,6 +16,7 @@ use halo_core::wire::{self, Envelope, EnvelopeKind, PROTOCOL_VERSION};
 use serde_json::Value;
 
 use crate::engine::{Engine, Input};
+use crate::locale;
 
 const DELIVERY_TIMEOUT: Duration = Duration::from_millis(1500);
 const TAP_TIMEOUT: Duration = Duration::from_millis(300);
@@ -172,27 +173,24 @@ pub fn install(install: bool, dry_run: bool, exe: Option<PathBuf>) -> i32 {
 	let mut status = 0;
 	for (change, error) in settings_changes(install, &exe) {
 		if let Some(error) = error {
-			eprintln!("[Claude Halo] {} illisible, non modifié : {error}", change.path.display());
+			locale::warn("cli.unreadable", &[("path", &change.path.display()), ("error", &error)]);
 			status = 1;
 			continue;
 		}
 		if change.is_empty() {
-			println!("[Claude Halo] {} : aucun changement", change.path.display());
+			locale::say("cli.unchanged", &[("path", &change.path.display())]);
 			continue;
 		}
-		print!("{}", change.diff());
+		print!("{}", change.diff(&locale::t("cli.before", &[]), &locale::t("cli.after", &[])));
 		if dry_run {
-			println!("[Claude Halo] {} : simulation, rien n'est écrit", change.path.display());
+			locale::say("cli.simulated", &[("path", &change.path.display())]);
 			continue;
 		}
 		match change.apply(&stamp) {
-			Ok(backup) => println!(
-				"[Claude Halo] {} : écrit{}",
-				change.path.display(),
-				backup.map(|path| format!(", sauvegarde {}", path.display())).unwrap_or_default()
-			),
+			Ok(Some(backup)) => locale::say("cli.writtenWithBackup", &[("path", &change.path.display()), ("backup", &backup.display())]),
+			Ok(None) => locale::say("cli.written", &[("path", &change.path.display())]),
 			Err(error) => {
-				eprintln!("[Claude Halo] {} : échec de l'écriture : {error}", change.path.display());
+				locale::warn("cli.writeFailed", &[("path", &change.path.display()), ("error", &error)]);
 				status = 1;
 			}
 		}
@@ -205,12 +203,12 @@ pub fn replay(path: &Path) -> i32 {
 	match replay_file(&mut model, "replay", path, None) {
 		Ok(count) => {
 			let view = snapshot(&model, now_ms());
-			println!("[Claude Halo] {count} signaux rejoués");
+			locale::say("cli.replayed", &[("count", &count)]);
 			println!("{}", serde_json::to_string_pretty(&view).unwrap_or_default());
 			0
 		}
 		Err(error) => {
-			eprintln!("[Claude Halo] lecture impossible : {error}");
+			locale::warn("cli.readFailed", &[("error", &error)]);
 			1
 		}
 	}
@@ -284,7 +282,7 @@ pub fn collect() -> i32 {
 	match result {
 		Ok(()) => 0,
 		Err(error) => {
-			eprintln!("[Claude Halo] collecteur indisponible : {error}");
+			locale::warn("cli.collectorFailed", &[("error", &error)]);
 			1
 		}
 	}

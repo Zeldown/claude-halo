@@ -241,12 +241,8 @@ impl Session {
 		self.agents.iter().filter(|agent| agent.ended_at.is_none()).count()
 	}
 
-	pub fn title(&self) -> String {
-		self.name
-			.clone()
-			.or_else(|| self.ai_title.clone())
-			.or_else(|| self.project())
-			.unwrap_or_else(|| "Session".to_owned())
+	pub fn title(&self) -> Option<String> {
+		self.name.clone().or_else(|| self.ai_title.clone()).or_else(|| self.project())
 	}
 
 	pub fn project(&self) -> Option<String> {
@@ -595,7 +591,7 @@ impl Model {
 				}
 			}
 			HookEvent::PreCompact => {
-				session.tool = Some(Tool { name: "Compactage".to_owned(), detail: input.trigger.clone(), at });
+				session.tool = Some(Tool { name: "Compact".to_owned(), detail: input.trigger.clone(), at });
 			}
 			HookEvent::Unknown => return false,
 		}

@@ -3,8 +3,6 @@ use serde_json::{json, Map, Value};
 
 use crate::model::{Blocking, BlockingKind};
 
-pub const DENY_MESSAGE: &str = "Refusé depuis Claude Halo.";
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Decision {
@@ -15,7 +13,7 @@ pub enum Decision {
 	Terminal,
 }
 
-pub fn hook_output(blocking: &Blocking, decision: Decision, answers: Option<&Map<String, Value>>) -> Option<Value> {
+pub fn hook_output(blocking: &Blocking, decision: Decision, answers: Option<&Map<String, Value>>, deny_message: &str) -> Option<Value> {
 	match (blocking.kind, decision) {
 		(_, Decision::Terminal) => None,
 		(BlockingKind::Permission, Decision::Allow) => Some(permission(json!({ "behavior": "allow" }))),
@@ -27,7 +25,7 @@ pub fn hook_output(blocking: &Blocking, decision: Decision, answers: Option<&Map
 			}
 			Some(permission(verdict))
 		}
-		(BlockingKind::Permission, Decision::Deny) => Some(permission(json!({ "behavior": "deny", "message": DENY_MESSAGE }))),
+		(BlockingKind::Permission, Decision::Deny) => Some(permission(json!({ "behavior": "deny", "message": deny_message }))),
 		(BlockingKind::Question, Decision::Answer) => {
 			let answers = answers.filter(|answers| !answers.is_empty())?;
 			let mut input = blocking.tool_input.clone().filter(Value::is_object)?;
@@ -49,7 +47,7 @@ fn permission(verdict: Value) -> Value {
 
 #[cfg(test)]
 mod tests {
-	use super::{hook_output, Decision, DENY_MESSAGE};
+	use super::{hook_output, Decision};
 	use crate::model::{Blocking, BlockingKind};
 	use serde_json::{json, Map, Value};
 
@@ -73,20 +71,20 @@ mod tests {
 	fn allow_and_deny_follow_the_documented_shape() {
 		let permission = blocking(BlockingKind::Permission, None, None);
 		assert_eq!(
-			hook_output(&permission, Decision::Allow, None),
+			hook_output(&permission, Decision::Allow, None, "refused"),
 			Some(json!({ "hookSpecificOutput": { "hookEventName": "PermissionRequest", "decision": { "behavior": "allow" } } }))
 		);
-		assert_eq!(hook_output(&permission, Decision::Deny, None).unwrap()["hookSpecificOutput"]["decision"]["message"], DENY_MESSAGE);
+		assert_eq!(hook_output(&permission, Decision::Deny, None, "refused").unwrap()["hookSpecificOutput"]["decision"]["message"], "refused");
 	}
 
 	#[test]
 	fn always_reuses_claude_suggestions() {
 		let suggestions = json!([{ "type": "setMode", "mode": "acceptEdits", "destination": "session" }]);
 		let permission = blocking(BlockingKind::Permission, None, Some(suggestions.clone()));
-		let output = hook_output(&permission, Decision::Always, None).unwrap();
+		let output = hook_output(&permission, Decision::Always, None, "refused").unwrap();
 		assert_eq!(output["hookSpecificOutput"]["decision"]["updatedPermissions"], suggestions);
 		let bare = blocking(BlockingKind::Permission, None, Some(json!([])));
-		assert!(hook_output(&bare, Decision::Always, None).unwrap()["hookSpecificOutput"]["decision"].get("updatedPermissions").is_none());
+		assert!(hook_output(&bare, Decision::Always, None, "refused").unwrap()["hookSpecificOutput"]["decision"].get("updatedPermissions").is_none());
 	}
 
 	#[test]
@@ -95,7 +93,7 @@ mod tests {
 		let question = blocking(BlockingKind::Question, Some(input), None);
 		let mut answers = Map::new();
 		answers.insert("Quelle position ?".to_owned(), Value::String("En haut".to_owned()));
-		let output = hook_output(&question, Decision::Answer, Some(&answers)).unwrap();
+		let output = hook_output(&question, Decision::Answer, Some(&answers), "refused").unwrap();
 		assert_eq!(output["hookSpecificOutput"]["permissionDecision"], "allow");
 		assert_eq!(output["hookSpecificOutput"]["updatedInput"]["answers"]["Quelle position ?"], "En haut");
 		assert_eq!(output["hookSpecificOutput"]["updatedInput"]["questions"][0]["header"], "Position");
@@ -107,9 +105,9 @@ mod tests {
 		let question = blocking(BlockingKind::Question, Some(input), None);
 		let mut wrong = Map::new();
 		wrong.insert("Autre ?".to_owned(), Value::String("x".to_owned()));
-		assert_eq!(hook_output(&question, Decision::Answer, Some(&wrong)), None);
-		assert_eq!(hook_output(&question, Decision::Answer, Some(&Map::new())), None);
-		assert_eq!(hook_output(&question, Decision::Terminal, None), None);
-		assert_eq!(hook_output(&blocking(BlockingKind::Plan, None, None), Decision::Allow, None), None);
+		assert_eq!(hook_output(&question, Decision::Answer, Some(&wrong), "refused"), None);
+		assert_eq!(hook_output(&question, Decision::Answer, Some(&Map::new()), "refused"), None);
+		assert_eq!(hook_output(&question, Decision::Terminal, None, "refused"), None);
+		assert_eq!(hook_output(&blocking(BlockingKind::Plan, None, None), Decision::Allow, None, "refused"), None);
 	}
 }

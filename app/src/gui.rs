@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 use halo_core::decision::Decision;
+use halo_core::i18n;
 use halo_core::presence::Surface;
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -12,6 +13,7 @@ use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, 
 
 use crate::cli;
 use crate::engine::Input;
+use crate::locale;
 use crate::native::{self, NativeEvent};
 
 const WINDOW_WIDTH: f64 = 720.0;
@@ -91,6 +93,39 @@ fn answer(shared: State<'_, Arc<Shared>>, blocking_id: u64, decision: Decision, 
 	}
 }
 
+#[derive(Serialize)]
+struct LocaleInfo {
+	language: String,
+	setting: Option<String>,
+	languages: Vec<LanguageInfo>,
+}
+
+#[derive(Serialize)]
+struct LanguageInfo {
+	code: String,
+	name: String,
+}
+
+#[tauri::command]
+fn locale_info() -> LocaleInfo {
+	LocaleInfo {
+		language: locale::language(),
+		setting: locale::settings().language,
+		languages: i18n::languages().into_iter().map(|language| LanguageInfo { code: language.code, name: language.name }).collect(),
+	}
+}
+
+#[tauri::command]
+fn set_language(app: AppHandle, language: Option<String>) -> LocaleInfo {
+	let mut settings = locale::settings();
+	settings.language = language;
+	let _ = locale::save(&settings);
+	locale::apply(&settings);
+	let info = locale_info();
+	let _ = app.emit("halo://language", &info);
+	info
+}
+
 #[tauri::command]
 fn keyboard(window: WebviewWindow, enabled: bool) {
 	if let Some(handle) = hwnd(&window) {
@@ -122,7 +157,7 @@ pub fn run(demo: bool) -> i32 {
 	let shared = Arc::new(Shared::default());
 	let result = tauri::Builder::default()
 		.manage(shared.clone())
-		.invoke_handler(tauri::generate_handler![ready, shape, focus_session, answer, keyboard])
+		.invoke_handler(tauri::generate_handler![ready, shape, focus_session, answer, keyboard, locale_info, set_language])
 		.setup(move |app| {
 			let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(if demo { "index.html?live-demo".into() } else { "index.html".into() }))
 				.title("Claude Halo")

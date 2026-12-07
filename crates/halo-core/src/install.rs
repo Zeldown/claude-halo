@@ -27,12 +27,12 @@ impl Change {
 		self.before == self.after
 	}
 
-	pub fn diff(&self) -> String {
+	pub fn diff(&self, before: &str, after: &str) -> String {
 		let label = self.path.display().to_string();
 		TextDiff::from_lines(&self.before.replace("\r\n", "\n"), &self.after.replace("\r\n", "\n"))
 			.unified_diff()
 			.context_radius(3)
-			.header(&format!("{label} (avant)"), &format!("{label} (après)"))
+			.header(&format!("{label} ({before})"), &format!("{label} ({after})"))
 			.to_string()
 	}
 
@@ -290,7 +290,7 @@ mod tests {
 	#[test]
 	fn diff_shows_only_additions() {
 		let change = plan_install(Path::new("settings.json"), EXISTING, Path::new(EXE)).unwrap();
-		let diff = change.diff();
+		let diff = change.diff("before", "after");
 		assert!(diff.contains("+            \"command\": \"\\\"C:/Users/dev/AppData/Local/Programs/Claude Halo/claude-halo.exe\\\" hook\""));
 		assert!(!diff.lines().any(|line| line.starts_with('-') && line.contains("my-hook stop")));
 	}

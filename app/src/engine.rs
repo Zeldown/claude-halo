@@ -13,6 +13,7 @@ use halo_core::view::{snapshot, Snapshot};
 use halo_core::wire::{Envelope, EnvelopeKind, Reply, Responder};
 use serde_json::{Map, Value};
 
+use crate::locale;
 use crate::platform;
 
 const BACKFILL_WINDOW: u64 = 2 * 1024 * 1024;
@@ -105,7 +106,7 @@ impl Engine {
 		let Some((_, blocking)) = self.model.blocking(blocking_id) else {
 			return false;
 		};
-		let output = hook_output(blocking, decision, answers);
+		let output = hook_output(blocking, decision, answers, &locale::t("hook.denied", &[]));
 		if output.is_none() {
 			return self.release(blocking_id);
 		}

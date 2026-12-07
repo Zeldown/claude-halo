@@ -77,7 +77,7 @@ fn replays_local_transcripts_read_only() {
 			let mut model = Model::new();
 			replay_file(&mut model, "replay", &path, (length > 16 * 1024 * 1024).then_some(16 * 1024 * 1024)).unwrap();
 			for session in snapshot(&model, i64::MAX / 2).sessions {
-				assert!(!session.title.is_empty());
+				assert!(session.title.as_deref().is_none_or(|title| !title.is_empty()));
 				assert!(session.urgency != Urgency::Blocking || session.blocking.is_some());
 			}
 			count += 1;

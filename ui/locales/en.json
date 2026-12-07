@@ -1,0 +1,127 @@
+{
+	"language": {
+		"name": "English",
+		"system": "System"
+	},
+	"island": {
+		"brand": "Claude",
+		"accounts": { "one": "{count} account", "other": "{count} accounts" },
+		"sessions": { "one": "{count} session", "other": "{count} sessions" },
+		"activeAgents": { "one": "{count} active subagent", "other": "{count} active subagents" },
+		"agents": { "one": "{count} agent", "other": "{count} agents" },
+		"running": { "one": "{count} running", "other": "{count} running" },
+		"questions": { "one": "{count} question", "other": "{count} questions" },
+		"moreSessions": { "one": "{count} more session", "other": "{count} more sessions" },
+		"noSession": "No session",
+		"untitled": "Session",
+		"pin": "pin",
+		"unpin": "unpin",
+		"fiveHours": "5h",
+		"sevenDays": "7d",
+		"until": "until {time}",
+		"subagent": "subagent",
+		"language": "Language"
+	},
+	"keys": {
+		"ctrl": "Ctrl",
+		"alt": "Alt",
+		"space": "Space"
+	},
+	"status": {
+		"permission": "Permission needed",
+		"question": "Blocking question",
+		"plan": "Plan to review",
+		"input": "Waiting for input",
+		"waiting": "Waiting for you",
+		"thinking": "Thinking",
+		"done": "Done",
+		"paused": "Paused"
+	},
+	"origin": {
+		"terminal": "Terminal",
+		"desktop": "Claude Desktop",
+		"vscode": "VS Code",
+		"jetbrains": "JetBrains",
+		"sdk": "SDK"
+	},
+	"tool": {
+		"compact": "Compacting"
+	},
+	"time": {
+		"hoursMinutes": "{hours}h {minutes}"
+	},
+	"permission": {
+		"command": "Claude wants to run a command.",
+		"edit": "Claude wants to edit a file.",
+		"read": "Claude wants to read a file.",
+		"fetch": "Claude wants to open a web page.",
+		"search": "Claude wants to search the web.",
+		"generic": "Claude is asking for permission.",
+		"tool": "Claude wants to use {tool}."
+	},
+	"ask": {
+		"fallback": "Claude has a question for you.",
+		"counter": "{index}/{total}",
+		"recommended": "Recommended"
+	},
+	"notice": {
+		"plan": "Claude prepared a plan and is waiting for your review.",
+		"input": "Claude is waiting for input in the terminal."
+	},
+	"action": {
+		"terminal": "Open terminal",
+		"deny": "Deny",
+		"always": "Always",
+		"allow": "Allow",
+		"answer": "Answer",
+		"details": "Details",
+		"answerInTerminal": "Answer in the terminal"
+	},
+	"problem": {
+		"rateLimit": "Usage limit reached",
+		"offline": "Offline",
+		"server": "Anthropic server error",
+		"authentication": "Sign-in required",
+		"billing": "Billing issue",
+		"authStorage": "Credentials unavailable",
+		"toolFailures": "Repeated failures",
+		"crashed": "Session interrupted",
+		"quotaHigh": "Usage almost exhausted",
+		"unknown": "Claude error",
+		"paused": { "one": "{count} session paused", "other": "{count} sessions paused" },
+		"resumes": "resumes at {time}",
+		"used": "{percent}% used"
+	},
+	"demo": {
+		"hidden": "No session: nothing is shown",
+		"idle": "Sessions open, nothing to report: a thin pill",
+		"compact": "One session working: current tool, subagents, duration",
+		"multi": "Several sessions: the most urgent in the middle, the next in a bubble",
+		"expanded": "Expanded on hover: account, usage, sessions, subagents",
+		"permission": "Permission: opens by itself, without taking focus",
+		"ask": "Blocking question: answer with a click",
+		"problem": "A problem shared by 3 sessions: a single alert",
+		"done": "Done: a short confirmation, then rest",
+		"game": "Full-screen game: only an amber pill flags a blocking request",
+		"long": "Very long texts: shortened, nothing overflows",
+		"longPermission": "A subagent's permission, very long command, answer in the terminal",
+		"longExpanded": "Expanded with 7 sessions and long texts"
+	},
+	"cli": {
+		"usage": "usage: claude-halo hook [--wait] | tap | install [--dry-run] [--exe <path>] | uninstall [--dry-run] | replay <transcript> | collect | demo",
+		"unreadable": "{path} is unreadable and was left unchanged: {error}",
+		"unchanged": "{path}: no change",
+		"simulated": "{path}: dry run, nothing written",
+		"written": "{path}: written",
+		"writtenWithBackup": "{path}: written, backup {backup}",
+		"writeFailed": "{path}: write failed: {error}",
+		"replayed": { "one": "{count} signal replayed", "other": "{count} signals replayed" },
+		"readFailed": "cannot read the transcript: {error}",
+		"collectorFailed": "collector unavailable: {error}",
+		"before": "before",
+		"after": "after"
+	},
+	"hook": {
+		"denied": "Denied from Claude Halo."
+	}
+}

@@ -26,12 +26,12 @@ mod imp {
 	use windows_sys::Win32::Graphics::Gdi::{CreateRectRgn, CreateRoundRectRgn, GetMonitorInfoW, MonitorFromWindow, SetWindowRgn, MONITORINFO, MONITOR_DEFAULTTONEAREST};
 	use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
 	use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
-	use windows_sys::Win32::System::Threading::CreateMutexW;
+	use windows_sys::Win32::System::Threading::{AttachThreadInput, CreateMutexW, GetCurrentThreadId};
 	use windows_sys::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
 	use windows_sys::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, VK_SPACE};
 	use windows_sys::Win32::UI::Shell::{DefSubclassProc, SHQueryUserNotificationState, SetWindowSubclass, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN};
 	use windows_sys::Win32::UI::WindowsAndMessaging::{
-		EnumWindows, GetClassNameW, GetForegroundWindow, GetWindow, IsIconic, IsWindow, IsWindowVisible, SetForegroundWindow, GW_OWNER, SW_RESTORE, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, SetWindowLongPtrW, ShowWindow, EVENT_OBJECT_LOCATIONCHANGE, EVENT_SYSTEM_FOREGROUND,
+		BringWindowToTop, EnumWindows, GetClassNameW, GetForegroundWindow, GetWindow, IsIconic, IsWindow, IsWindowVisible, SetForegroundWindow, GW_OWNER, SW_RESTORE, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, SetWindowLongPtrW, ShowWindow, EVENT_OBJECT_LOCATIONCHANGE, EVENT_SYSTEM_FOREGROUND,
 		EVENT_SYSTEM_MOVESIZEEND, GWL_EXSTYLE, OBJID_WINDOW, SW_HIDE, SW_SHOWNOACTIVATE, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_HOTKEY, WM_POWERBROADCAST, WM_SETTINGCHANGE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 	};
 
@@ -185,6 +185,31 @@ mod imp {
 		1
 	}
 
+	pub fn focus_named(executable: &str) -> bool {
+		let mut processes = Vec::new();
+		unsafe {
+			let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+			if snapshot == INVALID_HANDLE_VALUE {
+				return false;
+			}
+			let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+			entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+			if Process32FirstW(snapshot, &mut entry) != 0 {
+				loop {
+					let length = entry.szExeFile.iter().position(|unit| *unit == 0).unwrap_or(entry.szExeFile.len());
+					if String::from_utf16_lossy(&entry.szExeFile[..length]).eq_ignore_ascii_case(executable) {
+						processes.push(entry.th32ProcessID);
+					}
+					if Process32NextW(snapshot, &mut entry) == 0 {
+						break;
+					}
+				}
+			}
+			CloseHandle(snapshot);
+		}
+		processes.into_iter().any(focus_process)
+	}
+
 	pub fn focus_process(pid: u32) -> bool {
 		let mut windows: Vec<(HWND, u32)> = Vec::new();
 		unsafe {
@@ -192,16 +217,28 @@ mod imp {
 		}
 		for process in ancestors(pid) {
 			if let Some((window, _)) = windows.iter().find(|(_, owner)| *owner == process) {
-				unsafe {
-					if IsIconic(*window) != 0 {
-						ShowWindow(*window, SW_RESTORE);
-					}
-					SetForegroundWindow(*window);
-				}
-				return true;
+				return bring_to_front(*window);
 			}
 		}
 		false
+	}
+
+	fn bring_to_front(window: HWND) -> bool {
+		unsafe {
+			if IsIconic(window) != 0 {
+				ShowWindow(window, SW_RESTORE);
+			}
+			let current = GetForegroundWindow();
+			let foreground_thread = GetWindowThreadProcessId(current, null_mut());
+			let own_thread = GetCurrentThreadId();
+			let attached = foreground_thread != 0 && foreground_thread != own_thread && AttachThreadInput(own_thread, foreground_thread, 1) != 0;
+			BringWindowToTop(window);
+			SetForegroundWindow(window);
+			if attached {
+				AttachThreadInput(own_thread, foreground_thread, 0);
+			}
+			std::ptr::eq(GetForegroundWindow(), window)
+		}
 	}
 
 	fn class_name(hwnd: HWND) -> String {
@@ -260,9 +297,13 @@ mod imp {
 	pub fn focus_process(_pid: u32) -> bool {
 		false
 	}
+
+	pub fn focus_named(_executable: &str) -> bool {
+		false
+	}
 }
 
-pub use imp::{focus_process, fullscreen_on_primary, prepare, set_keyboard, set_region, show, single_instance};
+pub use imp::{focus_named, focus_process, fullscreen_on_primary, prepare, set_keyboard, set_region, show, single_instance};
 
 pub fn listen(sink: impl Fn(NativeEvent) + Send + Sync + 'static) {
 	let _ = SINK.set(Box::new(sink));

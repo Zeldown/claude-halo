@@ -260,7 +260,7 @@
 
 	function itemPill(item) {
 		const meta = pt(item.plugin, item.meta);
-		return "<div class=\"row pill\">" + pluginIcon(item.icon || "dot", item.tone) + "<span class=\"title grow\">" + escape(pt(item.plugin, item.title)) + "</span>" + (meta ? "<span class=\"meta\" style=\"max-width: 140px;\">" + escape(meta) + "</span>" : "") + itemProgress(item) + "</div>";
+		return "<div class=\"row pill\" data-toggle>" + pluginIcon(item.icon || "dot", item.tone) + "<span class=\"title grow\">" + escape(pt(item.plugin, item.title)) + "</span>" + (meta ? "<span class=\"meta\" style=\"max-width: 140px;\">" + escape(meta) + "</span>" : "") + itemProgress(item) + "</div>";
 	}
 
 	function itemActions(item, compact) {
@@ -326,7 +326,7 @@
 			parts.push(since(session.since, "duration", "meta dim keep"));
 			middle = parts.join("");
 		}
-		return "<div class=\"row pill\">" + sessionIcon(session) + "<span class=\"title grow\">" + escape(titleOf(session)) + "</span>" + middle + "</div>";
+		return "<div class=\"row pill\" data-toggle>" + sessionIcon(session) + "<span class=\"title grow\">" + escape(titleOf(session)) + "</span>" + middle + "</div>";
 	}
 
 	function renderMulti(current) {
@@ -340,12 +340,12 @@
 		if (questions > 0) {
 			meta += "<span class=\"sep\"></span><span class=\"meta keep\" style=\"color: var(--accent);\">" + escape(t("island.questions", { count: questions })) + "</span>";
 		}
-		return "<div class=\"row pill\">" + sessionIcon(current.session) + "<span class=\"title grow\">" + escape(titleOf(current.session)) + "</span>" + meta + "</div>";
+		return "<div class=\"row pill\" data-toggle>" + sessionIcon(current.session) + "<span class=\"title grow\">" + escape(titleOf(current.session)) + "</span>" + meta + "</div>";
 	}
 
 	function renderDone(current) {
 		const session = current.session;
-		return "<div class=\"row pill\">" + ICONS.check() + "<span class=\"title\" style=\"color: var(--green); flex: none;\">" + escape(t("status.done")) + "</span><span class=\"meta grow\">" + escape(titleOf(session)) + "</span></div>";
+		return "<div class=\"row pill\" data-toggle>" + ICONS.check() + "<span class=\"title\" style=\"color: var(--green); flex: none;\">" + escape(t("status.done")) + "</span><span class=\"meta grow\">" + escape(titleOf(session)) + "</span></div>";
 	}
 
 	function limitBar(label, limit, resets, plain) {
@@ -372,7 +372,7 @@
 	function renderExpanded() {
 		const accounts = snapshot.accounts;
 		const primary = accounts.find((account) => account.fiveHour || account.sevenDay) || accounts[0];
-		let head = "<div class=\"row head\"><span class=\"title\" style=\"flex: none;\">" + escape(t("island.brand")) + "</span>";
+		let head = "<div class=\"row head\" data-toggle><span class=\"title\" style=\"flex: none;\">" + escape(t("island.brand")) + "</span>";
 		if (accounts.length > 1) {
 			head += "<span class=\"meta\">" + escape(t("island.accounts", { count: accounts.length })) + "</span>";
 		} else if (primary && primary.label) {
@@ -398,7 +398,8 @@
 			const faded = session.urgency === "done" || session.urgency === "idle" || session.ended;
 			const timeFormat = session.urgency === "working" ? "duration" : "ago";
 			const time = "<span class=\"time\" data-since=\"" + session.since + "\" data-format=\"" + timeFormat + "\">" + escape(formatSince(session.since, timeFormat)) + "</span>";
-			const where = [session.project, session.branch, ORIGINS[session.origin] ? t(ORIGINS[session.origin]) : session.origin, session.account].filter(Boolean).join(" · ");
+			const origin = ORIGINS[session.origin] ? t(ORIGINS[session.origin]) : session.origin;
+			const where = [session.project, session.branch, session.wsl ? t("origin.wsl", { distro: session.wsl }) : origin, session.account].filter(Boolean).join(" · ");
 			const second = session.question ? "« " + session.question + " »" : session.urgency === "problem" && session.problem.message ? session.problem.message : where;
 			return "<div class=\"session" + (faded ? " faded" : "") + "\" data-row data-session=\"" + escape(session.id) + "\"><div class=\"row line1\">" + sessionIcon(session) + "<span class=\"title grow\">" + escape(titleOf(session)) + "</span>" + statusMeta(session) + time + "</div><div class=\"row line2\"><span class=\"meta dim\">" + escape(second) + "</span></div>" + renderAgents(session) + "</div>";
 		}).join("");
@@ -908,7 +909,7 @@
 		if (["permission", "ask", "notice"].includes(mode.name)) {
 			setKeyboard(true);
 		}
-		const option = event.target.closest("[data-option]");
+		const option = event.target.closest("[data-option].answerable");
 		if (option && mode.session && mode.session.blocking) {
 			const id = mode.session.blocking.id;
 			const index = Number(option.dataset.option);
@@ -930,9 +931,29 @@
 		}
 		const row = event.target.closest("[data-session]");
 		if (row) {
-			invoke("focus_session", { sessionId: row.dataset.session });
+			focusSession(row.dataset.session, row);
+			return;
+		}
+		if (event.target.closest("[data-toggle]")) {
+			ui.pinned = !ui.pinned;
+			refresh();
 		}
 	});
+
+	function shake(element) {
+		element.classList.remove("shake");
+		void element.offsetWidth;
+		element.classList.add("shake");
+		setTimeout(() => element.classList.remove("shake"), 400);
+	}
+
+	function focusSession(sessionId, element) {
+		invoke("focus_session", { sessionId }).then((focused) => {
+			if (focused === false) {
+				shake(element);
+			}
+		});
+	}
 
 	function handleAction(action) {
 		const session = mode.session;
@@ -960,7 +981,7 @@
 		}
 		const blocking = session.blocking;
 		if (action === "terminal") {
-			invoke("focus_session", { sessionId: session.id });
+			focusSession(session.id, island);
 			if (blocking) {
 				invoke("answer", { blockingId: blocking.id, decision: "terminal", answers: null });
 				ui.dismissed.push(blocking.id);

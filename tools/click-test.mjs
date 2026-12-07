@@ -1,0 +1,109 @@
+import { spawn } from "node:child_process";
+import { rmSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { tmpdir } from "node:os";
+
+const root = resolve(process.argv[2] || ".");
+const states = (process.argv[3] || "idle,compact,multi,expanded,permission,ask,problem,done,limit-warning,plugin-alert,plugin-expanded,plugin-compact").split(",");
+const page = pathToFileURL(join(root, "ui", "index.html")).href + "?live-demo";
+const profile = join(tmpdir(), "claude-halo-click-" + process.pid);
+const port = 9500 + (process.pid % 300);
+const chrome = spawn("C:/Program Files/Google/Chrome/Application/chrome.exe", [
+	"--headless=new", "--remote-debugging-port=" + port, "--user-data-dir=" + profile, "--allow-file-access-from-files", "--no-first-run", "about:blank"
+], { windowsHide: true, stdio: "ignore" });
+
+const STUB = `
+window.__invokes = [];
+window.__listeners = {};
+window.__TAURI__ = {
+	core: { invoke: (command, args) => {
+		window.__invokes.push(command + " " + JSON.stringify(args || {}));
+		if (command === "locale_info") return Promise.resolve({ language: "fr", setting: null, languages: [{ code: "en", name: "English" }, { code: "fr", name: "Français" }] });
+		if (command === "set_language") return Promise.resolve({ language: "fr", setting: (args || {}).language || null, languages: [{ code: "en", name: "English" }, { code: "fr", name: "Français" }] });
+		if (command === "focus_session") return Promise.resolve(false);
+		return Promise.resolve(null);
+	} },
+	event: { listen: (name, callback) => { window.__listeners[name] = callback; return Promise.resolve(() => {}); } }
+};`;
+
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+let target;
+for (let i = 0; i < 75 && !target; i++) {
+	await sleep(200);
+	try {
+		target = (await (await fetch("http://127.0.0.1:" + port + "/json")).json()).find((entry) => entry.type === "page");
+	} catch {
+	}
+}
+const socket = new WebSocket(target.webSocketDebuggerUrl);
+await new Promise((done) => socket.addEventListener("open", done));
+let id = 0;
+const pending = new Map();
+socket.addEventListener("message", (event) => {
+	const message = JSON.parse(event.data);
+	if (message.id && pending.has(message.id)) {
+		pending.get(message.id)(message);
+		pending.delete(message.id);
+	}
+});
+const send = (method, params = {}) => new Promise((done) => {
+	id++;
+	pending.set(id, done);
+	socket.send(JSON.stringify({ id, method, params }));
+});
+const evaluate = async (expression) => (await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true })).result?.result?.value;
+await send("Page.enable");
+await send("Page.addScriptToEvaluateOnNewDocument", { source: STUB });
+await send("Emulation.setDeviceMetricsOverride", { width: 900, height: 640, deviceScaleFactor: 1, mobile: false });
+
+async function load(state) {
+	await send("Page.navigate", { url: page });
+	for (let i = 0; i < 100 && !(await evaluate("window.__ready === true")); i++) {
+		await sleep(50);
+	}
+	await evaluate("window.__listeners['halo://demo']({ payload: '" + state + "' }); true");
+	await sleep(900);
+}
+
+const signature = `JSON.stringify([document.getElementById('island').innerHTML.replace(/style="[^"]*"/g, ''), window.__invokes.length, document.querySelectorAll('.shake').length, window.HaloIsland.state().mode])`;
+const targets = `JSON.stringify([...document.querySelectorAll('#island *')].filter((element) => {
+	const style = getComputedStyle(element);
+	const box = element.getBoundingClientRect();
+	return style.cursor === 'pointer' && box.width > 0 && style.visibility !== 'hidden' && !(element.parentElement && getComputedStyle(element.parentElement).cursor === 'pointer');
+}).map((element) => { const box = element.getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2, label: (element.className || element.tagName) + ' ' + element.textContent.trim().slice(0, 30) }; }))`;
+
+const failures = [];
+let clicks = 0;
+for (const state of states) {
+	await load(state);
+	const count = JSON.parse(await evaluate(targets)).length;
+	for (let index = 0; index < count; index++) {
+		await load(state);
+		const list = JSON.parse(await evaluate(targets));
+		const item = list[index];
+		if (!item) {
+			continue;
+		}
+		const before = await evaluate(signature);
+		await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: item.x, y: item.y });
+		await send("Input.dispatchMouseEvent", { type: "mousePressed", x: item.x, y: item.y, button: "left", clickCount: 1 });
+		await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: item.x, y: item.y, button: "left", clickCount: 1 });
+		await sleep(80);
+		const shaking = await evaluate("document.querySelectorAll('.shake').length");
+		await sleep(500);
+		const after = await evaluate(signature);
+		const invokes = await evaluate("JSON.stringify(window.__invokes.filter((entry) => !entry.startsWith('locale_info') && !entry.startsWith('plugin_locales') && !entry.startsWith('ready') && !entry.startsWith('shape')))");
+		clicks++;
+		if (before === after && !shaking && invokes === "[]") {
+			failures.push(state + " → " + item.label);
+		}
+		console.log(state.padEnd(16), (before !== after || shaking || invokes !== "[]" ? "ok  " : "DEAD"), item.label, shaking ? "(shake)" : "", invokes !== "[]" ? invokes : "");
+	}
+}
+console.log("[Claude Halo] clicks tested: " + clicks + ", dead clicks: " + failures.length);
+socket.close();
+chrome.kill();
+await sleep(500);
+rmSync(profile, { recursive: true, force: true });
+process.exit(failures.length ? 1 : 0);

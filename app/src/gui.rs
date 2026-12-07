@@ -134,10 +134,12 @@ fn shape(window: WebviewWindow, shared: State<'_, Arc<Shared>>, width: f64, heig
 }
 
 #[tauri::command]
-fn focus_session(shared: State<'_, Arc<Shared>>, session_id: String) {
-	let pid = shared.latest.lock().ok().and_then(|latest| latest.as_ref().and_then(|payload| payload.snapshot.sessions.iter().find(|session| session.id == session_id).and_then(|session| session.pid)));
-	if let Some(pid) = pid {
-		native::focus_process(pid);
+fn focus_session(shared: State<'_, Arc<Shared>>, session_id: String) -> bool {
+	let session = shared.latest.lock().ok().and_then(|latest| latest.as_ref().and_then(|payload| payload.snapshot.sessions.iter().find(|session| session.id == session_id).cloned()));
+	match session {
+		Some(session) if session.wsl.is_some() => native::focus_named("WindowsTerminal.exe"),
+		Some(session) => session.pid.is_some_and(native::focus_process),
+		None => false,
 	}
 }
 

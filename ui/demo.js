@@ -1,5 +1,5 @@
 (function () {
-	if (window.__TAURI__) {
+	if (window.__TAURI__ && !new URLSearchParams(location.search).has("live-demo")) {
 		return;
 	}
 	const BASE = Date.UTC(2026, 11, 7, 16, 36, 0);
@@ -112,10 +112,19 @@
 		[32.4, "hidden"]
 	];
 
+	let fullscreen = false;
+	let current = null;
+
 	function show(island, name) {
 		const state = STATES[name];
+		if (!state) {
+			return;
+		}
+		current = name;
 		island.setHover(Boolean(state.hover));
-		island.update(state.payload);
+		const blocking = state.payload.snapshot.blocking > 0;
+		const surface = fullscreen && state.payload.surface !== "hidden" ? (blocking ? "gameAlert" : "hidden") : state.payload.surface;
+		island.update(Object.assign({}, state.payload, { surface }));
 		const caption = document.getElementById("caption");
 		if (caption && !new URLSearchParams(location.search).has("nocaption")) {
 			caption.textContent = state.caption;
@@ -124,6 +133,13 @@
 
 	window.HaloDemo = {
 		STATES,
+		show,
+		setFullscreen(island, value) {
+			fullscreen = value;
+			if (current) {
+				show(island, current);
+			}
+		},
 		TIMELINE,
 		end: 34.4,
 		start(island, params) {

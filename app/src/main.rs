@@ -30,7 +30,8 @@ fn main() {
 			platform::attach_parent_console();
 			cli::collect()
 		}
-		None => gui::run(),
+		None => gui::run(false),
+		Some("demo") => gui::run(true),
 		_ => {
 			platform::attach_parent_console();
 			eprintln!("[Claude Halo] usage : claude-halo hook [--wait] | tap | install [--dry-run] [--exe <chemin>] | uninstall [--dry-run] | replay <transcript> | collect");

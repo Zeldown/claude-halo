@@ -92,7 +92,7 @@ fn wake_engine(shared: &Shared) {
 	}
 }
 
-pub fn run() -> i32 {
+pub fn run(demo: bool) -> i32 {
 	if !native::single_instance() {
 		return 0;
 	}
@@ -101,7 +101,7 @@ pub fn run() -> i32 {
 		.manage(shared.clone())
 		.invoke_handler(tauri::generate_handler![ready, shape, focus_session])
 		.setup(move |app| {
-			let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html".into()))
+			let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(if demo { "index.html?live-demo".into() } else { "index.html".into() }))
 				.title("Claude Halo")
 				.transparent(true)
 				.decorations(false)
@@ -142,6 +142,7 @@ pub fn run() -> i32 {
 						let own = hwnd(&window).unwrap_or(std::ptr::null_mut());
 						let fullscreen = native::fullscreen_on_primary(own);
 						if events.fullscreen.swap(fullscreen, Ordering::SeqCst) != fullscreen {
+							let _ = handle.emit("halo://fullscreen", fullscreen);
 							wake_engine(&events);
 						}
 					}
@@ -150,6 +151,14 @@ pub fn run() -> i32 {
 			let own = hwnd(&window).unwrap_or(std::ptr::null_mut());
 			shared.fullscreen.store(native::fullscreen_on_primary(own), Ordering::SeqCst);
 			let app_handle = app.handle().clone();
+			if demo {
+				thread::Builder::new().name("halo-demo".to_owned()).spawn(move || {
+					for line in std::io::stdin().lines().map_while(Result::ok) {
+						let _ = app_handle.emit("halo://demo", line.trim().to_owned());
+					}
+				})?;
+				return Ok(());
+			}
 			let loop_shared = shared.clone();
 			thread::Builder::new().name("halo-engine".to_owned()).spawn(move || {
 				let ready_shared = loop_shared.clone();

@@ -402,7 +402,7 @@
 		const renderer = RENDERERS[current.name];
 		element.innerHTML = renderer ? renderer(current) : "";
 		island.appendChild(element);
-		return { element, name: current.name, opacity: new Spring(0, 0.3, 1), since: nowMs() / 1000 };
+		return { element, name: current.name, opacity: new Spring(0, 0.3, 1), since: nowMs() / 1000, w: SIZES[current.name].w, h: SIZES[current.name].h || 1 };
 	}
 
 	function measure(layer) {
@@ -447,6 +447,8 @@
 		if (sameName && active && key === currentKey) {
 			active.element.innerHTML = RENDERERS[next.name] ? RENDERERS[next.name](next) : "";
 			const target = sizeFor(next, active);
+			active.w = target.w;
+			active.h = target.h;
 			if (target.h !== height.target || target.w !== width.target) {
 				retarget(target, target.w * target.h > width.target * height.target);
 			}
@@ -468,6 +470,8 @@
 			layer.opacity.target = 1;
 			layers.push(layer);
 			target = sizeFor(next, layer);
+			layer.w = target.w;
+			layer.h = target.h;
 		} else {
 			target = sizeFor(next, null);
 		}
@@ -504,14 +508,17 @@
 		island.style.width = w + "px";
 		island.style.height = h + "px";
 		island.style.marginLeft = (-w / 2) + "px";
-		island.style.borderRadius = Math.min(radius.value, h / 2, w / 2) + "px";
+		const corner = Math.max(0, Math.min(radius.value, h / 2, w / 2));
+		island.style.borderRadius = corner + "px";
+		island.style.clipPath = "inset(0 round " + corner + "px)";
 		island.style.opacity = shown;
 		island.style.transform = "scale(" + (0.85 + 0.15 * shown) + ")";
 		const now = nowMs() / 1000;
 		for (const layer of layers) {
 			const entering = layer.opacity.target === 1;
 			const delay = entering ? 0.06 : 0;
-			const visible = entering && now - layer.since < delay ? 0 : Math.max(0, Math.min(1, layer.opacity.value));
+			const fit = Math.max(0, Math.min(1, (Math.min(w / layer.w, h / layer.h) - 0.8) / 0.2));
+			const visible = entering && now - layer.since < delay ? 0 : Math.max(0, Math.min(1, layer.opacity.value, fit));
 			layer.element.style.opacity = visible;
 			layer.element.style.transform = "translateX(-50%) scale(" + (0.94 + 0.06 * visible) + ")";
 			layer.element.style.visibility = visible < 0.01 ? "hidden" : "visible";
@@ -721,7 +728,7 @@
 			refresh();
 		},
 		state() {
-			return { mode: mode.name, width: width.value, height: height.value, presence: presence.value };
+			return { mode: mode.name, width: width.value, height: height.value, radius: Math.max(0, Math.min(radius.value, height.value / 2, width.value / 2)), presence: Math.max(0, Math.min(1, presence.value)), bubble: Math.max(0, Math.min(1, bubbleShow.value)) };
 		}
 	};
 
@@ -730,7 +737,11 @@
 		height.snap();
 		radius.snap();
 		render();
-		if (tauri) {
+		if (tauri && params.has("live-demo")) {
+			tauri.event.listen("halo://demo", (event) => window.HaloDemo.show(window.HaloIsland, event.payload));
+			tauri.event.listen("halo://fullscreen", (event) => window.HaloDemo.setFullscreen(window.HaloIsland, event.payload));
+			tauri.event.listen("halo://pin", () => window.HaloIsland.togglePin());
+		} else if (tauri) {
 			tauri.event.listen("halo://snapshot", (event) => update(event.payload));
 			tauri.event.listen("halo://pin", () => window.HaloIsland.togglePin());
 			invoke("ready");

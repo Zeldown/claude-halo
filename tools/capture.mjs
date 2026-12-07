@@ -85,10 +85,13 @@ if (mode === "stills") {
 	await open(page + "?capture", 960, 600, 1);
 	const end = await evaluate("window.__end");
 	const fps = 30;
+	const geometry = [];
 	for (let frame = 0; frame < end * fps; frame++) {
 		await evaluate("window.__advance(" + (1 / fps) + ")");
+		geometry.push(JSON.parse(await evaluate("JSON.stringify(window.HaloIsland.state())")));
 		await shot(join(frames, String(frame).padStart(5, "0") + ".png"));
 	}
+	writeFileSync(join(output, "geometry.json"), JSON.stringify(geometry));
 	console.log("frames", Math.round(end * fps));
 }
 if (errors.length) {

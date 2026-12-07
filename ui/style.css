@@ -19,9 +19,9 @@ html, body { width: 100%; height: 100%; }
 body { background: var(--desktop); font-family: "Inter", "Segoe UI Variable Text", sans-serif; color: var(--text); overflow: hidden; -webkit-font-smoothing: antialiased; user-select: none; cursor: default; }
 body.demo { --desktop: #474B53; }
 body.demo.light { --desktop: #E4E5E8; }
-#island { position: absolute; top: 10px; left: 50%; background: var(--island); overflow: hidden; will-change: width, height, opacity, transform; transform-origin: 50% 0; }
+#island { position: absolute; z-index: 1; top: 10px; left: 50%; background: var(--island); overflow: hidden; will-change: width, height, opacity, transform; transform-origin: 50% 0; }
 #island::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--hairline); pointer-events: none; }
-#bubble { position: absolute; top: 10px; left: 50%; width: 38px; height: 38px; border-radius: 19px; background: var(--island); display: flex; align-items: center; justify-content: center; opacity: 0; }
+#bubble { position: absolute; z-index: 0; top: 10px; left: 50%; width: 38px; height: 38px; border-radius: 19px; background: var(--island); display: flex; align-items: center; justify-content: center; opacity: 0; }
 #bubble::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--hairline); pointer-events: none; }
 .layer { position: absolute; top: 0; left: 50%; transform-origin: 50% 0; }
 .layer.leaving { pointer-events: none; }

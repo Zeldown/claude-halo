@@ -139,6 +139,7 @@
 		settings: { payload: { snapshot: snapshot([WORKING]), surface: "island" }, settings: true, caption: "demo.settings" },
 		mini: { payload: { snapshot: snapshot([WORKING]), surface: "island" }, age: 6000, caption: "demo.mini" },
 		"mini-none": { payload: { snapshot: snapshot([Object.assign({}, WORKING, { activeAgents: 0, agents: [] })]), surface: "island" }, age: 6000, caption: "demo.mini" },
+		"mini-few": { payload: { snapshot: snapshot([Object.assign({}, WORKING, { activeAgents: 3 })]), surface: "island" }, age: 6000, caption: "demo.mini" },
 		"mini-many": { payload: { snapshot: snapshot([Object.assign({}, WORKING, { activeAgents: 12 })]), surface: "island" }, age: 6000, caption: "demo.mini" },
 		long: { payload: { snapshot: snapshot([LONG, IDLE]), surface: "island" }, caption: "demo.long" },
 		"long-permission": { payload: { snapshot: snapshot([LONG_PERMISSION]), surface: "island" }, caption: "demo.longPermission" },
@@ -192,7 +193,7 @@
 
 	window.HaloDemo = {
 		STATES,
-		settings: { locale: { language: "fr", setting: null, languages: [{ code: "en", name: "English" }, { code: "fr", name: "Français" }] }, startup: true, answers: false, quietUntil: 0, gameFollowOnly: false, answerModifiers: "Ctrl+Alt", compactMode: "auto", holdSeconds: 90, pinShortcut: "Ctrl+Alt+Space", shortcutError: false, repository: "https://github.com/Zeldown/claude-halo", plugins: [{ id: "dev.example.builds", name: "Builds", version: "1.0.0", enabled: true, crashed: false }, { id: "dev.example.reviews", name: "Reviews", version: "0.3.1", enabled: false, crashed: false }], version: "0.1.0" },
+		settings: { locale: { language: "fr", setting: null, languages: [{ code: "en", name: "English" }, { code: "fr", name: "Français" }] }, startup: true, answers: false, quietUntil: 0, gameFollowOnly: false, gameSound: false, answerModifiers: "Ctrl+Alt", compactMode: new URLSearchParams(location.search).get("compact") || "auto", holdSeconds: 90, pinShortcut: "Ctrl+Alt+Space", shortcutError: false, repository: "https://github.com/Zeldown/claude-halo", plugins: [{ id: "dev.example.builds", name: "Builds", version: "1.0.0", enabled: true, crashed: false }, { id: "dev.example.reviews", name: "Reviews", version: "0.3.1", enabled: false, crashed: false }], version: "0.1.0" },
 		pluginLocales: {
 			"dev.example.builds": {
 				en: { build: { title: "Build #{number}", open: "Open", reviews: "Reviews waiting for you", coverage: "Coverage", failed: "Deploy failed", logs: "View logs", retry: "Retry", passed: "Build passed" } },

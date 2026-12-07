@@ -282,7 +282,9 @@
 		"gameOn": "En plein écran ou en jeu, les permissions et questions s'affichent en petit par-dessus, sans prendre le focus. Réponds avec les raccourcis ci-dessous, sans Alt+Tab. En plein écran exclusif, rien ne peut s'afficher : les raccourcis marchent quand même.",
 		"gameOff": "En plein écran ou en jeu, Halo rend les questions au terminal et ne montre que les blocages et les limites atteintes.",
 		"answerKeys": "Touches de réponse",
-		"answerKeysHint": "Avec 1 à 9 pour choisir, Entrée pour valider un choix multiple, Échap pour répondre dans le terminal. Actives seulement quand une demande est affichée."
+		"answerKeysHint": "Avec 1 à 9 pour choisir, Entrée pour valider un choix multiple, Échap pour répondre dans le terminal. Actives seulement quand une demande est affichée.",
+		"gameSound": "Son en jeu",
+		"gameSoundHint": "Un son discret quand une demande arrive en plein écran. Utile en plein écran exclusif, où l'island ne peut pas s'afficher : réponds alors avec les touches."
 	},
 	"handback": {
 		"agent": "Demande d'un agent : réponds dans le terminal.",

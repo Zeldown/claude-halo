@@ -25,6 +25,7 @@ mod imp {
 	use std::sync::atomic::{AtomicPtr, Ordering};
 
 	use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+	use windows_sys::Win32::System::Diagnostics::Debug::MessageBeep;
 	use windows_sys::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND};
 	use windows_sys::Win32::Graphics::Gdi::{CreateRectRgn, CreateRoundRectRgn, GetMonitorInfoW, MonitorFromWindow, SetWindowRgn, MONITORINFO, MONITOR_DEFAULTTONEAREST};
 	use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
@@ -35,7 +36,7 @@ mod imp {
 	use windows_sys::Win32::UI::Shell::ShellExecuteW;
 	use windows_sys::Win32::UI::Shell::{DefSubclassProc, SHQueryUserNotificationState, SetWindowSubclass, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN};
 	use windows_sys::Win32::UI::WindowsAndMessaging::{
-		BringWindowToTop, EnumWindows, GetCursorPos, IsZoomed, GetClassNameW, GetForegroundWindow, GetWindow, IsIconic, IsWindow, IsWindowVisible, SetForegroundWindow, GW_OWNER, SW_RESTORE, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, SetWindowLongPtrW, ShowWindow, EVENT_OBJECT_LOCATIONCHANGE, EVENT_SYSTEM_FOREGROUND,
+		BringWindowToTop, EnumWindows, GetCursorPos, IsZoomed, MB_ICONASTERISK, GetClassNameW, GetForegroundWindow, GetWindow, IsIconic, IsWindow, IsWindowVisible, SetForegroundWindow, GW_OWNER, SW_RESTORE, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, SetWindowLongPtrW, ShowWindow, EVENT_OBJECT_LOCATIONCHANGE, EVENT_SYSTEM_FOREGROUND,
 		EVENT_SYSTEM_MOVESIZEEND, GWL_EXSTYLE, OBJID_WINDOW, SW_HIDE, SW_SHOWNOACTIVATE, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_ACTIVATE, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_HOTKEY, WM_NCACTIVATE, WM_POWERBROADCAST, WM_SETTINGCHANGE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 	};
 
@@ -237,6 +238,12 @@ mod imp {
 			let (previous_modifiers, previous_key) = parse_shortcut(crate::locale::settings().shortcut()).unwrap_or((MOD_CONTROL | MOD_ALT, VK_SPACE as u32));
 			RegisterHotKey(hwnd, HOTKEY_ID, previous_modifiers | MOD_NOREPEAT, previous_key);
 			false
+		}
+	}
+
+	pub fn chime() {
+		unsafe {
+			MessageBeep(MB_ICONASTERISK);
 		}
 	}
 
@@ -446,6 +453,8 @@ mod imp {
 
 	pub fn open_url(_url: &str) {}
 
+	pub fn chime() {}
+
 	pub fn focus_process(_pid: u32) -> bool {
 		false
 	}
@@ -455,7 +464,7 @@ mod imp {
 	}
 }
 
-pub use imp::{focus_named, focus_process, fullscreen_on_primary, clear_peek, open_url, parse_modifiers, parse_shortcut, prepare, set_answer_keys, set_hotkey, set_peek, set_keyboard, set_region, show, single_instance};
+pub use imp::{chime, clear_peek, focus_named, focus_process, fullscreen_on_primary, open_url, parse_modifiers, parse_shortcut, prepare, set_answer_keys, set_hotkey, set_peek, set_keyboard, set_region, show, single_instance};
 
 pub fn listen(sink: impl Fn(NativeEvent) + Send + Sync + 'static) {
 	let _ = SINK.set(Box::new(sink));

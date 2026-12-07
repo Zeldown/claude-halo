@@ -822,6 +822,7 @@
 		html += property(t("preferences.hold"), info.answers ? segmented("holdSeconds", [30, 90, 180].map((seconds) => [seconds, duration(seconds * 1000)]), info.holdSeconds || 90) : "<span class=\"meta dim\">" + escape(duration((info.holdSeconds || 90) * 1000)) + "</span>", t(info.answers ? "preferences.holdHint" : "preferences.holdDisabled"), !info.answers);
 		html += property(t("preferences.quiet"), segmented("quiet", [["off", t("preferences.quietOff")], ["hour", t("preferences.quietHour")], ["tomorrow", t("preferences.quietTomorrow")], ["always", t("preferences.quietAlways")]], quiet), quiet === "off" || quiet === "always" ? t("preferences.quietHint") : t("preferences.quietUntil", { time: tr.moment(info.quietUntil, nowMs()) }));
 		html += property(t("preferences.game"), toggle("gameFollowOnly", !info.gameFollowOnly), t(info.gameFollowOnly ? "preferences.gameOff" : "preferences.gameOn"));
+		html += property(t("preferences.gameSound"), toggle("gameSound", info.gameSound), t("preferences.gameSoundHint"));
 		html += property(t("preferences.answerKeys"), segmented("answerModifiers", [["Ctrl+Alt", t("keys.ctrl") + " " + t("keys.alt")], ["Ctrl+Shift", t("keys.ctrl") + " " + t("keys.shift")], ["Alt+Shift", t("keys.alt") + " " + t("keys.shift")]], info.answerModifiers || "Ctrl+Alt"), t("preferences.answerKeysHint"));
 		html += property(t("preferences.compact"), segmented("compactMode", [["detailed", t("preferences.compactDetailed")], ["auto", t("preferences.compactAuto")], ["hidden", t("preferences.compactHidden")]], info.compactMode || "auto"), t({ detailed: "preferences.compactHint.detailed", auto: "preferences.compactHint.auto", hidden: "preferences.compactHint.hidden" }[info.compactMode || "auto"]));
 		const plugins = info.plugins.length ? info.plugins.map((plugin) => "<span class=\"row plugin\">" + toggle("plugin:" + plugin.id, plugin.enabled && !plugin.crashed) + "<span class=\"meta\" style=\"color: var(--text);\">" + escape(plugin.name) + "</span><span class=\"meta dim grow\">" + escape(plugin.crashed ? t("extensions.state.crashed") : plugin.version) + "</span></span>").join("") : "<span class=\"meta dim\">" + escape(t("preferences.noPlugins")) + "</span>";
@@ -871,7 +872,8 @@
 
 	function sizeFor(current, layer) {
 		const size = SIZES[current.name];
-		return { w: size.w || (layer ? measureWidth(layer) : 38), h: layer ? measure(layer) : size.h, r: size.r, bounce: Boolean(size.bounce) };
+		const h = layer ? measure(layer) : size.h;
+		return { w: size.w || Math.max(h, layer ? measureWidth(layer) : h), h, r: size.r, bounce: Boolean(size.bounce) };
 	}
 
 	function retarget(target, growing) {
@@ -1135,6 +1137,8 @@
 		return JSON.stringify(entries.map((entry) => entry.session ? [entry.session.id, entry.session.urgency, entry.session.activeAgents, entry.session.title] : entry.item ? [entry.item.plugin, entry.item.id, entry.item.urgency] : null));
 	}
 
+	let retractDue = 0;
+
 	function retract(next) {
 		if (!["compact", "multi"].includes(next.name)) {
 			return next;
@@ -1155,6 +1159,8 @@
 		if (left > 0) {
 			if (virtualNow === null) {
 				retractTimer = setTimeout(refresh, left + 20);
+			} else {
+				retractDue = nowMs() + left + 20;
 			}
 			return next;
 		}
@@ -1450,6 +1456,10 @@
 		},
 		advance(dt) {
 			virtualNow += dt * 1000;
+			if (retractDue && virtualNow >= retractDue) {
+				retractDue = 0;
+				refresh();
+			}
 			step(dt);
 			render();
 		},

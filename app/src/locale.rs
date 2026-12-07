@@ -15,6 +15,7 @@ pub struct Settings {
 	pub answers: bool,
 	pub quiet_until: i64,
 	pub game_follow_only: bool,
+	pub game_sound: bool,
 	pub answer_modifiers: String,
 	pub compact_mode: String,
 	pub hold_seconds: u32,

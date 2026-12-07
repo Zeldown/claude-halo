@@ -282,7 +282,9 @@
 		"gameOn": "In fullscreen or in a game, permissions and questions show small on top, without taking focus. Answer with the keys below, no Alt+Tab. In exclusive fullscreen nothing can show, but the keys still work.",
 		"gameOff": "In fullscreen or in a game, Halo hands questions back to the terminal and only shows blockers and reached limits.",
 		"answerKeys": "Answer keys",
-		"answerKeysHint": "With 1 to 9 to choose, Enter to confirm a multiple choice, Esc to answer in the terminal. Only active while a request is shown."
+		"answerKeysHint": "With 1 to 9 to choose, Enter to confirm a multiple choice, Esc to answer in the terminal. Only active while a request is shown.",
+		"gameSound": "Sound in games",
+		"gameSoundHint": "A discreet sound when a request arrives in fullscreen. Useful in exclusive fullscreen, where the island cannot show: answer with the keys then."
 	},
 	"handback": {
 		"agent": "An agent's request: answer in the terminal.",

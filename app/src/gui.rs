@@ -42,6 +42,7 @@ struct Shared {
 	pending: AtomicBool,
 	suspended: AtomicBool,
 	game_follow_only: AtomicBool,
+	chimed: std::sync::atomic::AtomicU64,
 	sent: Mutex<String>,
 	plugins: Plugins,
 }
@@ -199,6 +200,7 @@ struct SettingsInfo {
 	answers: bool,
 	quiet_until: i64,
 	game_follow_only: bool,
+	game_sound: bool,
 	answer_modifiers: String,
 	compact_mode: String,
 	hold_seconds: i64,
@@ -222,6 +224,7 @@ fn settings_report(shortcut_error: bool) -> SettingsInfo {
 		answers: settings.answers,
 		quiet_until: settings.quiet_until,
 		game_follow_only: settings.game_follow_only,
+		game_sound: settings.game_sound,
 		answer_modifiers: settings.answer_modifiers().to_owned(),
 		compact_mode: if settings.compact_mode.is_empty() { "auto".to_owned() } else { settings.compact_mode.clone() },
 		hold_seconds: settings.hold_ms() / 1_000,
@@ -286,6 +289,7 @@ fn set_setting(app: AppHandle, shared: State<'_, Arc<Shared>>, key: String, valu
 			shared.game_follow_only.store(flag, Ordering::SeqCst);
 			wake_engine(&shared);
 		}
+		"gameSound" => settings.game_sound = flag,
 		"answerModifiers" => {
 			if let Some(modifiers) = value.as_str().filter(|modifiers| ["Ctrl+Alt", "Ctrl+Shift", "Alt+Shift"].contains(modifiers)) {
 				settings.answer_modifiers = modifiers.to_owned();
@@ -497,6 +501,10 @@ pub fn run(demo: bool) -> i32 {
 					|engine, now| {
 						let snapshot = engine.snapshot(now);
 						let surface = engine.presence().surface(loop_shared.fullscreen.load(Ordering::SeqCst), snapshot.blocking > 0 || snapshot.limit_reached);
+						let newest = snapshot.sessions.iter().filter_map(|session| session.blocking.as_ref()).filter(|blocking| blocking.answerable).map(|blocking| blocking.id).max().unwrap_or(0);
+						if newest > loop_shared.chimed.swap(newest.max(loop_shared.chimed.load(Ordering::SeqCst)), Ordering::SeqCst) && loop_shared.fullscreen.load(Ordering::SeqCst) && locale::settings().game_sound {
+							native::chime();
+						}
 						loop_shared.plugins.sessions_changed(&snapshot);
 						if engine.take_pin_toggle() {
 							let _ = app_handle.emit("halo://pin", ());

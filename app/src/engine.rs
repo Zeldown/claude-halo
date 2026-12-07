@@ -433,6 +433,24 @@ mod tests {
 	}
 
 	#[test]
+	fn follow_only_and_every_release_hand_back_no_decision() {
+		let name = format!("claude-halo-engine-{}-f", std::process::id());
+		let (mut engine, inputs) = harness(&name);
+		engine.ingest(Input::SetAnswers(false), 0);
+		let followed = ask(&name, json!({ "hook_event_name": "PermissionRequest", "session_id": "s", "tool_name": "Bash", "tool_input": { "command": "rm -rf build" } }));
+		engine.ingest(inputs.recv_timeout(Duration::from_secs(5)).unwrap(), 0);
+		assert_eq!(followed.recv_timeout(Duration::from_secs(5)).unwrap().unwrap().output, None);
+		assert!(!engine.snapshot(0).sessions[0].blocking.as_ref().unwrap().answerable);
+		engine.ingest(Input::Answer { blocking_id: blocking_id(&engine), decision: Decision::Allow, answers: None }, 1);
+		assert!(engine.waiting.is_empty());
+		engine.ingest(Input::SetAnswers(true), 2);
+		let released = ask(&name, json!({ "hook_event_name": "PermissionRequest", "session_id": "t", "tool_name": "Bash" }));
+		engine.ingest(inputs.recv_timeout(Duration::from_secs(5)).unwrap(), 3);
+		engine.ingest(Input::ReleaseAll, 4);
+		assert_eq!(released.recv_timeout(Duration::from_secs(5)).unwrap().unwrap().output, None);
+	}
+
+	#[test]
 	fn the_tool_running_releases_a_waiting_hook() {
 		let name = format!("claude-halo-engine-{}-d", std::process::id());
 		let (mut engine, inputs) = harness(&name);

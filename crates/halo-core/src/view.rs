@@ -41,7 +41,6 @@ pub struct SessionView {
 	pub since: i64,
 	pub tool: Option<String>,
 	pub detail: Option<String>,
-	pub question: Option<String>,
 	pub blocking: Option<Blocking>,
 	pub problem: Option<Problem>,
 	pub agents: Vec<AgentView>,
@@ -172,7 +171,7 @@ pub fn snapshot(model: &Model, now: i64) -> Snapshot {
 			let urgency = session.urgency();
 			let since = match &session.activity {
 				Activity::Working { since } => *since,
-				Activity::Done { at } | Activity::Interrupted { at } | Activity::Question { at, .. } => *at,
+				Activity::Done { at } | Activity::Interrupted { at } => *at,
 				Activity::Idle => session.finished_at.unwrap_or(session.last_event_at),
 			};
 			let account = if several_accounts {
@@ -191,10 +190,6 @@ pub fn snapshot(model: &Model, now: i64) -> Snapshot {
 				since,
 				tool: session.tool.as_ref().map(|tool| tool.name.clone()),
 				detail: session.tool.as_ref().and_then(|tool| tool.detail.clone()),
-				question: match &session.activity {
-					Activity::Question { text, .. } if !text.is_empty() => Some(text.clone()),
-					_ => None,
-				},
 				blocking: session.blocking.iter().min_by_key(|blocking| blocking.at).cloned(),
 				problem: session.problem.clone(),
 				agents: ordered_agents(session),

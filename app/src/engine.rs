@@ -29,6 +29,7 @@ pub enum Input {
 	Answer { blocking_id: u64, decision: Decision, answers: Option<Map<String, Value>> },
 	ReleaseAll,
 	SetAnswers(bool),
+	SetHold(i64),
 	RegistryChanged(PathBuf),
 	AgentsChanged,
 	PluginItems { plugin: String, name: String, priority: i32, items: Vec<Item> },
@@ -51,6 +52,7 @@ pub struct Engine {
 	watched: HashSet<(u32, String)>,
 	sender: Sender<Input>,
 	answers: bool,
+	hold_ms: i64,
 	plugins: BTreeMap<String, Vec<PluginItem>>,
 	notices: Vec<Notice>,
 	reload_plugins: Cell<bool>,
@@ -59,7 +61,7 @@ pub struct Engine {
 
 impl Engine {
 	pub fn new(token: String, config_dirs: Vec<PathBuf>, sender: Sender<Input>, answers: bool) -> Engine {
-		Engine { model: Model::new(), presence: Presence::new(), token, config_dirs, waiting: HashMap::new(), watched: HashSet::new(), sender, answers, plugins: BTreeMap::new(), notices: Vec::new(), reload_plugins: Cell::new(false), toggle_pin: Cell::new(false) }
+		Engine { model: Model::new(), presence: Presence::new(), token, config_dirs, waiting: HashMap::new(), watched: HashSet::new(), sender, answers, hold_ms: HOLD_MS, plugins: BTreeMap::new(), notices: Vec::new(), reload_plugins: Cell::new(false), toggle_pin: Cell::new(false) }
 	}
 
 	pub fn take_pin_toggle(&self) -> bool {
@@ -106,6 +108,10 @@ impl Engine {
 			Input::PluginNotice { plugin, name, notice } => {
 				self.notices.push(Notice { plugin, plugin_name: name, at: now, notice });
 				true
+			}
+			Input::SetHold(hold_ms) => {
+				self.hold_ms = hold_ms;
+				false
 			}
 			Input::SetAnswers(answers) => {
 				self.answers = answers;
@@ -212,7 +218,7 @@ impl Engine {
 					match blocking.filter(|_| self.answers) {
 						Some(id) => {
 							self.model.mark_answerable(&input.session_id, id, true);
-							self.waiting.insert(id, Waiting { session_id: input.session_id.clone(), responder, until: now + HOLD_MS });
+							self.waiting.insert(id, Waiting { session_id: input.session_id.clone(), responder, until: now + self.hold_ms });
 						}
 						None => {
 							let _ = responder.reply(&Reply { token: self.token.clone(), output: None });
@@ -325,6 +331,9 @@ impl Engine {
 				for signal in synthesizer.feed(record) {
 					apply(&mut self.model, &key, &signal);
 				}
+			}
+			if let Some(first) = halo_core::transcript::first_timestamp(&path) {
+				self.model.note_started(&entry.session_id, first);
 			}
 		}
 		self.model.tick(now);

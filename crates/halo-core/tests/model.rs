@@ -1,5 +1,5 @@
 use halo_core::hook::HookInput;
-use halo_core::model::{Activity, BlockingKind, Model, ProblemKind, Urgency, DONE_DURATION_MS, ORPHAN_GRACE_MS};
+use halo_core::model::{BlockingKind, Model, ProblemKind, Urgency, DONE_DURATION_MS, ORPHAN_GRACE_MS};
 use halo_core::presence::{Presence, Surface};
 use halo_core::registry::RegistryEntry;
 use halo_core::usage::Window;
@@ -38,14 +38,17 @@ fn a_turn_goes_from_working_to_done_then_idle() {
 }
 
 #[test]
-fn a_final_question_is_not_blocking() {
+fn a_finished_turn_is_never_a_question_even_with_a_question_mark_or_an_idle_prompt() {
 	let mut model = Model::new();
 	started(&mut model, "s");
-	hook(&mut model, 40, json!({ "hook_event_name": "Stop", "session_id": "s", "last_assistant_message": "Tests verts.\n\nJe pousse la branche maintenant ?" }));
-	let session = model.session("s").unwrap();
-	assert_eq!(session.urgency(), Urgency::Question);
-	assert!(matches!(&session.activity, Activity::Question { text, .. } if text == "Je pousse la branche maintenant ?"));
-	hook(&mut model, 50, json!({ "hook_event_name": "UserPromptSubmit", "session_id": "s" }));
+	hook(&mut model, 40, json!({ "hook_event_name": "Stop", "session_id": "s", "last_assistant_message": "Voici la liste.
+
+Envoie-les et je les ajoute ?" }));
+	assert_eq!(model.session("s").unwrap().urgency(), Urgency::Done);
+	hook(&mut model, 60_040, json!({ "hook_event_name": "Notification", "session_id": "s", "notification_type": "idle_prompt", "message": "Claude is waiting for your input" }));
+	model.tick(60_040 + DONE_DURATION_MS);
+	assert_eq!(model.session("s").unwrap().urgency(), Urgency::Idle);
+	hook(&mut model, 70_000, json!({ "hook_event_name": "UserPromptSubmit", "session_id": "s" }));
 	assert_eq!(model.session("s").unwrap().urgency(), Urgency::Working);
 }
 
@@ -241,15 +244,15 @@ fn several_accounts_label_their_sessions() {
 #[test]
 fn urgency_orders_the_sessions() {
 	let mut model = Model::new();
-	for session in ["idle", "working", "blocked", "asking"] {
+	for session in ["idle", "working", "blocked", "done"] {
 		started(&mut model, session);
 	}
 	hook(&mut model, 20, json!({ "hook_event_name": "Stop", "session_id": "idle" }));
 	model.tick(20 + DONE_DURATION_MS);
 	hook(&mut model, 21, json!({ "hook_event_name": "PermissionRequest", "session_id": "blocked", "tool_name": "Bash" }));
-	hook(&mut model, 22, json!({ "hook_event_name": "Stop", "session_id": "asking", "last_assistant_message": "On continue ?" }));
+	hook(&mut model, 22, json!({ "hook_event_name": "Stop", "session_id": "done", "last_assistant_message": "On continue ?" }));
 	let order: Vec<String> = snapshot(&model, 30).sessions.into_iter().map(|session| session.id).collect();
-	assert_eq!(order, ["blocked", "asking", "working", "idle"]);
+	assert_eq!(order, ["blocked", "working", "done", "idle"]);
 }
 
 #[test]
@@ -446,4 +449,20 @@ fn a_silent_working_session_is_reported_for_a_check() {
 	assert_eq!(model.silent_working(10 + halo_core::model::SILENT_WORK_MS), ["s"]);
 	assert!(model.finish_turn("s", 20));
 	assert!(model.silent_working(10 + halo_core::model::SILENT_WORK_MS).is_empty());
+}
+
+#[test]
+fn the_title_age_counts_from_the_first_known_start() {
+	let mut model = Model::new();
+	model.apply_hook(10 * 3_600_000, "c", &HookInput::from_value(&json!({ "hook_event_name": "SessionStart", "session_id": "s", "source": "resume" })).unwrap());
+	model.set_ai_title("s", "Server type migration");
+	model.set_last_prompt("s", "when can I answer from the island?", 10 * 3_600_000 + 60_000);
+	assert_eq!(model.session("s").unwrap().title().as_deref(), Some("Server type migration"));
+	assert!(model.note_started("s", 3_600_000));
+	assert_eq!(model.session("s").unwrap().title().as_deref(), Some("when can I answer from the island?"));
+	assert!(!model.note_started("s", 5 * 3_600_000));
+	assert!(!model.set_last_prompt("s", "[SYSTEM NOTIFICATION - NOT USER INPUT] task done", 10 * 3_600_000 + 90_000));
+	assert!(!model.set_last_prompt("s", "This session is being continued from a previous conversation that ran out of context.", 10 * 3_600_000 + 95_000));
+	model.set_custom_title("s", "Mine");
+	assert_eq!(model.session("s").unwrap().title().as_deref(), Some("Mine"));
 }

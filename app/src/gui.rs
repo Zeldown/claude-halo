@@ -194,6 +194,7 @@ struct SettingsInfo {
 	quiet: bool,
 	show_in_fullscreen: bool,
 	compact_detailed: bool,
+	hold_seconds: i64,
 	plugins: Vec<PluginInfo>,
 	version: String,
 }
@@ -208,6 +209,7 @@ fn settings_info() -> SettingsInfo {
 		quiet: settings.quiet,
 		show_in_fullscreen: settings.show_in_fullscreen,
 		compact_detailed: settings.compact_detailed,
+		hold_seconds: settings.hold_ms() / 1_000,
 		plugins: plugins::Registry::load()
 			.plugins
 			.into_iter()
@@ -246,6 +248,10 @@ fn set_setting(app: AppHandle, shared: State<'_, Arc<Shared>>, key: String, valu
 			wake_engine(&shared);
 		}
 		"compactDetailed" => settings.compact_detailed = flag,
+		"holdSeconds" => {
+			settings.hold_seconds = value.as_u64().and_then(|seconds| u32::try_from(seconds).ok()).unwrap_or(90);
+			send_engine(&shared, Input::SetHold(settings.hold_ms()));
+		}
 		other => {
 			if let Some(id) = other.strip_prefix("plugin:") {
 				if plugins::set_enabled(id, flag).unwrap_or(false) {

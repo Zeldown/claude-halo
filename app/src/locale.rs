@@ -16,7 +16,18 @@ pub struct Settings {
 	pub quiet: bool,
 	pub show_in_fullscreen: bool,
 	pub compact_detailed: bool,
+	pub hold_seconds: u32,
 	pub wsl: Vec<WslInstall>,
+}
+
+impl Settings {
+	pub fn hold_ms(&self) -> i64 {
+		if self.hold_seconds == 0 {
+			90_000
+		} else {
+			i64::from(self.hold_seconds.clamp(10, 600)) * 1_000
+		}
+	}
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

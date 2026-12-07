@@ -26,7 +26,7 @@ fn a_turn_ending_in_a_question_then_a_rate_limit() {
 }
 
 #[test]
-fn a_question_is_seen_before_the_next_prompt() {
+fn a_turn_ending_with_a_question_mark_is_done_not_a_question() {
 	let mut model = Model::new();
 	let path = fixture("a3c1e8f0-0000-4000-8000-000000000001.jsonl");
 	let text = fs::read_to_string(&path).unwrap();
@@ -35,8 +35,7 @@ fn a_question_is_seen_before_the_next_prompt() {
 	fs::write(&first_turn, text.lines().take(10).collect::<Vec<_>>().join("\n") + "\n").unwrap();
 	replay_file(&mut model, "fixture", &first_turn, None).unwrap();
 	let view = snapshot(&model, 0);
-	assert_eq!(view.sessions[0].urgency, Urgency::Question);
-	assert_eq!(view.sessions[0].question.as_deref(), Some("Je corrige le test ou le code ?"));
+	assert_eq!(view.sessions[0].urgency, Urgency::Done);
 }
 
 #[test]
@@ -138,4 +137,43 @@ fn background_agents_are_found_followed_by_id_and_nested() {
 	let done: Vec<_> = agents.iter().cloned().map(|mut agent| { agent.finished = agent.id == "a1" || agent.finished; agent }).collect();
 	model.sync_background_agents("s", &done, now + 1);
 	assert_eq!(model.session("s").unwrap().live_agents(), 1);
+}
+
+#[test]
+fn a_background_agent_hangs_under_its_real_parent_even_when_that_parent_is_silent() {
+	let directory = tempfile::tempdir().unwrap();
+	let write = |id: &str, meta: &str| {
+		fs::write(directory.path().join(format!("agent-{id}.meta.json")), meta).unwrap();
+		fs::write(directory.path().join(format!("agent-{id}.jsonl")), "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"t\",\"name\":\"Bash\",\"input\":{\"command\":\"ls\"}}]}}\n").unwrap();
+	};
+	write("build", r#"{"agentType":"general-purpose","description":"Build the island"}"#);
+	write("npc", r#"{"agentType":"general-purpose","description":"NPC pack"}"#);
+	write("arrange", r#"{"agentType":"general-purpose","description":"Arrange command","parentAgentId":"npc"}"#);
+	let now = halo_core::time::now_ms();
+	let silent = halo_core::transcript::background_agents(directory.path(), now + 20 * 60_000, 15 * 60_000);
+	assert!(silent.is_empty());
+	let found = halo_core::transcript::background_agents(directory.path(), now, 15 * 60_000);
+	let mut model = Model::new();
+	model.apply_hook(0, "fixture", &halo_core::hook::HookInput::from_value(&serde_json::json!({ "hook_event_name": "PreToolUse", "session_id": "s", "tool_name": "Agent", "tool_input": { "subagent_type": "general-purpose", "description": "Build the island" } })).unwrap());
+	model.apply_hook(1, "fixture", &halo_core::hook::HookInput::from_value(&serde_json::json!({ "hook_event_name": "SubagentStart", "session_id": "s", "agent_id": "build", "agent_type": "general-purpose" })).unwrap());
+	model.apply_hook(2, "fixture", &halo_core::hook::HookInput::from_value(&serde_json::json!({ "hook_event_name": "PreToolUse", "session_id": "s", "agent_id": "build", "tool_name": "Agent", "tool_input": { "subagent_type": "general-purpose", "description": "Something else" } })).unwrap());
+	model.apply_hook(3, "fixture", &halo_core::hook::HookInput::from_value(&serde_json::json!({ "hook_event_name": "SubagentStart", "session_id": "s", "agent_id": "arrange", "agent_type": "general-purpose" })).unwrap());
+	model.sync_background_agents("s", &found, now);
+	let view = snapshot(&model, now);
+	let order: Vec<(&str, usize)> = view.sessions[0].agents.iter().map(|agent| (agent.id.as_str(), agent.depth)).collect();
+	let arrange = order.iter().position(|entry| entry.0 == "arrange").unwrap();
+	assert_eq!(order[arrange - 1], ("npc", 0));
+	assert_eq!(order[arrange].1, 1);
+}
+
+#[test]
+fn a_silent_parent_of_an_active_agent_is_kept_and_waiting() {
+	let directory = tempfile::tempdir().unwrap();
+	fs::write(directory.path().join("agent-npc.meta.json"), r#"{"agentType":"general-purpose","description":"NPC pack"}"#).unwrap();
+	fs::write(directory.path().join("agent-arrange.meta.json"), r#"{"agentType":"general-purpose","description":"Arrange command","parentAgentId":"npc"}"#).unwrap();
+	fs::write(directory.path().join("agent-arrange.jsonl"), "{}\n").unwrap();
+	let agents = halo_core::transcript::background_agents(directory.path(), halo_core::time::now_ms(), 15 * 60_000);
+	let parent = agents.iter().find(|agent| agent.id == "npc").unwrap();
+	assert!(parent.waiting);
+	assert!(!parent.finished);
 }

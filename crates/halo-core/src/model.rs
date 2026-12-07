@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::hook::{HookEvent, HookInput};
-use crate::question::{ellipsis, trailing_question};
+use crate::question::ellipsis;
 use crate::registry::RegistryEntry;
 use crate::usage::{parse_limit_message, Window, ZonedTime};
 
@@ -34,7 +34,6 @@ pub enum Activity {
 	Working { since: i64 },
 	Done { at: i64 },
 	Interrupted { at: i64 },
-	Question { text: String, at: i64 },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -284,7 +283,6 @@ impl Session {
 			return Urgency::Problem;
 		}
 		match self.activity {
-			Activity::Question { .. } => Urgency::Question,
 			Activity::Working { .. } => Urgency::Working,
 			Activity::Done { .. } => Urgency::Done,
 			Activity::Interrupted { .. } => Urgency::Idle,
@@ -303,12 +301,10 @@ impl Session {
 		before != self.blocking.len()
 	}
 
-	fn settle_after_turn(&mut self, at: i64, message: Option<&str>) {
+	fn settle_after_turn(&mut self, at: i64) {
 		self.tool = None;
 		self.clear_blocking_where(|blocking| blocking.agent_id.is_none());
-		if let Some(text) = message.and_then(trailing_question) {
-			self.activity = Activity::Question { text, at };
-		} else if self.live_agents() > 0 {
+		if self.live_agents() > 0 {
 			self.activity = Activity::Idle;
 		} else {
 			self.activity = Activity::Done { at };
@@ -415,7 +411,7 @@ impl Model {
 					session.tool = None;
 				}
 				if input.source.as_deref() == Some("startup") {
-					session.started_at = at;
+					session.started_at = session.started_at.min(at);
 				}
 			}
 			HookEvent::SessionEnd => {
@@ -584,11 +580,6 @@ impl Model {
 					"elicitation_complete" | "elicitation_response" => {
 						session.clear_blocking_where(|blocking| blocking.kind == BlockingKind::Elicitation);
 					}
-					"idle_prompt" => {
-						if session.blocking.is_empty() && !matches!(session.activity, Activity::Question { .. }) {
-							session.activity = Activity::Question { text: message.unwrap_or_default(), at };
-						}
-					}
 					"auth_storage_failure" => {
 						session.problem = Some(Problem { kind: ProblemKind::AuthStorage, message, at });
 					}
@@ -599,7 +590,7 @@ impl Model {
 				}
 			}
 			HookEvent::Stop => {
-				session.settle_after_turn(at, input.last_assistant_message.as_deref());
+				session.settle_after_turn(at);
 			}
 			HookEvent::StopFailure => {
 				let error = input.error_kind().unwrap_or_default();
@@ -802,11 +793,25 @@ impl Model {
 		self.sessions.get_mut(session_id).is_some_and(change)
 	}
 
+	pub fn note_started(&mut self, session_id: &str, at: i64) -> bool {
+		self.update(session_id, |session| {
+			if at <= 0 || at >= session.started_at {
+				return false;
+			}
+			session.started_at = at;
+			true
+		})
+	}
+
 	pub fn apply_registry(&mut self, at: i64, config_dir: &str, entries: &[RegistryEntry]) -> bool {
 		let mut changed = false;
 		for entry in entries {
 			let fresh = !self.sessions.contains_key(&entry.session_id);
 			let session = self.session_mut(&entry.session_id, config_dir, entry.started_at.unwrap_or(at));
+			if let Some(started) = entry.started_at.filter(|started| *started > 0 && *started < session.started_at) {
+				session.started_at = started;
+				changed = true;
+			}
 			if fresh {
 				session.activity = match entry.status.as_deref() {
 					Some("busy") => Activity::Working { since: entry.status_updated_at.unwrap_or(at) },
@@ -856,12 +861,10 @@ impl Model {
 				let tool = found.tool.as_ref().map(|(name, detail)| Tool { name: name.clone(), detail: detail.clone(), at: found.last_at });
 				match session.agents.iter_mut().find(|agent| agent.id == found.id) {
 					Some(agent) => {
-						if agent.description.is_none() {
+						if found.description.is_some() {
 							agent.description = found.description.clone();
 						}
-						if agent.parent_id.is_none() {
-							agent.parent_id = found.parent_id.clone();
-						}
+						agent.parent_id = found.parent_id.clone();
 						if found.finished {
 							if agent.ended_at.is_none() {
 								agent.ended_at = Some(found.last_at.min(now));
@@ -919,7 +922,7 @@ impl Model {
 			if !matches!(session.activity, Activity::Working { .. }) {
 				return false;
 			}
-			session.settle_after_turn(at, None);
+			session.settle_after_turn(at);
 			true
 		})
 	}
@@ -1001,9 +1004,9 @@ impl Model {
 	}
 }
 
-fn is_user_prompt(prompt: &str) -> bool {
+pub fn is_user_prompt(prompt: &str) -> bool {
 	let trimmed = prompt.trim_start();
-	!trimmed.is_empty() && !trimmed.starts_with('<') && !trimmed.starts_with("[Request interrupted")
+	!trimmed.is_empty() && !trimmed.starts_with('<') && !["[Request interrupted", "[SYSTEM NOTIFICATION", "This session is being continued from a previous conversation", "Caveat: The messages below"].iter().any(|prefix| trimmed.starts_with(prefix))
 }
 
 pub fn prompt_label(prompt: &str) -> String {

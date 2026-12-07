@@ -175,7 +175,7 @@ impl Synthesizer {
 	}
 
 	fn feed_user(&mut self, record: &Value, out: &mut Vec<TimedSignal>) {
-		if record.get("isMeta").and_then(Value::as_bool) == Some(true) {
+		if record.get("isMeta").and_then(Value::as_bool) == Some(true) || record.get("isCompactSummary").and_then(Value::as_bool) == Some(true) {
 			return;
 		}
 		let cwd = record.get("cwd").cloned().unwrap_or(Value::Null);
@@ -262,8 +262,7 @@ pub fn is_interruption(text: &str) -> bool {
 }
 
 fn is_prompt(text: &str) -> bool {
-	let trimmed = text.trim_start();
-	!trimmed.is_empty() && !trimmed.starts_with("<command-") && !trimmed.starts_with("<local-command") && !trimmed.starts_with("[Request interrupted")
+	crate::model::is_user_prompt(text)
 }
 
 fn block_text(content: Option<&Value>) -> String {
@@ -327,6 +326,10 @@ pub fn subagent_signals(session_id: &str, subagents_dir: &Path, since: i64) -> V
 fn modified_ms(path: &Path) -> Option<i64> {
 	let modified = fs::metadata(path).ok()?.modified().ok()?;
 	modified.duration_since(std::time::UNIX_EPOCH).ok().map(|duration| duration.as_millis() as i64)
+}
+
+pub fn first_timestamp(path: &Path) -> Option<i64> {
+	edge_timestamps(path).0
 }
 
 fn edge_timestamps(path: &Path) -> (Option<i64>, Option<i64>) {
@@ -404,23 +407,42 @@ pub fn background_agents(subagents_dir: &Path, now: i64, active_within: i64) -> 
 		if now - last_at > active_within {
 			continue;
 		}
-		let Some(meta) = fs::read_to_string(&path).ok().and_then(|text| serde_json::from_str::<Value>(&text).ok()) else {
-			continue;
-		};
-		let (tool, waiting) = last_activity(&transcript);
-		agents.push(BackgroundAgent {
-			kind: meta.get("agentType").and_then(Value::as_str).unwrap_or("agent").to_owned(),
-			description: meta.get("description").and_then(Value::as_str).map(str::to_owned),
-			parent_id: meta.get("parentAgentId").and_then(Value::as_str).map(str::to_owned),
-			started_at: modified_or_created(&path, true).unwrap_or(last_at),
-			last_at,
-			tool,
-			waiting,
-			finished: meta.get("finished").and_then(Value::as_bool) == Some(true),
-			id,
-		});
+		if let Some(agent) = read_background_agent(subagents_dir, &id, last_at, false) {
+			agents.push(agent);
+		}
+	}
+	let mut index = 0;
+	while index < agents.len() {
+		if !agents[index].finished {
+			if let Some(parent) = agents[index].parent_id.clone() {
+				if !agents.iter().any(|agent| agent.id == parent) {
+					let last_at = modified_or_created(&subagents_dir.join(format!("agent-{parent}.jsonl")), false).unwrap_or(agents[index].started_at);
+					if let Some(agent) = read_background_agent(subagents_dir, &parent, last_at, true) {
+						agents.push(agent);
+					}
+				}
+			}
+		}
+		index += 1;
 	}
 	agents
+}
+
+fn read_background_agent(subagents_dir: &Path, id: &str, last_at: i64, ancestor: bool) -> Option<BackgroundAgent> {
+	let path = subagents_dir.join(format!("agent-{id}.meta.json"));
+	let meta = fs::read_to_string(&path).ok().and_then(|text| serde_json::from_str::<Value>(&text).ok())?;
+	let (tool, waiting) = last_activity(&subagents_dir.join(format!("agent-{id}.jsonl")));
+	Some(BackgroundAgent {
+		id: id.to_owned(),
+		kind: meta.get("agentType").and_then(Value::as_str).unwrap_or("agent").to_owned(),
+		description: meta.get("description").and_then(Value::as_str).map(str::to_owned),
+		parent_id: meta.get("parentAgentId").and_then(Value::as_str).map(str::to_owned),
+		started_at: modified_or_created(&path, true).unwrap_or(last_at),
+		last_at,
+		tool,
+		waiting: waiting || ancestor,
+		finished: meta.get("finished").and_then(Value::as_bool) == Some(true),
+	})
 }
 
 fn last_activity(path: &Path) -> (Option<(String, Option<String>)>, bool) {

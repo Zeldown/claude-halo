@@ -9,6 +9,7 @@ use std::time::Duration;
 use halo_core::hook::HookEvent;
 use halo_core::install::{plan_install, plan_uninstall, Change, Launcher};
 use halo_core::model::Model;
+use halo_core::registry;
 use halo_core::time::now_ms;
 use halo_core::transcript::replay_file;
 use halo_core::view::snapshot;
@@ -120,7 +121,7 @@ pub fn hook(wait_flag: bool) -> i32 {
 		return 0;
 	};
 	let event = HookEvent::parse(payload.get("hook_event_name").and_then(Value::as_str).unwrap_or(""));
-	let waits = event.waits_for_decision(payload.get("tool_name").and_then(Value::as_str)) && wait_flag;
+	let waits = wait_flag && event.waits_for_decision(payload.get("tool_name").and_then(Value::as_str)) && interactive(&payload);
 	if !waits {
 		deliver_within(envelope(EnvelopeKind::Hook, payload, false), Some(DELIVERY_TIMEOUT));
 		return 0;
@@ -137,6 +138,20 @@ pub fn hook(wait_flag: bool) -> i32 {
 		}
 	}
 	0
+}
+
+fn interactive(payload: &Value) -> bool {
+	if payload.get("agent_id").and_then(Value::as_str).is_some_and(|id| !id.is_empty()) {
+		return false;
+	}
+	if std::env::var("ATHENA_AGENT").is_ok_and(|agent| !agent.trim().is_empty()) {
+		return false;
+	}
+	let Some(session_id) = payload.get("session_id").and_then(Value::as_str) else {
+		return false;
+	};
+	let config_dir = ORIGIN.get().map(PathBuf::from).unwrap_or_else(wire::default_config_dir);
+	registry::scan(&config_dir).entries.iter().any(|entry| entry.session_id == session_id && entry.kind.as_deref() == Some("interactive"))
 }
 
 pub fn tap() -> i32 {
@@ -303,6 +318,7 @@ pub fn run_loop(answers: bool, on_ready: impl FnOnce(mpsc::Sender<Input>), mut o
 	}
 	let mut engine = Engine::new(token, config_dirs(), sender, answers);
 	let now = now_ms();
+	engine.ingest(Input::SetHold(crate::locale::settings().hold_ms()), now);
 	engine.start(now);
 	for spooled in wire::spool_drain(&data) {
 		engine.ingest(Input::Envelope(spooled, None), now);
@@ -367,7 +383,6 @@ pub fn collect() -> i32 {
 				"urgency": session.urgency,
 				"tool": session.tool,
 				"detail": session.detail,
-				"question": session.question,
 				"agents": session.active_agents,
 			})).collect::<Vec<_>>(),
 			"alerts": view.alerts,

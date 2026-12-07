@@ -318,8 +318,9 @@ mod tests {
 		let Ok(text) = std::fs::read_to_string(&path) else {
 			return;
 		};
-		let installed = plan_install(&path, &text, Path::new(EXE), true).unwrap();
+		let baseline = plan_uninstall(&path, &text).unwrap().after;
+		let installed = plan_install(&path, &baseline, Path::new(EXE), true).unwrap();
 		let removed = plan_uninstall(&path, &installed.after).unwrap();
-		assert_eq!(removed.after, text);
+		assert_eq!(removed.after, baseline);
 	}
 }

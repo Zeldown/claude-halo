@@ -58,12 +58,45 @@ pub fn exe_reference(exe: &Path) -> String {
 	format!("\"{}\"", exe.display().to_string().replace('\\', "/"))
 }
 
-pub fn is_ours(command: &str) -> bool {
-	command.contains(&format!("{EXE_NAME}.exe\" hook")) || command.contains(&format!("{EXE_NAME}\" hook"))
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Launcher {
+	reference: String,
+	suffix: String,
 }
 
-fn tap_prefix(exe: &Path) -> String {
-	format!("{} tap", exe_reference(exe))
+impl Launcher {
+	pub fn windows(exe: &Path) -> Launcher {
+		Launcher { reference: exe_reference(exe), suffix: String::new() }
+	}
+
+	pub fn wsl(exe: &Path, distro: &str, config: &str) -> Launcher {
+		Launcher { reference: format!("\"{}\"", wsl_path(exe)), suffix: format!(" --wsl {distro} --config {config}") }
+	}
+
+	fn command(&self, verb: &str) -> String {
+		format!("{} {verb}{}", self.reference, self.suffix)
+	}
+}
+
+pub fn wsl_path(exe: &Path) -> String {
+	let text = exe.display().to_string().replace('\\', "/");
+	match text.split_once(":/") {
+		Some((drive, rest)) if drive.len() == 1 => format!("/mnt/{}/{rest}", drive.to_ascii_lowercase()),
+		_ => text,
+	}
+}
+
+pub fn wsl_config_dir(distro: &str, config: &str) -> String {
+	format!(r"\\wsl.localhost\{distro}{}", config.replace('/', r"\"))
+}
+
+pub fn wsl_distro(config_dir: &str) -> Option<&str> {
+	let rest = config_dir.strip_prefix(r"\\wsl.localhost\").or_else(|| config_dir.strip_prefix(r"\\wsl$\"))?;
+	rest.split('\\').next().filter(|distro| !distro.is_empty())
+}
+
+pub fn is_ours(command: &str) -> bool {
+	command.contains(&format!("{EXE_NAME}.exe\" hook")) || command.contains(&format!("{EXE_NAME}\" hook"))
 }
 
 fn is_tap(command: &str) -> bool {
@@ -74,10 +107,9 @@ fn is_tap(command: &str) -> bool {
 	}
 }
 
-fn hook_entries(exe: &Path, answers: bool) -> Vec<(HookEvent, Option<&'static str>, Value)> {
-	let reference = exe_reference(exe);
-	let quiet = json!({ "type": "command", "command": format!("{reference} hook"), "timeout": 5, "async": true });
-	let waiting = json!({ "type": "command", "command": format!("{reference} hook --wait"), "timeout": 86_400 });
+fn hook_entries(launcher: &Launcher, answers: bool) -> Vec<(HookEvent, Option<&'static str>, Value)> {
+	let quiet = json!({ "type": "command", "command": launcher.command("hook"), "timeout": 5, "async": true });
+	let waiting = json!({ "type": "command", "command": launcher.command("hook --wait"), "timeout": 86_400 });
 	let mut entries = Vec::new();
 	for event in HookEvent::INSTALLED {
 		match event {
@@ -154,7 +186,7 @@ fn strip_statusline(map: &mut Map<String, Value>) {
 	}
 }
 
-pub fn plan_install(path: &Path, text: &str, exe: &Path, answers: bool) -> Result<Change, InstallError> {
+pub fn plan_install(path: &Path, text: &str, launcher: &Launcher, answers: bool) -> Result<Change, InstallError> {
 	let mut map = parse(text)?;
 	strip_hooks(&mut map);
 	strip_statusline(&mut map);
@@ -163,7 +195,7 @@ pub fn plan_install(path: &Path, text: &str, exe: &Path, answers: bool) -> Resul
 		*hooks = Value::Object(Map::new());
 	}
 	let hooks = hooks.as_object_mut().expect("hooks is an object");
-	for (event, matcher, command) in hook_entries(exe, answers) {
+	for (event, matcher, command) in hook_entries(launcher, answers) {
 		let groups = hooks.entry(event.name()).or_insert_with(|| Value::Array(Vec::new()));
 		if !groups.is_array() {
 			*groups = Value::Array(Vec::new());
@@ -175,7 +207,7 @@ pub fn plan_install(path: &Path, text: &str, exe: &Path, answers: bool) -> Resul
 		group.insert("hooks".to_owned(), Value::Array(vec![command]));
 		groups.as_array_mut().expect("groups is an array").push(Value::Object(group));
 	}
-	let prefix = tap_prefix(exe);
+	let prefix = launcher.command("tap");
 	match map.get_mut("statusLine") {
 		Some(Value::Object(line)) if line.get("command").and_then(Value::as_str).is_some() => {
 			let original = line.get("command").and_then(Value::as_str).unwrap_or("").to_owned();
@@ -220,7 +252,7 @@ pub fn is_installed(text: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-	use super::{hooks_disabled, is_installed, plan_install, plan_uninstall};
+	use super::{hooks_disabled, is_installed, plan_install, plan_uninstall, wsl_config_dir, wsl_distro, wsl_path, Launcher};
 	use serde_json::Value;
 	use std::path::Path;
 
@@ -234,7 +266,7 @@ mod tests {
 
 	#[test]
 	fn install_keeps_foreign_hooks_and_wraps_statusline() {
-		let change = plan_install(Path::new("settings.json"), EXISTING, Path::new(EXE), true).unwrap();
+		let change = plan_install(Path::new("settings.json"), EXISTING, &Launcher::windows(Path::new(EXE)), true).unwrap();
 		let after = settings(&change.after);
 		assert_eq!(after["hooks"]["Stop"][0]["hooks"][0]["command"], "my-hook stop");
 		assert!(after["hooks"]["Stop"][1]["hooks"][0]["command"].as_str().unwrap().ends_with("claude-halo.exe\" hook"));
@@ -252,7 +284,7 @@ mod tests {
 
 	#[test]
 	fn follow_only_install_never_holds_a_decision() {
-		let change = plan_install(Path::new("settings.json"), EXISTING, Path::new(EXE), false).unwrap();
+		let change = plan_install(Path::new("settings.json"), EXISTING, &Launcher::windows(Path::new(EXE)), false).unwrap();
 		assert!(!change.after.contains("hook --wait"));
 		let after = settings(&change.after);
 		assert!(after["hooks"]["PermissionRequest"][0]["hooks"][0]["async"].as_bool().unwrap());
@@ -262,16 +294,36 @@ mod tests {
 	}
 
 	#[test]
+	fn wsl_installs_call_the_windows_exe_through_interop() {
+		let launcher = Launcher::wsl(Path::new(EXE), "Ubuntu", "/home/dev/.claude");
+		let linux = "{\n  \"statusLine\": {\n    \"type\": \"command\",\n    \"command\": \"~/bin/status.sh\"\n  }\n}\n";
+		let change = plan_install(Path::new("settings.json"), linux, &launcher, false).unwrap();
+		let after = settings(&change.after);
+		assert_eq!(after["hooks"]["Stop"][0]["hooks"][0]["command"], "\"/mnt/c/Users/dev/AppData/Local/Programs/Claude Halo/claude-halo.exe\" hook --wsl Ubuntu --config /home/dev/.claude");
+		assert_eq!(after["statusLine"]["command"], "\"/mnt/c/Users/dev/AppData/Local/Programs/Claude Halo/claude-halo.exe\" tap --wsl Ubuntu --config /home/dev/.claude | ~/bin/status.sh");
+		assert!(!change.after.contains("\r\n"));
+		assert_eq!(plan_uninstall(Path::new("s"), &change.after).unwrap().after, linux);
+	}
+
+	#[test]
+	fn wsl_paths_map_between_windows_and_linux() {
+		assert_eq!(wsl_path(Path::new(r"D:\Tools\claude-halo.exe")), "/mnt/d/Tools/claude-halo.exe");
+		assert_eq!(wsl_config_dir("Ubuntu", "/home/dev/.claude"), r"\\wsl.localhost\Ubuntu\home\dev\.claude");
+		assert_eq!(wsl_distro(r"\\wsl.localhost\Ubuntu\home\dev\.claude"), Some("Ubuntu"));
+		assert_eq!(wsl_distro(r"C:\Users\dev\.claude"), None);
+	}
+
+	#[test]
 	fn install_is_idempotent() {
-		let first = plan_install(Path::new("s"), EXISTING, Path::new(EXE), true).unwrap();
-		let second = plan_install(Path::new("s"), &first.after, Path::new(EXE), true).unwrap();
+		let first = plan_install(Path::new("s"), EXISTING, &Launcher::windows(Path::new(EXE)), true).unwrap();
+		let second = plan_install(Path::new("s"), &first.after, &Launcher::windows(Path::new(EXE)), true).unwrap();
 		assert!(second.is_empty());
 	}
 
 	#[test]
 	fn reinstall_from_another_path_replaces_entries() {
-		let first = plan_install(Path::new("s"), EXISTING, Path::new(EXE), true).unwrap();
-		let moved = plan_install(Path::new("s"), &first.after, Path::new("D:\\Tools\\claude-halo.exe"), true).unwrap();
+		let first = plan_install(Path::new("s"), EXISTING, &Launcher::windows(Path::new(EXE)), true).unwrap();
+		let moved = plan_install(Path::new("s"), &first.after, &Launcher::windows(Path::new("D:\\Tools\\claude-halo.exe")), true).unwrap();
 		let after = settings(&moved.after);
 		assert_eq!(after["hooks"]["Stop"].as_array().unwrap().len(), 2);
 		assert_eq!(after["statusLine"]["command"], "\"D:/Tools/claude-halo.exe\" tap | C:/Users/dev/bin/mystatus");
@@ -279,14 +331,14 @@ mod tests {
 
 	#[test]
 	fn uninstall_restores_the_original_exactly() {
-		let installed = plan_install(Path::new("s"), EXISTING, Path::new(EXE), true).unwrap();
+		let installed = plan_install(Path::new("s"), EXISTING, &Launcher::windows(Path::new(EXE)), true).unwrap();
 		let removed = plan_uninstall(Path::new("s"), &installed.after).unwrap();
 		assert_eq!(removed.after, EXISTING);
 	}
 
 	#[test]
 	fn install_on_empty_settings_and_uninstall() {
-		let installed = plan_install(Path::new("s"), "", Path::new(EXE), true).unwrap();
+		let installed = plan_install(Path::new("s"), "", &Launcher::windows(Path::new(EXE)), true).unwrap();
 		assert_eq!(settings(&installed.after)["statusLine"]["command"], "\"C:/Users/dev/AppData/Local/Programs/Claude Halo/claude-halo.exe\" tap");
 		let removed = plan_uninstall(Path::new("s"), &installed.after).unwrap();
 		assert_eq!(settings(&removed.after), settings("{}"));
@@ -294,13 +346,13 @@ mod tests {
 
 	#[test]
 	fn refuses_broken_json() {
-		assert!(plan_install(Path::new("s"), "{ broken", Path::new(EXE), true).is_err());
-		assert!(plan_install(Path::new("s"), "[]", Path::new(EXE), true).is_err());
+		assert!(plan_install(Path::new("s"), "{ broken", &Launcher::windows(Path::new(EXE)), true).is_err());
+		assert!(plan_install(Path::new("s"), "[]", &Launcher::windows(Path::new(EXE)), true).is_err());
 	}
 
 	#[test]
 	fn diff_shows_only_additions() {
-		let change = plan_install(Path::new("settings.json"), EXISTING, Path::new(EXE), true).unwrap();
+		let change = plan_install(Path::new("settings.json"), EXISTING, &Launcher::windows(Path::new(EXE)), true).unwrap();
 		let diff = change.diff("before", "after");
 		assert!(diff.contains("+            \"command\": \"\\\"C:/Users/dev/AppData/Local/Programs/Claude Halo/claude-halo.exe\\\" hook\""));
 		assert!(!diff.lines().any(|line| line.starts_with('-') && line.contains("my-hook stop")));
@@ -319,7 +371,7 @@ mod tests {
 			return;
 		};
 		let baseline = plan_uninstall(&path, &text).unwrap().after;
-		let installed = plan_install(&path, &baseline, Path::new(EXE), true).unwrap();
+		let installed = plan_install(&path, &baseline, &Launcher::windows(Path::new(EXE)), true).unwrap();
 		let removed = plan_uninstall(&path, &installed.after).unwrap();
 		assert_eq!(removed.after, baseline);
 	}

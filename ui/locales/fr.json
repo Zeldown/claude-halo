@@ -62,7 +62,8 @@
 		"desktop": "Claude Desktop",
 		"vscode": "VS Code",
 		"jetbrains": "JetBrains",
-		"sdk": "SDK"
+		"sdk": "SDK",
+		"wsl": "WSL · {distro}"
 	},
 	"tool": {
 		"compact": "Compactage"
@@ -211,6 +212,7 @@
 		"delete": "Supprimer {path}",
 		"deleteLater": "{path} est utilisé : supprime-le après avoir fermé Claude Halo",
 		"dryRun": "Simulation : rien n'a été modifié.",
-		"done": "Claude Halo est installé. Il démarre avec Windows ; pour le lancer tout de suite : {command}"
+		"done": "Claude Halo est installé. Il démarre avec Windows ; pour le lancer tout de suite : {command}",
+		"wsl": "WSL : Claude Code trouvé dans {distro} ({config})"
 	}
 }

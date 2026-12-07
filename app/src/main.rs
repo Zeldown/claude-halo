@@ -15,12 +15,16 @@ fn main() {
 	let arguments: Vec<String> = std::env::args().skip(1).collect();
 	let flag = |name: &str| arguments.iter().any(|argument| argument == name);
 	let value = |name: &str| arguments.iter().position(|argument| argument == name).and_then(|index| arguments.get(index + 1)).map(PathBuf::from);
+	let text = |name: &str| arguments.iter().position(|argument| argument == name).and_then(|index| arguments.get(index + 1)).cloned();
+	if let (Some(distro), Some(config)) = (text("--wsl"), text("--config")) {
+		cli::set_wsl_origin(&distro, &config);
+	}
 	let code = match arguments.first().map(String::as_str) {
 		Some("hook") => cli::hook(flag("--wait")),
 		Some("tap") => cli::tap(),
 		Some(command @ ("install" | "uninstall")) => {
 			platform::attach_parent_console();
-			let target = cli::Target { settings: value("--settings"), answers: flag("--answers") || locale::settings().answers };
+			let target = cli::Target { settings: value("--settings"), answers: flag("--answers") || locale::settings().answers, wsl: if value("--settings").is_some() { Vec::new() } else { locale::settings().wsl } };
 			cli::install(command == "install", flag("--dry-run"), value("--exe"), &target)
 		}
 		Some("replay") => {

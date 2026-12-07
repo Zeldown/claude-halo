@@ -214,8 +214,11 @@ impl Engine {
 
 	fn refresh_account(&mut self, config_dir: &Path) -> bool {
 		let key = config_dir.display().to_string();
-		let home = halo_core::wire::home_dir();
-		let profile_file = if config_dir == home.join(".claude") { home.join(".claude.json") } else { config_dir.join(".claude.json") };
+		let default_dir = config_dir.file_name().is_some_and(|name| name == ".claude");
+		let profile_file = match config_dir.parent() {
+			Some(parent) if default_dir => parent.join(".claude.json"),
+			_ => config_dir.join(".claude.json"),
+		};
 		let mut changed = false;
 		if let Some(profile) = fs::read_to_string(profile_file).ok().and_then(|text| serde_json::from_str::<Value>(&text).ok()).and_then(|value| value.get("oauthAccount").cloned()) {
 			changed |= self.model.set_profile(&key, &profile);
@@ -232,6 +235,9 @@ impl Engine {
 			return;
 		}
 		self.model.apply_registry(now, &key, &scan.entries);
+		if halo_core::install::wsl_distro(&key).is_some() {
+			return;
+		}
 		for entry in scan.entries {
 			if self.watched.contains(&(entry.pid, entry.session_id.clone())) {
 				continue;

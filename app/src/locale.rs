@@ -13,6 +13,14 @@ use crate::platform;
 pub struct Settings {
 	pub language: Option<String>,
 	pub answers: bool,
+	pub wsl: Vec<WslInstall>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct WslInstall {
+	pub distro: String,
+	pub config: String,
 }
 
 static CATALOG: OnceLock<RwLock<Catalog>> = OnceLock::new();

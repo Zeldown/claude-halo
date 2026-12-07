@@ -68,6 +68,8 @@ claude-halo setup
 
 `setup` copies the program to `%LOCALAPPDATA%\Programs\Claude Halo`, starts it with Windows (`--no-startup` to skip) and connects it to Claude: it adds its hooks and wraps the status line in the `settings.json` of each Claude configuration directory. Every `settings.json` is backed up first, your other hooks are left untouched, and running it again changes nothing.
 
+Claude Code installed in **WSL** is found too: `setup` adds the same hooks to `~/.claude/settings.json` of each distribution where it is installed, calling the Windows `claude-halo.exe` through WSL interop, so WSL sessions show up with the others, marked with their distribution. "Open terminal" brings Windows Terminal to the front, without choosing the tab.
+
 `claude-halo teardown` (with `--dry-run` first, and `--keep-data` to keep settings and plugins) removes exactly what was added: hooks, status line wrapper, start with Windows, plugins and data. `claude-halo install` and `uninstall` only connect or disconnect Claude.
 
 Other commands:

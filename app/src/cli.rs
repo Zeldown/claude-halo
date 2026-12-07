@@ -7,7 +7,7 @@ use std::thread;
 use std::time::Duration;
 
 use halo_core::hook::HookEvent;
-use halo_core::install::{plan_install, plan_uninstall, Change};
+use halo_core::install::{plan_install, plan_uninstall, Change, Launcher};
 use halo_core::model::Model;
 use halo_core::time::now_ms;
 use halo_core::transcript::replay_file;
@@ -67,12 +67,18 @@ fn read_stdin() -> Vec<u8> {
 	buffer
 }
 
+static ORIGIN: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+pub fn set_wsl_origin(distro: &str, config: &str) {
+	let _ = ORIGIN.set(halo_core::install::wsl_config_dir(distro, config));
+}
+
 fn envelope(kind: EnvelopeKind, payload: Value, wait: bool) -> Envelope {
 	Envelope {
 		v: PROTOCOL_VERSION,
 		kind,
 		at: now_ms(),
-		config_dir: wire::default_config_dir().display().to_string(),
+		config_dir: ORIGIN.get().cloned().unwrap_or_else(|| wire::default_config_dir().display().to_string()),
 		claude_pid: std::env::var("CLAUDE_PID").ok().and_then(|pid| pid.parse().ok()),
 		wait,
 		payload,
@@ -154,18 +160,52 @@ pub fn tap() -> i32 {
 pub struct Target {
 	pub settings: Option<PathBuf>,
 	pub answers: bool,
+	pub wsl: Vec<locale::WslInstall>,
+}
+
+fn wsl_command(arguments: &[&str]) -> Option<Vec<u8>> {
+	let mut command = std::process::Command::new("wsl.exe");
+	command.args(arguments).stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+	#[cfg(windows)]
+	{
+		use std::os::windows::process::CommandExt;
+		command.creation_flags(0x0800_0000);
+	}
+	command.output().ok().filter(|output| output.status.success()).map(|output| output.stdout)
+}
+
+pub fn wsl_installs() -> Vec<locale::WslInstall> {
+	let Some(listing) = wsl_command(&["-l", "-q"]) else {
+		return Vec::new();
+	};
+	let units: Vec<u16> = listing.chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect();
+	let mut installs = Vec::new();
+	for distro in String::from_utf16_lossy(&units).lines().map(|line| line.trim().trim_matches('\0')).filter(|line| !line.is_empty() && !line.starts_with("docker-desktop")) {
+		let Some(home) = wsl_command(&["-d", distro, "--", "sh", "-c", "printf %s \"$HOME\""]).map(|bytes| String::from_utf8_lossy(&bytes).trim().to_owned()) else {
+			continue;
+		};
+		let config = format!("{home}/.claude");
+		if Path::new(&halo_core::install::wsl_config_dir(distro, &config)).is_dir() {
+			installs.push(locale::WslInstall { distro: distro.to_owned(), config });
+		}
+	}
+	installs
 }
 
 fn settings_changes(install: bool, exe: &Path, target: &Target) -> Vec<(Change, Option<String>)> {
-	let files = match &target.settings {
-		Some(file) => vec![file.clone()],
-		None => config_dirs().into_iter().map(|directory| directory.join("settings.json")).collect(),
+	let files: Vec<(PathBuf, Launcher)> = match &target.settings {
+		Some(file) => vec![(file.clone(), Launcher::windows(exe))],
+		None => config_dirs()
+			.into_iter()
+			.map(|directory| (directory.join("settings.json"), Launcher::windows(exe)))
+			.chain(target.wsl.iter().map(|install| (PathBuf::from(halo_core::install::wsl_config_dir(&install.distro, &install.config)).join("settings.json"), Launcher::wsl(exe, &install.distro, &install.config))))
+			.collect(),
 	};
 	files
 		.into_iter()
-		.map(|path| {
+		.map(|(path, launcher)| {
 			let text = fs::read_to_string(&path).unwrap_or_default();
-			let plan = if install { plan_install(&path, &text, exe, target.answers) } else { plan_uninstall(&path, &text) };
+			let plan = if install { plan_install(&path, &text, &launcher, target.answers) } else { plan_uninstall(&path, &text) };
 			match plan {
 				Ok(change) => (change, None),
 				Err(error) => (Change { path: path.clone(), before: text.clone(), after: text }, Some(format!("{error:?}"))),
@@ -464,7 +504,16 @@ pub fn setup(dry_run: bool, startup: bool) -> i32 {
 			return 1;
 		}
 	}
-	let status = install(true, dry_run, Some(target.clone()), &Target { settings: None, answers: locale::settings().answers });
+	let wsl = wsl_installs();
+	for found in &wsl {
+		locale::say("setup.wsl", &[("distro", &found.distro), ("config", &found.config)]);
+	}
+	if !dry_run {
+		let mut settings = locale::settings();
+		settings.wsl = wsl.clone();
+		let _ = locale::save(&settings);
+	}
+	let status = install(true, dry_run, Some(target.clone()), &Target { settings: None, answers: locale::settings().answers, wsl });
 	if dry_run {
 		locale::say("setup.dryRun", &[]);
 	} else {
@@ -474,7 +523,7 @@ pub fn setup(dry_run: bool, startup: bool) -> i32 {
 }
 
 pub fn teardown(dry_run: bool, keep_data: bool) -> i32 {
-	let mut status = install(false, dry_run, None, &Target { settings: None, answers: false });
+	let mut status = install(false, dry_run, None, &Target { settings: None, answers: false, wsl: locale::settings().wsl });
 	if platform::startup_command(STARTUP_NAME).is_some() {
 		locale::say("setup.startupRemoved", &[]);
 		if !dry_run {

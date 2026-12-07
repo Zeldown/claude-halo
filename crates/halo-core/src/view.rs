@@ -47,6 +47,7 @@ pub struct SessionView {
 	pub agents: Vec<AgentView>,
 	pub active_agents: usize,
 	pub pid: Option<u32>,
+	pub wsl: Option<String>,
 	pub ended: bool,
 }
 
@@ -194,6 +195,7 @@ pub fn snapshot(model: &Model, now: i64) -> Snapshot {
 				agents: ordered_agents(session),
 				active_agents: session.live_agents(),
 				pid: session.pid,
+				wsl: crate::install::wsl_distro(&session.config_dir).map(str::to_owned),
 				ended: session.ended.is_some(),
 			}
 		})

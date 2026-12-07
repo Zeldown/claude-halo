@@ -584,9 +584,10 @@
 		const size = SIZES[current.name];
 		element.style.width = size.w + "px";
 		const renderer = RENDERERS[current.name];
-		element.innerHTML = renderer ? renderer(current) : "";
+		const html = renderer ? renderer(current) : "";
+		element.innerHTML = html;
 		island.appendChild(element);
-		return { element, name: current.name, opacity: new Spring(0, 0.3, 1), since: nowMs() / 1000, w: SIZES[current.name].w, h: SIZES[current.name].h || 1 };
+		return { html, element, name: current.name, opacity: new Spring(0, 0.3, 1), since: nowMs() / 1000, w: SIZES[current.name].w, h: SIZES[current.name].h || 1 };
 	}
 
 	function measure(layer) {
@@ -632,7 +633,12 @@
 		}
 		const active = layers.find((layer) => layer.opacity.target === 1);
 		if (sameName && active && key === currentKey) {
-			active.element.innerHTML = RENDERERS[next.name] ? RENDERERS[next.name](next) : "";
+			const html = RENDERERS[next.name] ? RENDERERS[next.name](next) : "";
+			if (html === active.html) {
+				return;
+			}
+			active.html = html;
+			active.element.innerHTML = html;
 			const target = sizeFor(next, active);
 			active.w = target.w;
 			active.h = target.h;
@@ -790,7 +796,14 @@
 		}, 1000 - (Date.now() % 1000) + 5);
 	}
 
+	let lastPayload = "";
+
 	function update(payload) {
+		const signature = JSON.stringify([payload.surface, Object.assign({}, payload.snapshot, { now: 0 })]);
+		if (signature === lastPayload) {
+			return;
+		}
+		lastPayload = signature;
 		snapshot = payload.snapshot;
 		ui.surface = payload.surface;
 		if (payload.snapshot && payload.snapshot.now && virtualNow === null) {

@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::Duration;
 
 use halo_core::decision::Decision;
 use halo_core::i18n;
@@ -20,6 +21,7 @@ use crate::native::{self, NativeEvent};
 const WINDOW_WIDTH: f64 = 720.0;
 const WINDOW_HEIGHT: f64 = 600.0;
 const LABEL: &str = "island";
+const PUBLISH_EVERY_MS: u64 = 250;
 
 #[derive(Clone, Serialize)]
 struct Payload {
@@ -33,6 +35,8 @@ struct Shared {
 	engine: Mutex<Option<Sender<Input>>>,
 	fullscreen: AtomicBool,
 	shown: AtomicBool,
+	pending: AtomicBool,
+	sent: Mutex<String>,
 	plugins: Plugins,
 }
 
@@ -149,10 +153,33 @@ fn keyboard(window: WebviewWindow, enabled: bool) {
 }
 
 fn publish(app: &AppHandle, shared: &Shared, payload: Payload) {
-	if let Ok(mut latest) = shared.latest.lock() {
-		*latest = Some(payload.clone());
+	let Ok(mut latest) = shared.latest.lock() else {
+		return;
+	};
+	let first = latest.is_none();
+	*latest = Some(payload);
+	if !first && shared.pending.swap(true, Ordering::SeqCst) {
+		return;
 	}
-	let _ = app.emit("halo://snapshot", payload);
+	let app = app.clone();
+	let shared = app.state::<Arc<Shared>>().inner().clone();
+	thread::spawn(move || {
+		thread::sleep(Duration::from_millis(PUBLISH_EVERY_MS));
+		shared.pending.store(false, Ordering::SeqCst);
+		let Some(payload) = shared.latest.lock().ok().and_then(|latest| latest.clone()) else {
+			return;
+		};
+		let mut comparable = serde_json::to_value(&payload).unwrap_or_default();
+		comparable["snapshot"]["now"] = Value::Null;
+		let signature = comparable.to_string();
+		if let Ok(mut sent) = shared.sent.lock() {
+			if *sent == signature {
+				return;
+			}
+			*sent = signature;
+		}
+		let _ = app.emit("halo://snapshot", payload);
+	});
 }
 
 fn wake_engine(shared: &Shared) {

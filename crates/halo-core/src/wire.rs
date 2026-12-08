@@ -61,8 +61,11 @@ pub fn data_dir() -> PathBuf {
 	if let Ok(local) = std::env::var("LOCALAPPDATA") {
 		return PathBuf::from(local).join("ClaudeHalo");
 	}
-	let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_owned());
-	PathBuf::from(home).join(".local").join("state").join("claude-halo")
+	let home = PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| ".".to_owned()));
+	if cfg!(target_os = "macos") {
+		return home.join("Library").join("Application Support").join("ClaudeHalo");
+	}
+	home.join(".local").join("state").join("claude-halo")
 }
 
 pub fn default_config_dir() -> PathBuf {

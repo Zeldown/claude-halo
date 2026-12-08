@@ -646,17 +646,24 @@ pub fn teardown(dry_run: bool, keep_data: bool) -> i32 {
 			status = 1;
 		}
 	}
-	let local = std::env::var("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|_| wire::home_dir());
-	let roaming = std::env::var("APPDATA").map(PathBuf::from).unwrap_or_else(|_| wire::home_dir());
-	let mut folders = vec![local.join("dev.claudehalo")];
-	if !keep_data {
-		folders.push(wire::data_dir());
-		folders.push(roaming.join("ClaudeHalo"));
-	}
-	let current = std::env::current_exe().ok();
-	let running_installed = current.as_deref().is_some_and(|path| path.starts_with(install_dir()));
-	if !running_installed {
-		folders.push(install_dir());
+	let mut folders = Vec::new();
+	let mut running_installed = false;
+	if cfg!(windows) {
+		let local = std::env::var("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|_| wire::home_dir());
+		let roaming = std::env::var("APPDATA").map(PathBuf::from).unwrap_or_else(|_| wire::home_dir());
+		folders.push(local.join("dev.claudehalo"));
+		if !keep_data {
+			folders.push(wire::data_dir());
+			folders.push(roaming.join("ClaudeHalo"));
+		}
+		let current = std::env::current_exe().ok();
+		running_installed = current.as_deref().is_some_and(|path| path.starts_with(install_dir()));
+		if !running_installed {
+			folders.push(install_dir());
+		}
+	} else if !keep_data {
+		let library = wire::home_dir().join("Library");
+		folders.extend([wire::data_dir(), library.join("WebKit").join("dev.claudehalo"), library.join("Caches").join("dev.claudehalo")]);
 	}
 	for folder in folders.into_iter().filter(|folder| folder.exists()) {
 		locale::say("setup.delete", &[("path", &folder.display())]);

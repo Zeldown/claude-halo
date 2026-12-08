@@ -95,8 +95,37 @@ fn hwnd_of(app: &AppHandle) -> Option<*mut c_void> {
 	app.get_webview_window(LABEL).and_then(|window| hwnd(&window))
 }
 
+#[cfg(windows)]
 fn hwnd(window: &WebviewWindow) -> Option<*mut c_void> {
 	window.hwnd().ok().map(|handle| handle.0)
+}
+
+#[cfg(target_os = "macos")]
+fn hwnd(window: &WebviewWindow) -> Option<*mut c_void> {
+	window.ns_window().ok()
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn hwnd(_window: &WebviewWindow) -> Option<*mut c_void> {
+	Some(std::ptr::null_mut())
+}
+
+#[cfg(not(windows))]
+fn track_pointer(window: WebviewWindow) {
+	let _ = thread::Builder::new().name("halo-pointer".to_owned()).spawn(move || {
+		let mut ignoring = None;
+		loop {
+			thread::sleep(Duration::from_millis(40));
+			let inside = match (window.cursor_position(), window.outer_position()) {
+				(Ok(cursor), Ok(origin)) => native::region_contains((cursor.x - origin.x as f64) as i32, (cursor.y - origin.y as f64) as i32),
+				_ => false,
+			};
+			if ignoring != Some(!inside) {
+				ignoring = Some(!inside);
+				let _ = window.set_ignore_cursor_events(!inside);
+			}
+		}
+	});
 }
 
 fn place(window: &WebviewWindow) {
@@ -143,6 +172,8 @@ fn shape(window: WebviewWindow, shared: State<'_, Arc<Shared>>, width: f64, heig
 	}
 	if shared.shown.swap(visible, Ordering::SeqCst) != visible {
 		native::show(handle, visible);
+		#[cfg(not(windows))]
+		let _ = if visible { window.show() } else { window.hide() };
 		if !visible && !shared.suspended.swap(true, Ordering::SeqCst) {
 			set_webview_active(&window, false);
 		}
@@ -300,6 +331,18 @@ pub(crate) fn pause_notifications(app: &AppHandle, until: i64) -> bool {
 		return false;
 	}
 	let _ = app.emit("halo://settings", &settings_report(false));
+	true
+}
+
+#[tauri::command]
+fn uninstall(app: AppHandle) -> bool {
+	if cfg!(windows) || cli::teardown(false, false) != 0 {
+		return false;
+	}
+	if !native::trash_app() {
+		return false;
+	}
+	app.exit(0);
 	true
 }
 
@@ -521,7 +564,7 @@ pub fn run(demo: bool, welcome: bool) -> i32 {
 	let result = tauri::Builder::default()
 		.manage(shared.clone())
 		.plugin(tauri_plugin_updater::Builder::new().build())
-		.invoke_handler(tauri::generate_handler![ready, shape, focus_session, answer, keyboard, locale_info, set_language, settings_info, set_setting, open_repository, answer_keys, peek_zone, plugin_action, plugin_locales, crate::launcher::launcher_data, crate::launcher::launcher_close, crate::launcher::launcher_run, crate::launcher::claude_status, crate::launcher::claude_help, crate::ask::ask_start, crate::ask::ask_send, crate::ask::ask_stop, crate::ask::ask_promote, crate::ask::ask_promote_command, crate::ask::ask_task, crate::ask::ask_task_command, crate::ask::ask_task_terminal, crate::voice::voice_correct, crate::voice::voice_send, crate::read::voice_read, crate::read::voice_read_choice, crate::read::voice_read_stop, crate::models::voice_status, crate::models::voice_install, crate::remote::remote_set, crate::remote::remote_cancel, crate::remote::remote_health, welcome_open, crate::welcome::welcome_state, crate::welcome::welcome_plan, crate::welcome::welcome_apply, crate::welcome::welcome_claude, crate::welcome::welcome_finish, crate::updates::update_status, crate::updates::update_check, crate::updates::update_install, crate::updates::update_dismiss_restored, crate::updates::update_news_done])
+		.invoke_handler(tauri::generate_handler![ready, shape, focus_session, answer, keyboard, locale_info, set_language, settings_info, set_setting, open_repository, uninstall, answer_keys, peek_zone, plugin_action, plugin_locales, crate::launcher::launcher_data, crate::launcher::launcher_close, crate::launcher::launcher_run, crate::launcher::claude_status, crate::launcher::claude_help, crate::ask::ask_start, crate::ask::ask_send, crate::ask::ask_stop, crate::ask::ask_promote, crate::ask::ask_promote_command, crate::ask::ask_task, crate::ask::ask_task_command, crate::ask::ask_task_terminal, crate::voice::voice_correct, crate::voice::voice_send, crate::read::voice_read, crate::read::voice_read_choice, crate::read::voice_read_stop, crate::models::voice_status, crate::models::voice_install, crate::remote::remote_set, crate::remote::remote_cancel, crate::remote::remote_health, welcome_open, crate::welcome::welcome_state, crate::welcome::welcome_plan, crate::welcome::welcome_apply, crate::welcome::welcome_claude, crate::welcome::welcome_finish, crate::updates::update_status, crate::updates::update_check, crate::updates::update_install, crate::updates::update_dismiss_restored, crate::updates::update_news_done])
 		.setup(move |app| {
 			let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(if demo { "index.html?live-demo".into() } else { "index.html".into() }))
 				.title("Claude Halo")
@@ -538,6 +581,10 @@ pub fn run(demo: bool, welcome: bool) -> i32 {
 				.additional_browser_args(BROWSER_ARGUMENTS)
 				.build()?;
 			place(&window);
+			#[cfg(target_os = "macos")]
+			app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+			#[cfg(not(windows))]
+			track_pointer(window.clone());
 			if let Some(handle) = hwnd(&window) {
 				native::prepare(handle);
 				native::set_region(handle, 0, 0, 0, 0, 0);

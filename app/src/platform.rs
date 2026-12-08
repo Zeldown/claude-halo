@@ -128,38 +128,124 @@ mod imp {
 
 #[cfg(not(windows))]
 mod imp {
-	pub struct Process(u32);
+	use std::path::PathBuf;
+	use std::process::{Command, Stdio};
+	use std::time::Duration;
+
+	pub struct Process(i32);
 
 	pub fn attach_parent_console() {}
 
 	pub fn local_stamp() -> String {
-		halo_core::time::now_ms().to_string()
+		Command::new("date").arg("+%Y%m%d-%H%M%S").stderr(Stdio::null()).output().ok().map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned()).filter(|stamp| stamp.len() == 15).unwrap_or_else(|| halo_core::time::now_ms().to_string())
 	}
 
-	pub fn startup_command(_name: &str) -> Option<String> {
-		None
+	fn entry(name: &str) -> PathBuf {
+		let home = halo_core::wire::home_dir();
+		let slug: String = name.chars().map(|character| if character.is_ascii_alphanumeric() { character.to_ascii_lowercase() } else { '-' }).collect();
+		if cfg!(target_os = "macos") {
+			home.join("Library").join("LaunchAgents").join(format!("dev.claudehalo.{slug}.plist"))
+		} else {
+			let config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).filter(|path| path.is_absolute()).unwrap_or_else(|| home.join(".config"));
+			config.join("autostart").join(format!("{slug}.desktop"))
+		}
 	}
 
-	pub fn set_startup(_name: &str, _command: Option<&str>) -> bool {
-		false
+	fn escape(text: &str) -> String {
+		text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+	}
+
+	fn program(command: &str) -> String {
+		command.trim().trim_matches('"').to_owned()
+	}
+
+	pub fn startup_command(name: &str) -> Option<String> {
+		let text = std::fs::read_to_string(entry(name)).ok()?;
+		if cfg!(target_os = "macos") {
+			let start = text.find("<array>")?;
+			let value = text[start..].split("<string>").nth(1)?.split("</string>").next()?;
+			Some(format!("\"{}\"", value.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")))
+		} else {
+			text.lines().find_map(|line| line.strip_prefix("Exec=")).map(str::to_owned)
+		}
+	}
+
+	pub fn set_startup(name: &str, command: Option<&str>) -> bool {
+		let path = entry(name);
+		let Some(command) = command else {
+			return std::fs::remove_file(&path).is_ok() || !path.exists();
+		};
+		let text = if cfg!(target_os = "macos") {
+			let label = path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+			format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n\t<key>Label</key>\n\t<string>{label}</string>\n\t<key>ProgramArguments</key>\n\t<array>\n\t\t<string>{}</string>\n\t</array>\n\t<key>RunAtLoad</key>\n\t<true/>\n\t<key>ProcessType</key>\n\t<string>Interactive</string>\n</dict>\n</plist>\n", escape(&program(command)))
+		} else {
+			format!("[Desktop Entry]\nType=Application\nName={name}\nExec={command}\nX-GNOME-Autostart-enabled=true\nNoDisplay=true\n")
+		};
+		path.parent().is_some_and(|parent| std::fs::create_dir_all(parent).is_ok()) && std::fs::write(&path, text).is_ok()
 	}
 
 	pub fn system_languages() -> Vec<String> {
-		["LC_ALL", "LC_MESSAGES", "LANG"].iter().filter_map(|name| std::env::var(name).ok()).map(|value| value.split('.').next().unwrap_or("").to_owned()).filter(|value| !value.is_empty()).collect()
+		let mut languages: Vec<String> = ["LC_ALL", "LC_MESSAGES", "LANG"].iter().filter_map(|name| std::env::var(name).ok()).map(|value| value.split('.').next().unwrap_or("").replace('_', "-")).filter(|value| !value.is_empty() && value != "C" && value != "POSIX").collect();
+		if cfg!(target_os = "macos") {
+			if let Ok(output) = Command::new("defaults").args(["read", "-g", "AppleLanguages"]).stderr(Stdio::null()).output() {
+				let listed = String::from_utf8_lossy(&output.stdout).lines().map(|line| line.trim().trim_end_matches(',').trim_matches('"').to_owned()).filter(|line| !line.is_empty() && line != "(" && line != ")").collect::<Vec<_>>();
+				languages.splice(0..0, listed);
+			}
+		}
+		languages
+	}
+
+	fn alive(pid: i32) -> bool {
+		pid > 0 && (unsafe { libc::kill(pid, 0) } == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM))
 	}
 
 	pub fn open(pid: u32, _created: Option<u64>) -> Option<Process> {
-		std::path::Path::new(&format!("/proc/{pid}")).exists().then_some(Process(pid))
+		let pid = i32::try_from(pid).ok()?;
+		alive(pid).then_some(Process(pid))
 	}
 
 	pub fn wait(process: &Process) {
-		while std::path::Path::new(&format!("/proc/{}", process.0)).exists() {
-			std::thread::sleep(std::time::Duration::from_secs(5));
+		while alive(process.0) {
+			std::thread::sleep(Duration::from_secs(2));
 		}
 	}
 }
 
 pub use imp::{attach_parent_console, local_stamp, set_startup, startup_command, system_languages};
+
+pub trait Hidden {
+	fn hidden(&mut self) -> &mut Self;
+}
+
+impl Hidden for std::process::Command {
+	#[cfg(windows)]
+	fn hidden(&mut self) -> &mut Self {
+		use std::os::windows::process::CommandExt;
+		self.creation_flags(0x0800_0000)
+	}
+
+	#[cfg(not(windows))]
+	fn hidden(&mut self) -> &mut Self {
+		use std::os::unix::process::CommandExt;
+		self.process_group(0)
+	}
+}
+
+#[cfg(windows)]
+pub fn kill_tree(pid: u32) {
+	use std::process::Command;
+	let _ = Command::new("taskkill").args(["/PID", &pid.to_string(), "/T", "/F"]).hidden().status();
+}
+
+#[cfg(not(windows))]
+pub fn kill_tree(pid: u32) {
+	if let Ok(pid) = i32::try_from(pid) {
+		unsafe {
+			libc::kill(-pid, libc::SIGKILL);
+			libc::kill(pid, libc::SIGKILL);
+		}
+	}
+}
 
 pub fn is_alive(pid: u32, created: Option<u64>) -> bool {
 	imp::open(pid, created).is_some()
@@ -178,7 +264,7 @@ pub fn watch_exit(pid: u32, created: Option<u64>, on_exit: impl FnOnce() + Send 
 		.is_ok()
 }
 
-#[cfg(all(test, windows))]
+#[cfg(test)]
 mod tests {
 	use super::{set_startup, startup_command};
 

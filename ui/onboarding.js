@@ -7,11 +7,14 @@
 	const NUMBERED = ["claude", "answers", "shortcuts", "game", "system", "review"];
 	const ORDER = ["intro"].concat(NUMBERED);
 	const NAMES = { claude: "welcome.names.claude", answers: "welcome.names.answers", shortcuts: "welcome.names.shortcuts", game: "welcome.names.game", system: "welcome.names.system", review: "welcome.names.review" };
-	const INSTALL_COMMAND = "irm https://claude.ai/install.ps1 | iex";
 	const STEP_LABELS = { settings: "welcome.step.settings", backup: "welcome.step.backup", hooks: "welcome.step.hooks", wsl: "welcome.step.wsl", startup: "welcome.step.startup", test: "welcome.step.test" };
 	const STEP_ORDER = ["settings", "backup", "hooks", "wsl", "startup", "test"];
 
 	let tr = new Translator("en", {});
+
+	function installCommand() {
+		return tr.platform === "windows" ? "irm https://claude.ai/install.ps1 | iex" : "curl -fsSL https://claude.ai/install.sh | bash";
+	}
 	let languages = [];
 	let state = {
 		page: "intro",
@@ -153,7 +156,9 @@
 			rows += checkRow(ICONS.spinner(), t("welcome.claude.installed"), t("welcome.claude.checking"), t("welcome.claude.checking"));
 			rows += checkRow(wait[0], t("welcome.claude.signedIn"), t("welcome.pending"), wait[1]);
 			rows += checkRow(wait[0], t("welcome.claude.settings"), t("welcome.pending"), wait[1]);
-			rows += checkRow(wait[0], t("welcome.claude.wsl"), t("welcome.pending"), wait[1]);
+			if (tr.platform === "windows") {
+				rows += checkRow(wait[0], t("welcome.claude.wsl"), t("welcome.pending"), wait[1]);
+			}
 		} else {
 			const missing = claude.state === "missing";
 			const outdated = claude.state === "outdated";
@@ -171,11 +176,11 @@
 			const first = info.files[0];
 			rows += checkRow(broken ? ICONS.warn() : ICONS.ok(), t("welcome.claude.settings"), broken ? t("welcome.claude.unreadable", { path: broken.path }) : t("welcome.claude.readable", { path: first ? first.path : "~/.claude/settings.json" }), broken ? t("welcome.failed") : t("welcome.passed"));
 			const wsl = info.wsl || [];
-			rows += checkRow(wsl.length ? ICONS.ok() : ICONS.waiting(), t("welcome.claude.wsl"), wsl.length ? t("welcome.claude.wslFound", { list: wsl.map((install) => install.distro).join(", ") }) : t("welcome.claude.wslNone"), wsl.length ? t("welcome.passed") : t("welcome.pending"));
+			rows += tr.platform !== "windows" ? "" : checkRow(wsl.length ? ICONS.ok() : ICONS.waiting(), t("welcome.claude.wsl"), wsl.length ? t("welcome.claude.wslFound", { list: wsl.map((install) => install.distro).join(", ") }) : t("welcome.claude.wslNone"), wsl.length ? t("welcome.passed") : t("welcome.pending"));
 		}
 		let fix = "";
 		if (!busy && claude.state === "missing") {
-			fix = "<div class=\"fix\"><div class=\"ft\">" + escape(t("welcome.claude.fixMissing")) + "</div><div class=\"fd\">" + escape(t("welcome.claude.fixMissingDetail")) + "</div><div class=\"cmd\"><code>" + escape(INSTALL_COMMAND) + "</code><button class=\"icon-btn\" data-action=\"copy\" title=\"" + escape(t(state.copied ? "welcome.copied" : "welcome.copy")) + "\" aria-label=\"" + escape(t(state.copied ? "welcome.copied" : "welcome.copy")) + "\">" + (state.copied ? ICONS.check() : ICONS.copy()) + "</button></div><div class=\"row\"><button class=\"btn small\" data-action=\"docs\">" + ICONS.external() + escape(t("welcome.claude.guide")) + "</button><button class=\"btn small\" data-action=\"recheck\">" + escape(t("welcome.claude.recheck")) + "</button></div></div>";
+			fix = "<div class=\"fix\"><div class=\"ft\">" + escape(t("welcome.claude.fixMissing")) + "</div><div class=\"fd\">" + escape(t("welcome.claude.fixMissingDetail")) + "</div><div class=\"cmd\"><code>" + escape(installCommand()) + "</code><button class=\"icon-btn\" data-action=\"copy\" title=\"" + escape(t(state.copied ? "welcome.copied" : "welcome.copy")) + "\" aria-label=\"" + escape(t(state.copied ? "welcome.copied" : "welcome.copy")) + "\">" + (state.copied ? ICONS.check() : ICONS.copy()) + "</button></div><div class=\"row\"><button class=\"btn small\" data-action=\"docs\">" + ICONS.external() + escape(t("welcome.claude.guide")) + "</button><button class=\"btn small\" data-action=\"recheck\">" + escape(t("welcome.claude.recheck")) + "</button></div></div>";
 		} else if (!busy && claude.state === "signedOut") {
 			fix = "<div class=\"fix\"><div class=\"ft\">" + escape(t("welcome.claude.fixSignIn")) + "</div><div class=\"fd\">" + escape(t("welcome.claude.fixSignInDetail")) + "</div><div class=\"row\"><button class=\"btn small\" data-action=\"signIn\">" + ICONS.terminal() + escape(t("welcome.claude.openTerminal")) + "</button><button class=\"btn small\" data-action=\"recheck\">" + escape(t("welcome.claude.recheck")) + "</button></div></div>";
 		} else if (!busy && claude.state === "outdated") {
@@ -234,7 +239,9 @@
 		html += prop(t("welcome.system.updates"), segmented("updateMode", [["auto", t("welcome.system.updatesAuto")], ["manual", t("welcome.system.updatesManual")]], choices.updateMode, t("welcome.system.updates")), t(choices.updateMode === "manual" ? "welcome.system.updatesManualHint" : "welcome.system.updatesAutoHint"));
 		html += prop(t("welcome.system.channel"), segmented("updateChannel", [["stable", t("welcome.system.stable")], ["beta", t("welcome.system.beta")]], choices.updateChannel, t("welcome.system.channel")), t("welcome.system.channelHint"));
 		const distros = wsl.length ? wsl.map((install) => "<span class=\"distro\">" + toggle("wsl:" + install.distro, choices.wsl.includes(install.distro), install.distro) + "<span>" + escape(install.distro) + "</span></span>").join("") : "<span class=\"distro muted\">" + escape(t("welcome.system.wslNone")) + "</span>";
-		html += prop(t("welcome.system.wsl"), distros, wsl.length ? t("welcome.system.wslHint") : "");
+		if (tr.platform === "windows") {
+			html += prop(t("welcome.system.wsl"), distros, wsl.length ? t("welcome.system.wslHint") : "");
+		}
 		html += "</div></div></div></div>";
 		return html + footer(t("welcome.note"), back() + primary(t("welcome.next"), "next"));
 	}
@@ -442,7 +449,7 @@
 				break;
 			case "copy":
 				try {
-					await navigator.clipboard.writeText(INSTALL_COMMAND);
+					await navigator.clipboard.writeText(installCommand());
 				} catch {
 					return;
 				}

@@ -151,7 +151,7 @@ impl Manifest {
 
 fn is_relative_inside(path: &str) -> bool {
 	let candidate = Path::new(path);
-	!path.is_empty() && !candidate.is_absolute() && candidate.components().all(|component| matches!(component, Component::Normal(_) | Component::CurDir))
+	!path.is_empty() && !path.contains(':') && !path.starts_with('\\') && !candidate.is_absolute() && candidate.components().all(|component| matches!(component, Component::Normal(_) | Component::CurDir))
 }
 
 pub fn host_allowed(permissions: &Permissions, url: &str) -> bool {

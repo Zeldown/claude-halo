@@ -27,8 +27,17 @@ struct Component {
 	parts: &'static [Part],
 }
 
+#[cfg(windows)]
+const RUNTIME: Part = Part { url: "v1.13.8/sherpa-onnx-v1.13.8-win-x64-shared-MD-Release.tar.bz2", name: "runtime.tar.bz2", sha256: "3e971a04b2e0ba4dfa53d381a006367ce8c9f5f09b4ae00043e9845c2baded22", size: 20_494_724, archive: true };
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+const RUNTIME: Part = Part { url: "v1.13.8/sherpa-onnx-v1.13.8-osx-arm64-shared-lib.tar.bz2", name: "runtime.tar.bz2", sha256: "ae77050cdae565496059d96f5ab33d77b397a0864282a4e4a26e3b3b3effb948", size: 8_773_198, archive: true };
+#[cfg(all(target_os = "macos", not(target_arch = "aarch64")))]
+const RUNTIME: Part = Part { url: "v1.13.8/sherpa-onnx-v1.13.8-osx-x64-shared-lib.tar.bz2", name: "runtime.tar.bz2", sha256: "0f88371565a06372889c76266e253abd1b415fcc6f98232cabd968933efb0711", size: 10_014_197, archive: true };
+#[cfg(not(any(windows, target_os = "macos")))]
+const RUNTIME: Part = Part { url: "v1.13.8/sherpa-onnx-v1.13.8-linux-x64-shared-lib.tar.bz2", name: "runtime.tar.bz2", sha256: "3892d184be41027e18165e67f549cd4e4cdd8dcd73ac5579e97afd55e14e30b6", size: 9_816_899, archive: true };
+
 const CATALOG: [Component; 5] = [
-	Component { id: "runtime", parts: &[Part { url: "v1.13.8/sherpa-onnx-v1.13.8-win-x64-shared-MD-Release.tar.bz2", name: "runtime.tar.bz2", sha256: "3e971a04b2e0ba4dfa53d381a006367ce8c9f5f09b4ae00043e9845c2baded22", size: 20_494_724, archive: true }] },
+	Component { id: "runtime", parts: &[RUNTIME] },
 	Component { id: "parakeet-v3", parts: &[Part { url: "asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2", name: "parakeet.tar.bz2", sha256: "1495e91b59d7fc53ddca91f3431758ec99f8fa253fdb0e1e851be0f72b14b0f9", size: 487_211_443, archive: true }] },
 	Component { id: "piper-fr", parts: &[Part { url: "tts-models/vits-piper-fr_FR-siwis-medium-int8.tar.bz2", name: "piper-fr.tar.bz2", sha256: "3909cff9b3cfd4820c66aa13bf554315c82e34899c161f0b446ece372bc4b5ec", size: 20_914_888, archive: true }] },
 	Component { id: "kokoro-en", parts: &[Part { url: "tts-models/kokoro-int8-en-v0_19.tar.bz2", name: "kokoro-en.tar.bz2", sha256: "c9f0dd393615805b0bab050c340834d5e684e732aec91c0e860cd30e982c08bd", size: 103_248_205, archive: true }] },
@@ -153,7 +162,7 @@ fn finish_runtime(folder: &Path) -> Result<(), &'static str> {
 	let library = fs::read_dir(folder).map_err(|_| "extract")?.flatten().map(|entry| entry.path().join("lib")).find(|lib| lib.is_dir()).ok_or("extract")?;
 	for entry in fs::read_dir(&library).map_err(|_| "extract")?.flatten() {
 		let path = entry.path();
-		if path.extension().and_then(|extension| extension.to_str()) == Some("dll") {
+		if path.extension().and_then(|extension| extension.to_str()).is_some_and(|extension| ["dll", "dylib", "so"].contains(&extension)) {
 			fs::copy(&path, folder.join(entry.file_name())).map_err(|_| "disk")?;
 		}
 	}
@@ -236,7 +245,7 @@ mod tests {
 			install(&mut report, component).unwrap();
 			assert!(installed(id));
 		}
-		assert!(folder.path().join("ClaudeHalo").join("voice").join("runtime").join("sherpa-onnx-c-api.dll").is_file());
+		assert!(folder.path().join("ClaudeHalo").join("voice").join("runtime").join(format!("{}sherpa-onnx-c-api{}", std::env::consts::DLL_PREFIX, std::env::consts::DLL_SUFFIX)).is_file());
 		assert!(events.contains(&"extracting"));
 	}
 }

@@ -75,7 +75,7 @@ fn health_path() -> PathBuf {
 }
 
 fn pending_installer() -> PathBuf {
-	updates_dir().join("pending-setup.exe")
+	updates_dir().join(if cfg!(target_os = "macos") { "pending-update.tar.gz" } else { "pending-setup.exe" })
 }
 
 fn read_health() -> Health {
@@ -93,8 +93,19 @@ fn install_dir() -> Option<PathBuf> {
 	std::env::current_exe().ok()?.parent().map(Path::to_path_buf)
 }
 
+#[cfg(windows)]
 pub fn managed() -> bool {
 	!cfg!(debug_assertions) && install_dir().is_some_and(|directory| directory.join("uninstall.exe").is_file())
+}
+
+#[cfg(target_os = "macos")]
+pub fn managed() -> bool {
+	!cfg!(debug_assertions) && bundle::path().is_some_and(|path| !path.starts_with("/Volumes"))
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+pub fn managed() -> bool {
+	false
 }
 
 fn pending() -> Option<String> {
@@ -106,19 +117,28 @@ fn clear_pending() {
 	let _ = fs::remove_dir_all(updates_dir());
 }
 
+fn backed_up(version: &str) -> bool {
+	if cfg!(target_os = "macos") {
+		rollback_dir().join(version).join(bundle::NAME).is_dir()
+	} else {
+		rollback_dir().join(version).join(BINARIES[0]).is_file()
+	}
+}
+
 fn back_up_current() {
 	let health = read_health();
-	if health.healthy.as_deref() != Some(CURRENT) {
+	if health.healthy.as_deref() != Some(CURRENT) || backed_up(CURRENT) {
+		return;
+	}
+	let _ = fs::remove_dir_all(rollback_dir());
+	if cfg!(target_os = "macos") {
+		bundle::back_up(&rollback_dir().join(CURRENT));
 		return;
 	}
 	let Some(directory) = install_dir() else {
 		return;
 	};
 	let target = rollback_dir().join(CURRENT);
-	if target.join(BINARIES[0]).is_file() {
-		return;
-	}
-	let _ = fs::remove_dir_all(rollback_dir());
 	if fs::create_dir_all(&target).is_err() {
 		return;
 	}
@@ -133,7 +153,7 @@ fn back_up_current() {
 fn run_installer(silent: bool) -> bool {
 	back_up_current();
 	let mode = if silent { "/S" } else { "/P" };
-	let started = Command::new(pending_installer()).args([mode, "/UPDATE", "/R"]).spawn().is_ok();
+	let started = if cfg!(target_os = "macos") { bundle::swap(&pending_installer(), true) } else { Command::new(pending_installer()).args([mode, "/UPDATE", "/R"]).spawn().is_ok() };
 	if started {
 		let _ = fs::remove_file(updates_dir().join("pending.json"));
 	}
@@ -141,6 +161,9 @@ fn run_installer(silent: bool) -> bool {
 }
 
 fn restore(version: &str) -> bool {
+	if cfg!(target_os = "macos") {
+		return bundle::swap(&rollback_dir().join(version).join(bundle::NAME), true);
+	}
 	let (Some(directory), source) = (install_dir(), rollback_dir().join(version)) else {
 		return false;
 	};
@@ -176,8 +199,7 @@ pub fn before_start() -> bool {
 		return false;
 	}
 	clear_pending();
-	let backup_of = |version: &str| rollback_dir().join(version).join(BINARIES[0]).is_file();
-	match update::start(&read_health(), CURRENT, backup_of) {
+	match update::start(&read_health(), CURRENT, backed_up) {
 		Start::Run(health) => {
 			write_health(&health);
 			true
@@ -342,4 +364,79 @@ pub fn update_news_done(app: AppHandle, open: bool) {
 		status.clone()
 	};
 	let _ = app.emit("halo://update", status);
+}
+
+mod bundle {
+	use std::path::{Path, PathBuf};
+	use std::process::Command;
+
+	pub const NAME: &str = "Claude Halo.app";
+	const SWAP: &str = r#"waited=0
+while kill -0 "$1" 2>/dev/null && [ "$waited" -lt 300 ]; do sleep 0.2; waited=$((waited + 1)); done
+staging="$(mktemp -d)"
+if [ -d "$2" ]; then /usr/bin/ditto "$2" "$staging/$(basename "$3")"; else /usr/bin/tar -xzf "$2" -C "$staging"; fi
+fresh="$(find "$staging" -maxdepth 1 -name '*.app' | head -n 1)"
+if [ -n "$fresh" ]; then
+	rm -rf "$3.old"
+	mv "$3" "$3.old" && { mv "$fresh" "$3" || mv "$3.old" "$3"; }
+	rm -rf "$3.old"
+fi
+rm -rf "$staging"
+if [ "$4" = open ]; then open "$3"; fi"#;
+
+	pub fn path() -> Option<PathBuf> {
+		let executable = std::env::current_exe().ok()?;
+		let bundle = executable.parent()?.parent()?.parent()?;
+		bundle.extension().is_some_and(|extension| extension == "app").then(|| bundle.to_path_buf())
+	}
+
+	pub fn back_up(target: &Path) {
+		let Some(bundle) = path() else {
+			return;
+		};
+		if std::fs::create_dir_all(target).is_ok() && !Command::new("/usr/bin/ditto").arg(&bundle).arg(target.join(NAME)).status().is_ok_and(|status| status.success()) {
+			let _ = std::fs::remove_dir_all(target);
+		}
+	}
+
+	pub fn command(waiting: u32, source: &Path, bundle: &Path, relaunch: bool) -> Command {
+		let mut command = Command::new("/bin/sh");
+		command.arg("-c").arg(SWAP).arg("halo-update").arg(waiting.to_string()).arg(source).arg(bundle).arg(if relaunch { "open" } else { "stay" });
+		command
+	}
+
+	pub fn swap(source: &Path, relaunch: bool) -> bool {
+		path().is_some_and(|bundle| command(std::process::id(), source, &bundle, relaunch).spawn().is_ok())
+	}
+
+	#[cfg(all(test, target_os = "macos"))]
+	mod tests {
+		use std::fs;
+		use std::process::Command;
+
+		use super::command;
+
+		#[test]
+		fn an_update_archive_replaces_the_bundle_and_a_backup_restores_it() {
+			let root = tempfile::tempdir().unwrap();
+			let installed = root.path().join("Applications").join(super::NAME);
+			let fresh = root.path().join("build").join(super::NAME);
+			for (bundle, text) in [(&installed, "0.1.0"), (&fresh, "0.2.0")] {
+				fs::create_dir_all(bundle.join("Contents/MacOS")).unwrap();
+				fs::write(bundle.join("Contents/MacOS/claude-halo"), text).unwrap();
+			}
+			let archive = root.path().join("update.tar.gz");
+			assert!(Command::new("/usr/bin/tar").arg("-czf").arg(&archive).arg("-C").arg(root.path().join("build")).arg(super::NAME).status().unwrap().success());
+			let backup = root.path().join("rollback").join(super::NAME);
+			assert!(Command::new("/usr/bin/ditto").arg(&installed).arg(&backup).status().unwrap().success());
+			let mut finished = Command::new("true").spawn().unwrap();
+			let gone = finished.id();
+			finished.wait().unwrap();
+			assert!(command(gone, &archive, &installed, false).status().unwrap().success());
+			assert_eq!(fs::read_to_string(installed.join("Contents/MacOS/claude-halo")).unwrap(), "0.2.0");
+			assert!(!root.path().join("Applications").join("Claude Halo.app.old").exists());
+			assert!(command(gone, &backup, &installed, false).status().unwrap().success());
+			assert_eq!(fs::read_to_string(installed.join("Contents/MacOS/claude-halo")).unwrap(), "0.1.0");
+		}
+	}
 }

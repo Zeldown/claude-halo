@@ -1,6 +1,9 @@
+#[cfg(windows)]
 use std::thread;
+#[cfg(windows)]
 use std::time::Duration;
 
+#[cfg(windows)]
 use halo_core::undocumented::{prompt, remote_panel_choice, Prompt};
 
 pub const SENT: i32 = 0;

@@ -50,7 +50,7 @@ test("every translation uses the same parameters as english", () => {
 });
 
 test("every key is used somewhere in the code", () => {
-	const unused = Object.keys(reference).filter((key) => !code.includes("\"" + key + "\""));
+	const unused = Object.keys(reference).filter((key) => !code.includes("\"" + key.replace(/@\w+$/, "") + "\""));
 	assert.deepStrictEqual(unused, []);
 });
 
@@ -118,6 +118,9 @@ test("plurals, interpolation, fallback and namespaces", () => {
 	const german = new Translator("de", all).register("dev.example", { en: { greeting: "Hello {name}" } });
 	assert.strictEqual(german.t("dev.example:greeting", { name: "Ada" }), "Hello Ada");
 	assert.strictEqual(german.t("button.allow"), "Allow");
+	assert.strictEqual(new Translator("fr", all, "macos").t("keys.alt"), "⌥");
+	assert.strictEqual(new Translator("fr", all, "windows").t("keys.alt"), "Alt");
+	assert.strictEqual(new Translator("fr", all, "macos").t("keys.escape"), "Échap");
 });
 
 test("dates and durations follow the language", () => {

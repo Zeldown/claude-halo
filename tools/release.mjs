@@ -19,7 +19,7 @@ const LOCALES = {
 		file: "CHANGELOG.md",
 		lang: "en",
 		path: "",
-		title: "Claude Halo: Dynamic Island and launch bar for Claude Code",
+		title: "Claude Halo · Dynamic Island & launcher for Claude Code",
 		description: "Follow every Claude Code session from an island at the top of the screen, answer permissions without switching windows, and ask Claude from anywhere with Alt+Space.",
 		tagline: "Dynamic Island and launch bar for Claude Code",
 		lead: "Follow every session from the top of your screen, answer permissions and questions without switching windows, and ask Claude from anywhere with Alt+Space.",
@@ -81,13 +81,37 @@ const LOCALES = {
 		version: "Version {version}",
 		size: "{size} MB",
 		none: "No release yet.",
-		footer: "Unofficial project, not affiliated with Anthropic. MIT License."
+		footer: "Unofficial project, not affiliated with Anthropic. MIT License.",
+		locale: "en_US",
+		heroAlt: "The island at the top of the screen follows a session, asks for a permission and a choice, then shows every session",
+		featuresTitle: "Everything Claude Code does, without leaving what you do",
+		featureSessionsTitle: "Every session at a glance",
+		featureSessions: "A small island at the top of your screen shows what each session is doing, its subagents and how long it has been running. Hover it for all your sessions and your 5-hour and weekly limits.",
+		featureSessionsAlt: "All sessions, their subagents and the usage limits in the expanded island",
+		featureAnswerTitle: "Answer without switching windows",
+		featureAnswer: "Permissions and questions open in the island without taking the focus. Allow, deny or answer in one click, even in a full-screen game with two answer keys.",
+		featureAnswerAlt: "A permission request answered from the island, above the terminal",
+		featureBarTitle: "Ask Claude from anywhere",
+		featureBar: "Alt+Space opens the launch bar (⌃⌥Space on a Mac, Ctrl+Alt+Space on Linux). Claude answers right there, searches the web if needed, and the conversation becomes a full session in one key.",
+		featureBarAlt: "An answer in the launch bar",
+		featureTaskTitle: "Hand over a task",
+		featureTask: "Start a task from the bar and keep working. Each permission it needs shows up in the bar and in the island, and you can take it over in a terminal at any time.",
+		featureTaskAlt: "A task waiting for a permission in the launch bar",
+		featureVoiceTitle: "Talk instead of typing",
+		featureVoice: "Hold Ctrl+Alt+D and speak. Claude fixes the technical terms it misheard with your project's vocabulary, and Ctrl+Alt+L reads answers aloud. Voices run on your computer.",
+		featureVoiceAlt: "Dictated text, corrected and waiting for confirmation in the island",
+		featureRemoteTitle: "Continue on your phone",
+		featureRemote: "See which sessions have Remote Control on, open a session with it already on, or let Halo turn it on for a waiting session.",
+		featureRemoteAlt: "Remote Control status for each session",
+		featurePluginsTitle: "Your tools in the island and the bar",
+		featurePlugins: "Plugins bring builds, reviews and deployments into the island, and their commands into the bar. They run isolated and only get what you allow.",
+		featurePluginsAlt: "A plugin alert in the island"
 	},
 	fr: {
 		file: "CHANGELOG.fr.md",
 		lang: "fr",
 		path: "fr/",
-		title: "Claude Halo : Dynamic Island et barre de lancement pour Claude Code",
+		title: "Claude Halo · Dynamic Island et barre de lancement pour Claude Code",
 		description: "Suivez chaque session Claude Code depuis une island en haut de l'écran, répondez aux permissions sans changer de fenêtre et interrogez Claude de partout avec Alt+Espace.",
 		tagline: "Dynamic Island et barre de lancement pour Claude Code",
 		lead: "Suivez chaque session depuis le haut de l'écran, répondez aux permissions et aux questions sans changer de fenêtre, et interrogez Claude de partout avec Alt+Espace.",
@@ -149,7 +173,31 @@ const LOCALES = {
 		version: "Version {version}",
 		size: "{size} Mo",
 		none: "Aucune version pour l'instant.",
-		footer: "Projet non officiel, sans lien avec Anthropic. Licence MIT."
+		footer: "Projet non officiel, sans lien avec Anthropic. Licence MIT.",
+		locale: "fr_FR",
+		heroAlt: "L'island en haut de l'écran suit une session, demande une permission et un choix, puis montre toutes les sessions",
+		featuresTitle: "Tout ce que fait Claude Code, sans quitter ce que vous faites",
+		featureSessionsTitle: "Toutes vos sessions d'un coup d'œil",
+		featureSessions: "Une petite island en haut de l'écran montre ce que fait chaque session, ses sous-agents et depuis combien de temps elle tourne. Survolez-la pour voir toutes vos sessions et vos limites sur 5 heures et sur la semaine.",
+		featureSessionsAlt: "Toutes les sessions, leurs sous-agents et les limites d'usage dans l'island ouverte",
+		featureAnswerTitle: "Répondez sans changer de fenêtre",
+		featureAnswer: "Permissions et questions s'ouvrent dans l'island sans voler le focus. Autorisez, refusez ou répondez d'un clic, même dans un jeu en plein écran grâce à deux touches de réponse.",
+		featureAnswerAlt: "Une demande de permission traitée depuis l'island, au-dessus du terminal",
+		featureBarTitle: "Interrogez Claude de partout",
+		featureBar: "Alt+Espace ouvre la barre de lancement (⌃⌥Espace sur Mac, Ctrl+Alt+Espace sous Linux). Claude répond sur place, cherche sur le web si besoin, et la conversation devient une vraie session d'une touche.",
+		featureBarAlt: "Une réponse dans la barre de lancement",
+		featureTaskTitle: "Confiez une tâche",
+		featureTask: "Lancez une tâche depuis la barre et continuez votre travail. Chaque permission s'affiche dans la barre et dans l'island, et vous la reprenez dans un terminal quand vous voulez.",
+		featureTaskAlt: "Une tâche en attente de permission dans la barre de lancement",
+		featureVoiceTitle: "Parlez au lieu de taper",
+		featureVoice: "Maintenez Ctrl+Alt+D et parlez. Claude corrige les termes techniques mal compris grâce au vocabulaire du projet, et Ctrl+Alt+L lit les réponses à voix haute. Les voix tournent sur votre ordinateur.",
+		featureVoiceAlt: "Un texte dicté, corrigé et en attente de confirmation dans l'island",
+		featureRemoteTitle: "Continuez sur votre téléphone",
+		featureRemote: "Voyez quelles sessions ont le Remote Control activé, ouvrez une session avec lui déjà actif, ou laissez Halo l'activer sur une session en attente.",
+		featureRemoteAlt: "L'état du Remote Control de chaque session",
+		featurePluginsTitle: "Vos outils dans l'island et la barre",
+		featurePlugins: "Les plugins amènent builds, revues et déploiements dans l'island, et leurs commandes dans la barre. Ils tournent isolés et n'obtiennent que ce que vous autorisez.",
+		featurePluginsAlt: "Une alerte de plugin dans l'island"
 	}
 };
 
@@ -435,11 +483,42 @@ function escapeHtml(text) {
 	return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
+const FEATURES = [["Sessions", "sessions"], ["Answer", "permission"], ["Bar", "bar"], ["Task", "task"], ["Voice", "voice"], ["Remote", "remote"], ["Plugins", "plugins"]];
+
+export function structuredData(language, stable) {
+	const strings = LOCALES[language];
+	const data = {
+		"@context": "https://schema.org",
+		"@type": "SoftwareApplication",
+		name: "Claude Halo",
+		description: strings.description,
+		url: PAGES + strings.path,
+		inLanguage: strings.lang,
+		applicationCategory: "DeveloperApplication",
+		operatingSystem: "Windows 10, Windows 11, macOS 11, Linux",
+		license: "https://opensource.org/licenses/MIT",
+		image: PAGES + "assets/social.png",
+		offers: { "@type": "Offer", price: "0", priceCurrency: "USD" }
+	};
+	if (stable) {
+		data.softwareVersion = stable.tag_name.replace(/^v/, "");
+		data.downloadUrl = PAGES + strings.path;
+	}
+	return JSON.stringify(data).replace(/</g, "\\u003c");
+}
+
+export function sitemap() {
+	const pages = ["", "mac/", "linux/"];
+	const entry = (path) => "\t<url>\n\t\t<loc>" + PAGES + path + "</loc>\n\t\t<xhtml:link rel=\"alternate\" hreflang=\"en\" href=\"" + PAGES + path.replace(/^fr\//, "") + "\"/>\n\t\t<xhtml:link rel=\"alternate\" hreflang=\"fr\" href=\"" + PAGES + "fr/" + path.replace(/^fr\//, "") + "\"/>\n\t</url>\n";
+	return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\" xmlns:xhtml=\"http://www.w3.org/1999/xhtml\">\n" + pages.concat(pages.map((path) => "fr/" + path)).map(entry).join("") + "</urlset>\n";
+}
+
 export function page(template, language, stable, beta) {
 	const strings = LOCALES[language];
 	const t = (key, values) => escapeHtml(fill(strings[key], values || {}));
 	const files = stable ? installers(stable) : {};
 	const version = stable ? stable.tag_name.replace(/^v/, "") : "";
+	const images = (language === "en" ? "" : "../") + "assets/" + language + "/";
 	const values = {
 		lang: strings.lang,
 		root: language === "en" ? "" : "../",
@@ -481,7 +560,14 @@ export function page(template, language, stable, beta) {
 		other: t("other"),
 		otherPath: strings.otherPath,
 		otherLang: language === "en" ? "fr" : "en",
-		footer: t("footer")
+		footer: t("footer"),
+		locale: strings.locale,
+		socialImage: PAGES + "assets/social.png",
+		structuredData: structuredData(language, stable),
+		hero: images + "hero.webp",
+		heroAlt: t("heroAlt"),
+		featuresTitle: t("featuresTitle"),
+		features: FEATURES.map(([key, image]) => "<section class=\"feature\"><h3>" + t("feature" + key + "Title") + "</h3><p>" + t("feature" + key) + "</p><img src=\"" + images + image + ".png\" alt=\"" + t("feature" + key + "Alt") + "\" loading=\"lazy\"></section>").join("")
 	};
 	return fill(template, values);
 }
@@ -522,6 +608,16 @@ export async function site(root, releases, output, read) {
 	}
 	copyFileSync(join(root, "ui", "fonts", "InterVariable.ttf"), join(output, "assets", "InterVariable.ttf"));
 	copyFileSync(join(root, "app", "icons", "icon.png"), join(output, "assets", "icon.png"));
+	const visuals = join(root, "docs", "images", "readme");
+	copyFileSync(join(visuals, "social.png"), join(output, "assets", "social.png"));
+	for (const language of Object.keys(LOCALES)) {
+		mkdirSync(join(output, "assets", language), { recursive: true });
+		for (const name of ["hero.webp"].concat(FEATURES.map(([, image]) => image + ".png"))) {
+			copyFileSync(join(visuals, language, name), join(output, "assets", language, name));
+		}
+	}
+	writeFileSync(join(output, "robots.txt"), "User-agent: *\nAllow: /\nSitemap: " + PAGES + "sitemap.xml\n");
+	writeFileSync(join(output, "sitemap.xml"), sitemap());
 	writeFileSync(join(output, ".nojekyll"), "");
 	return { stable: stable && stable.tag_name, beta: beta && beta.tag_name };
 }

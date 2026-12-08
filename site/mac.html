@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="{lang}">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>{macTitle} · Claude Halo</title>
+	<meta name="description" content="{macDescription}">
+	<link rel="canonical" href="{canonical}">
+	<link rel="alternate" hreflang="en" href="{alternateEn}">
+	<link rel="alternate" hreflang="fr" href="{alternateFr}">
+	<link rel="icon" type="image/png" href="{root}assets/icon.png">
+	<link rel="stylesheet" href="{root}assets/site.css">
+</head>
+<body>
+	<main class="help">
+		<a class="back" href="{home}">{back}</a>
+		<img class="icon" src="{root}assets/icon.png" alt="" width="72" height="72">
+		<h1>{macTitle}</h1>
+		<p class="lead">{macLead}</p>
+		<ol class="steps">
+			<li><h2>{macStep1Title}</h2><p>{macStep1}</p></li>
+			<li><h2>{macStep2Title}</h2><p>{macStep2}</p></li>
+			<li><h2>{macStep3Title}</h2><p>{macStep3}</p></li>
+			<li><h2>{macStep4Title}</h2><p>{macStep4}</p></li>
+		</ol>
+		<section class="section">
+			<h2>{macShortcutsTitle}</h2>
+			<p>{macShortcuts}</p>
+		</section>
+		<section class="section">
+			<h2>{macTerminalTitle}</h2>
+			<p>{macTerminal}</p>
+			<pre><code>xattr -dr com.apple.quarantine "/Applications/Claude Halo.app"</code></pre>
+		</section>
+		<section class="note">
+			<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 1.75 2.75 3.9v3.6c0 3.2 2.2 5.6 5.25 6.75 3.05-1.15 5.25-3.55 5.25-6.75V3.9L8 1.75Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
+			<div>
+				<h2>{macWhyTitle}</h2>
+				<p>{macWhy}</p>
+			</div>
+		</section>
+	</main>
+	<footer>
+		<span>{footer}</span>
+		<a href="{otherHref}" hreflang="{otherLang}">{other}</a>
+	</footer>
+</body>
+</html>

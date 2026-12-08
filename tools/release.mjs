@@ -24,7 +24,9 @@ const LOCALES = {
 		tagline: "Dynamic Island and launch bar for Claude Code",
 		lead: "Follow every session from the top of your screen, answer permissions and questions without switching windows, and ask Claude from anywhere with Alt+Space.",
 		download: "Download for Windows",
+		downloadMac: "Download for macOS",
 		details: "Windows 10 and 11, 64-bit",
+		detailsMac: "macOS 11 or later, Apple silicon and Intel",
 		msi: "MSI package",
 		notes: "What's new",
 		releases: "All releases",
@@ -33,8 +35,28 @@ const LOCALES = {
 		betaLink: "Try it",
 		unsignedTitle: "Not code-signed yet",
 		unsigned: "Windows SmartScreen may warn before the first launch. Choose More info, then Run anyway. Updates are verified with Halo's own signature.",
+		unsignedMac: "On a Mac, allow it once in System Settings.",
+		macHelp: "First launch on a Mac",
 		requires: "Requires Claude Code, installed and signed in. The setup checks it for you.",
-		soon: "macOS and Linux are coming.",
+		soon: "Linux is coming.",
+		macTitle: "Open Claude Halo on a Mac",
+		macDescription: "Claude Halo is not notarized by Apple yet: here is how to allow it once on macOS.",
+		macLead: "Claude Halo is not notarized by Apple yet, so macOS asks you to allow it once. It takes a minute.",
+		macStep1Title: "Install",
+		macStep1: "Open the .dmg file and drag Claude Halo into the Applications folder.",
+		macStep2Title: "Open it once",
+		macStep2: "Open Claude Halo from Applications. macOS says it cannot verify the app: choose Done, not Move to Trash.",
+		macStep3Title: "Allow it",
+		macStep3: "Open System Settings, then Privacy & Security. Under Security, next to the message about Claude Halo, choose Open Anyway and confirm with your password or Touch ID.",
+		macStep4Title: "Done",
+		macStep4: "Claude Halo opens and starts its setup. macOS won't ask again, and updates install on their own, checked with Halo's own signature.",
+		macWhyTitle: "Why this step?",
+		macWhy: "Apple notarization needs a paid developer account. Until then, the app is signed locally, and its source code is public on GitHub.",
+		macTerminalTitle: "From Terminal",
+		macTerminal: "If you prefer, this command removes the download mark from the app:",
+		macShortcutsTitle: "Shortcuts on a Mac",
+		macShortcuts: "⌃⌥Space opens the bar. ⌃⌥⇧Space pins or unpins the island.",
+		back: "Back to download",
 		other: "Français",
 		otherPath: "fr/",
 		version: "Version {version}",
@@ -51,7 +73,9 @@ const LOCALES = {
 		tagline: "Dynamic Island et barre de lancement pour Claude Code",
 		lead: "Suivez chaque session depuis le haut de l'écran, répondez aux permissions et aux questions sans changer de fenêtre, et interrogez Claude de partout avec Alt+Espace.",
 		download: "Télécharger pour Windows",
+		downloadMac: "Télécharger pour macOS",
 		details: "Windows 10 et 11, 64 bits",
+		detailsMac: "macOS 11 ou plus récent, Apple silicon et Intel",
 		msi: "Paquet MSI",
 		notes: "Nouveautés",
 		releases: "Toutes les versions",
@@ -60,8 +84,28 @@ const LOCALES = {
 		betaLink: "L'essayer",
 		unsignedTitle: "Pas encore signé",
 		unsigned: "Windows SmartScreen peut prévenir avant le premier lancement. Choisissez Informations complémentaires, puis Exécuter quand même. Les mises à jour sont vérifiées par la signature propre à Halo.",
+		unsignedMac: "Sur Mac, autorisez-le une fois dans Réglages Système.",
+		macHelp: "Premier lancement sur Mac",
 		requires: "Nécessite Claude Code, installé et connecté. L'installation le vérifie pour vous.",
-		soon: "macOS et Linux arrivent.",
+		soon: "Linux arrive.",
+		macTitle: "Ouvrir Claude Halo sur Mac",
+		macDescription: "Claude Halo n'est pas encore notarié par Apple : voici comment l'autoriser une fois sur macOS.",
+		macLead: "Claude Halo n'est pas encore notarié par Apple : macOS demande de l'autoriser une fois. Cela prend une minute.",
+		macStep1Title: "Installer",
+		macStep1: "Ouvrez le fichier .dmg et faites glisser Claude Halo dans le dossier Applications.",
+		macStep2Title: "L'ouvrir une fois",
+		macStep2: "Ouvrez Claude Halo depuis Applications. macOS indique qu'il ne peut pas vérifier l'app : choisissez Terminé, pas Placer dans la corbeille.",
+		macStep3Title: "L'autoriser",
+		macStep3: "Ouvrez Réglages Système, puis Confidentialité et sécurité. Dans Sécurité, à côté du message sur Claude Halo, choisissez Ouvrir quand même et confirmez avec votre mot de passe ou Touch ID.",
+		macStep4Title: "C'est prêt",
+		macStep4: "Claude Halo s'ouvre et lance sa configuration. macOS ne le redemande plus, et les mises à jour s'installent seules, vérifiées par la signature propre à Halo.",
+		macWhyTitle: "Pourquoi cette étape ?",
+		macWhy: "La notarisation d'Apple demande un compte développeur payant. En attendant, l'app est signée localement et son code source est public sur GitHub.",
+		macTerminalTitle: "Depuis le Terminal",
+		macTerminal: "Si vous préférez, cette commande retire la marque de téléchargement de l'app :",
+		macShortcutsTitle: "Raccourcis sur Mac",
+		macShortcuts: "⌃⌥Espace ouvre la barre. ⌃⌥⇧Espace épingle ou libère l'island.",
+		back: "Retour au téléchargement",
 		other: "English",
 		otherPath: "../",
 		version: "Version {version}",
@@ -307,22 +351,35 @@ function asset(release, test) {
 export function installers(release) {
 	return {
 		setup: asset(release, (name) => name.endsWith("_x64-setup.exe")),
-		msi: asset(release, (name) => name.endsWith("_x64_en-US.msi"))
+		msi: asset(release, (name) => name.endsWith("_x64_en-US.msi")),
+		dmg: asset(release, (name) => name.endsWith("_universal.dmg")),
+		app: asset(release, (name) => name.endsWith("_universal.app.tar.gz"))
 	};
 }
 
+async function signed(release, file, read) {
+	const signature = file && asset(release, (name) => name === file.name + ".sig");
+	return signature ? { signature: (await read(signature.browser_download_url)).trim(), url: file.browser_download_url } : null;
+}
+
 export async function feed(release, read) {
-	const setup = installers(release).setup;
-	const signature = setup && asset(release, (name) => name === setup.name + ".sig");
-	if (!setup || !signature) {
+	const files = installers(release);
+	const windows = await signed(release, files.setup, read);
+	const mac = await signed(release, files.app, read);
+	if (!windows && !mac) {
 		return null;
 	}
-	const platform = { signature: (await read(signature.browser_download_url)).trim(), url: setup.browser_download_url };
+	const platforms = {};
+	for (const [names, platform] of [[["windows-x86_64", "windows-x86_64-nsis"], windows], [["darwin-aarch64", "darwin-x86_64", "darwin-aarch64-app", "darwin-x86_64-app"], mac]]) {
+		for (const name of platform ? names : []) {
+			platforms[name] = platform;
+		}
+	}
 	return {
 		version: release.tag_name.replace(/^v/, ""),
 		notes: plainItems((release.body || "").replace(/\r\n/g, "\n").split("<details>")[0]).join("\n") || "Claude Halo " + release.tag_name,
 		pub_date: release.published_at,
-		platforms: { "windows-x86_64": platform, "windows-x86_64-nsis": platform }
+		platforms
 	};
 }
 
@@ -353,6 +410,12 @@ export function page(template, language, stable, beta) {
 		downloadUrl: files.setup ? escapeHtml(files.setup.browser_download_url) : "https://github.com/" + REPOSITORY + "/releases",
 		details: t("details"),
 		meta: stable ? t("version", { version }) + (files.setup ? " · " + t("size", { size: (files.setup.size / 1048576).toLocaleString(language, { maximumFractionDigits: 1 }) }) : "") : t("none"),
+		downloadMac: t("downloadMac"),
+		downloadMacUrl: files.dmg ? escapeHtml(files.dmg.browser_download_url) : "https://github.com/" + REPOSITORY + "/releases",
+		detailsMac: t("detailsMac"),
+		metaMac: stable ? t("version", { version }) + (files.dmg ? " · " + t("size", { size: (files.dmg.size / 1048576).toLocaleString(language, { maximumFractionDigits: 1 }) }) : "") : t("none"),
+		unsignedMac: t("unsignedMac"),
+		macHelp: t("macHelp"),
 		msiLink: files.msi ? "<a href=\"" + escapeHtml(files.msi.browser_download_url) + "\">" + t("msi") + "</a>" : "",
 		notesUrl: stable ? escapeHtml(stable.html_url) : "https://github.com/" + REPOSITORY + "/releases",
 		notes: t("notes"),
@@ -373,12 +436,23 @@ export function page(template, language, stable, beta) {
 	return fill(template, values);
 }
 
+export function macPage(template, language) {
+	const strings = LOCALES[language];
+	const values = { lang: strings.lang, root: language === "en" ? "../" : "../../", home: "../", otherHref: language === "en" ? "../fr/mac/" : "../../mac/", canonical: PAGES + strings.path + "mac/", alternateEn: PAGES + "mac/", alternateFr: PAGES + "fr/mac/", other: escapeHtml(strings.other), otherLang: language === "en" ? "fr" : "en", footer: escapeHtml(strings.footer) };
+	for (const key of Object.keys(strings).filter((name) => name.startsWith("mac") || name === "back")) {
+		values[key] = escapeHtml(strings[key]);
+	}
+	return fill(template, values);
+}
+
 export async function site(root, releases, output, read) {
 	const stable = latest(releases, "stable");
 	const beta = latest(releases, "beta");
 	mkdirSync(join(output, "updates"), { recursive: true });
 	mkdirSync(join(output, "fr"), { recursive: true });
 	mkdirSync(join(output, "assets"), { recursive: true });
+	mkdirSync(join(output, "mac"), { recursive: true });
+	mkdirSync(join(output, "fr", "mac"), { recursive: true });
 	for (const [channel, release] of [["stable", stable], ["beta", beta]]) {
 		const entry = release && await feed(release, read);
 		if (entry) {
@@ -388,13 +462,22 @@ export async function site(root, releases, output, read) {
 	const template = readFileSync(join(root, "site", "index.html"), "utf8");
 	writeFileSync(join(output, "index.html"), page(template, "en", stable, beta));
 	writeFileSync(join(output, "fr", "index.html"), page(template, "fr", stable, beta));
-	for (const name of readdirSync(join(root, "site")).filter((name) => name !== "index.html")) {
+	const help = readFileSync(join(root, "site", "mac.html"), "utf8");
+	writeFileSync(join(output, "mac", "index.html"), macPage(help, "en"));
+	writeFileSync(join(output, "fr", "mac", "index.html"), macPage(help, "fr"));
+	for (const name of readdirSync(join(root, "site")).filter((name) => !name.endsWith(".html"))) {
 		copyFileSync(join(root, "site", name), join(output, "assets", name));
 	}
 	copyFileSync(join(root, "ui", "fonts", "InterVariable.ttf"), join(output, "assets", "InterVariable.ttf"));
 	copyFileSync(join(root, "app", "icons", "icon.png"), join(output, "assets", "icon.png"));
 	writeFileSync(join(output, ".nojekyll"), "");
 	return { stable: stable && stable.tag_name, beta: beta && beta.tag_name };
+}
+
+export function cask(release, sha256) {
+	const version = release.tag_name.replace(/^v/, "");
+	const dmg = installers(release).dmg;
+	return "cask \"claude-halo\" do\n  version \"" + version + "\"\n  sha256 \"" + sha256 + "\"\n\n  url \"" + dmg.browser_download_url.split(version).join("#{version}") + "\"\n  name \"Claude Halo\"\n  desc \"" + LOCALES.en.tagline + "\"\n  homepage \"" + PAGES + "\"\n\n  depends_on macos: \">= :big_sur\"\n\n  app \"Claude Halo.app\"\n\n  uninstall_preflight do\n    system_command \"#{appdir}/Claude Halo.app/Contents/MacOS/claude-halo\", args: [\"teardown\", \"--keep-data\"], must_succeed: false\n  end\n\n  zap trash: [\n    \"~/Library/Application Support/ClaudeHalo\",\n    \"~/Library/LaunchAgents/dev.claudehalo.claude-halo.plist\",\n  ]\nend\n";
 }
 
 export function winget(release, sha256) {
@@ -438,6 +521,12 @@ async function main(args) {
 	} else if (command === "site") {
 		const result = await site(root, readReleases(readFileSync(args[1], "utf8")), resolve(args[2]), async (url) => (await readUrl(url)).toString("utf8"));
 		console.log("[Claude Halo] site built: stable " + (result.stable || "none") + ", beta " + (result.beta || "none"));
+	} else if (command === "cask") {
+		const release = readReleases(readFileSync(args[1], "utf8")).find((candidate) => candidate.tag_name === args[2]);
+		const sha256 = createHash("sha256").update(await readUrl(installers(release).dmg.browser_download_url)).digest("hex");
+		mkdirSync(dirname(resolve(args[3])), { recursive: true });
+		writeFileSync(resolve(args[3]), cask(release, sha256));
+		console.log("[Claude Halo] Homebrew cask written to " + resolve(args[3]));
 	} else if (command === "winget") {
 		const release = readReleases(readFileSync(args[1], "utf8")).find((candidate) => candidate.tag_name === args[2]);
 		const sha256 = createHash("sha256").update(await readUrl(installers(release).setup.browser_download_url)).digest("hex");
@@ -448,7 +537,7 @@ async function main(args) {
 		}
 		console.log("[Claude Halo] winget manifests written to " + output);
 	} else {
-		throw new Error("Usage: node tools/release.mjs version | prepare <patch|minor|major|beta|x.y.z> [date] | rewrite | notes [version] | site <releases.jsonl> <dir> | winget <releases.jsonl> <tag> <dir>");
+		throw new Error("Usage: node tools/release.mjs version | prepare <patch|minor|major|beta|x.y.z> [date] | rewrite | notes [version] | site <releases.jsonl> <dir> | winget <releases.jsonl> <tag> <dir> | cask <releases.jsonl> <tag> <file>");
 	}
 }
 

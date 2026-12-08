@@ -46,12 +46,18 @@ jobs:
         include:
           - os: windows-latest
             bundles: nsis,msi
+            target: ""
+          - os: macos-latest
+            bundles: app,dmg
+            target: universal-apple-darwin
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
         with:
           ref: v${{ needs.tag.outputs.version }}
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -66,8 +72,19 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          BUNDLES: ${{ needs.tag.outputs.prerelease == 'true' && 'nsis' || matrix.bundles }}
-        run: npx --yes @tauri-apps/cli@2.13.0 build --config app/tauri.release.conf.json --bundles "$BUNDLES"
+          BUNDLES: ${{ needs.tag.outputs.prerelease == 'true' && matrix.os == 'windows-latest' && 'nsis' || matrix.bundles }}
+          TARGET: ${{ matrix.target }}
+        run: npx --yes @tauri-apps/cli@2.13.0 build --config app/tauri.release.conf.json --bundles "$BUNDLES" ${TARGET:+--target "$TARGET"}
+      - name: Name the macOS files
+        if: matrix.target == 'universal-apple-darwin'
+        shell: bash
+        env:
+          VERSION: ${{ needs.tag.outputs.version }}
+        run: |
+          cd target/universal-apple-darwin/release/bundle
+          mv "macos/Claude Halo.app.tar.gz" "macos/Claude.Halo_${VERSION}_universal.app.tar.gz"
+          mv "macos/Claude Halo.app.tar.gz.sig" "macos/Claude.Halo_${VERSION}_universal.app.tar.gz.sig"
+          mv dmg/*.dmg "dmg/Claude.Halo_${VERSION}_universal.dmg"
       - uses: actions/upload-artifact@v7
         with:
           name: bundle-${{ matrix.os }}
@@ -76,6 +93,9 @@ jobs:
             target/release/bundle/nsis/*-setup.exe
             target/release/bundle/nsis/*-setup.exe.sig
             target/release/bundle/msi/*.msi
+            target/universal-apple-darwin/release/bundle/dmg/*.dmg
+            target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz
+            target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz.sig
 
   draft:
     needs: [tag, build]

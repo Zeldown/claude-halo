@@ -17,8 +17,10 @@ function build(architecture) {
 }
 
 if (triple === "universal-apple-darwin") {
-	const parts = ["aarch64-apple-darwin", "x86_64-apple-darwin"].map(build);
+	const architectures = ["aarch64-apple-darwin", "x86_64-apple-darwin"];
+	const parts = architectures.map(build);
 	execFileSync("lipo", ["-create", "-output", target, ...parts], { stdio: "inherit" });
+	architectures.forEach((architecture, index) => copyFileSync(parts[index], join(binaries, "claude-halo-voice-" + architecture)));
 } else {
 	copyFileSync(build(triple), target);
 }

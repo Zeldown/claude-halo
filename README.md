@@ -81,9 +81,13 @@ node --test tests-ui/mode.test.js tests-ui/i18n.test.js
 
 The binary is `target/release/claude-halo.exe`.
 
+On macOS (11 or later), the Xcode command line tools and Rust are enough: the same commands give `target/release/claude-halo`, and `npx @tauri-apps/cli build --bundles app,dmg --target universal-apple-darwin` builds the app and its disk image for Apple silicon and Intel.
+
 ## Install
 
-Build it, then let it install itself. Always look at the dry run first: it prints every change, including the diff of each `settings.json`.
+On macOS, open the `.dmg` from the [download page](https://zeldown.github.io/claude-halo/) and drag Claude Halo into Applications. It is not notarized by Apple yet: the [first launch page](https://zeldown.github.io/claude-halo/mac/) shows how to allow it once. The bar opens with ⌃⌥Space and ⌃⌥⇧Space pins the island, since macOS refuses shortcuts made of Option alone. "Uninstall" in the island settings removes the hooks, the login item and the data, then moves the app to the Trash.
+
+On Windows, build it, then let it install itself. Always look at the dry run first: it prints every change, including the diff of each `settings.json`.
 
 ```sh
 claude-halo setup --dry-run

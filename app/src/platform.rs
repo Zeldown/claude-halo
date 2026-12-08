@@ -5,7 +5,7 @@ mod imp {
 	use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, WAIT_OBJECT_0};
 	use windows_sys::Win32::Globalization::GetUserDefaultLocaleName;
 	use windows_sys::Win32::System::SystemInformation::GetLocalTime;
-	use windows_sys::Win32::System::Registry::{RegCloseKey, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_SZ};
+	use windows_sys::Win32::System::Registry::{RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_OPTION_NON_VOLATILE, REG_SZ};
 	use windows_sys::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
 	use windows_sys::Win32::System::Threading::{GetProcessTimes, OpenProcess, WaitForSingleObject, INFINITE, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE};
 
@@ -55,8 +55,14 @@ mod imp {
 		Some(String::from_utf16_lossy(&buffer[..length]))
 	}
 
+	fn writable_run_key() -> Option<HKEY> {
+		let mut key: HKEY = std::ptr::null_mut();
+		let path = wide(RUN_KEY);
+		(unsafe { RegCreateKeyExW(HKEY_CURRENT_USER, path.as_ptr(), 0, std::ptr::null(), REG_OPTION_NON_VOLATILE, KEY_SET_VALUE, std::ptr::null(), &mut key, std::ptr::null_mut()) } == 0).then_some(key)
+	}
+
 	pub fn set_startup(name: &str, command: Option<&str>) -> bool {
-		let Some(key) = run_key(KEY_SET_VALUE) else {
+		let Some(key) = writable_run_key() else {
 			return false;
 		};
 		let value = wide(name);

@@ -210,7 +210,7 @@ export function writeVersion(root, version) {
 }
 
 function git(root, args) {
-	return execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
+	return execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
 }
 
 function lastTag(root) {

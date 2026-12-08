@@ -1,0 +1,50 @@
+site_name: Claude Halo plugins
+site_description: Build plugins for Claude Halo, the Dynamic Island and launcher for Claude Code.
+site_url: https://zeldown.github.io/claude-halo/plugins/
+repo_url: https://github.com/Zeldown/claude-halo
+repo_name: Zeldown/claude-halo
+edit_uri: edit/main/docs/plugins/
+docs_dir: docs/plugins
+site_dir: site-docs
+copyright: Claude Halo is an unofficial project, not affiliated with Anthropic.
+theme:
+  name: material
+  custom_dir: docs/plugins-theme
+  features:
+    - navigation.instant
+    - navigation.sections
+    - content.code.copy
+    - search.highlight
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      toggle:
+        icon: material/weather-night
+        name: Dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      toggle:
+        icon: material/weather-sunny
+        name: Light mode
+extra:
+  version:
+    provider: mike
+    default: latest
+markdown_extensions:
+  - admonition
+  - attr_list
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.highlight
+  - pymdownx.superfences
+nav:
+  - Overview: index.md
+  - Manifest: manifest.md
+  - Protocol: protocol.md
+  - Bar: bar.md
+  - Tools for Claude: tools.md
+  - Distribution: distribution.md
+  - Changelog: changelog.md

@@ -54,3 +54,15 @@ jobs:
         run: cargo test --workspace
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
+
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Plugin documentation builds without warnings
+        run: |
+          pip install "mkdocs-material>=9.5,<10" "mike>=2.1,<3"
+          mkdocs build --strict

@@ -163,7 +163,7 @@
 		"read": "Answers read aloud on demand"
 	},
 	"cli": {
-		"usage": "usage: claude-halo setup [--dry-run] [--no-startup] | teardown [--dry-run] [--keep-data] | hook [--wait] | tap | install [--dry-run] [--exe <path>] [--settings <file>] [--answers] | uninstall [--dry-run] | replay <transcript> | collect | demo | pin | plugin install|update|enable|disable|remove|list",
+		"usage": "usage: claude-halo setup [--dry-run] [--no-startup] | teardown [--dry-run] [--keep-data] | hook [--wait] | tap | install [--dry-run] [--exe <path>] [--settings <file>] [--answers] | uninstall [--dry-run] | replay <transcript> | collect | demo | pin | plugin install|update|enable|disable|remove|list|check|validate|keygen|pack|rotate",
 		"unreadable": "{path} is unreadable and was left unchanged: {error}",
 		"unchanged": "{path}: no change",
 		"simulated": "{path}: dry run, nothing written",
@@ -214,7 +214,8 @@
 			"memory": "Up to {mb} MB of memory",
 			"commands": "Commands in the bar: {commands}",
 			"sources": "Search results in the bar: {sources}",
-			"views": "Views in the bar: {views}"
+			"views": "Views in the bar: {views}",
+			"tools": "Tools for Claude: {tools}"
 		},
 		"risk": {
 			"read": "{name} (changes nothing)",
@@ -232,7 +233,19 @@
 			"enabled": "enabled",
 			"disabled": "disabled",
 			"crashed": "stopped after repeated failures"
-		}
+		},
+		"developerOnly": "This plugin is not signed. To load a local folder, turn on developer mode in Settings, Plugins.",
+		"signed": "Signed by key {key}.",
+		"unsigned": "Not signed: loaded in developer mode, on this PC only.",
+		"keyExists": "{path} already exists: nothing was overwritten.",
+		"keyCreated": "Key created. Secret, keep it to yourself: {path}. Public, to share: {public}. Fingerprint {key}.",
+		"keyMissing": "Key missing or unreadable: give the .key file with --key (or the public key with --to).",
+		"packed": "Package ready: {path} ({size} bytes, SHA-256 {sha256}).",
+		"valid": "{name} {version} is valid. It asks for:",
+		"registryFailed": "Registry {name} unreachable or not verified: {error}",
+		"updated": "{id} updated to {version}.",
+		"waiting": "{id} {version} is waiting for your approval: it asks for new permissions (Settings, Plugins).",
+		"updateFailed": "Could not update {id}: {error}"
 	},
 	"setup": {
 		"copy": "Copy {from} to {to}",
@@ -276,7 +289,6 @@
 			"auto": "Automatic: the island shrinks to a small pill when nothing changes.",
 			"hidden": "The island disappears when nothing changes. Move the mouse to the very top of the screen, in the middle, to see it again. Questions, permissions and errors always show."
 		},
-		"pluginsHint": "To install one: claude-halo plugin install <folder or .zip>. See docs/plugins.md in the repository.",
 		"shortcutPress": "Press the combination…",
 		"shortcutCapture": "Press the new combination (with Ctrl, Alt or Win). Esc cancels.",
 		"shortcutCapture@macos": "Press the new combination (with ⌃, ⌥ or ⌘). Esc cancels.",
@@ -912,7 +924,12 @@
 			"version": "Version",
 			"repository": "Source code",
 			"welcome": "Setup assistant",
-			"uninstall": "Uninstall"
+			"uninstall": "Uninstall",
+			"pluginUpdates": "Updates",
+			"pluginCatalog": "Discover",
+			"pluginRegistries": "Registries",
+			"pluginFolder": "Local folder",
+			"pluginDeveloper": "Developer mode"
 		},
 		"hint": {
 			"theme": "Theme of the bar and of this window. The island stays black, like a notch.",
@@ -926,7 +943,9 @@
 			"claudePath": "Full path to claude, only if Halo can't find it on its own.",
 			"updateMode": "Automatic: downloaded in the background, installed the next time Halo starts.",
 			"welcome": "Go through the setup steps and the island and bar tour again.",
-			"uninstall": "Removes the Claude Code hooks, the automatic startup and the app."
+			"uninstall": "Removes the Claude Code hooks, the automatic startup and the app.",
+			"pluginDeveloper": "Lets you load an unsigned plugin folder, on this PC only.",
+			"pluginDeveloperOn": "An unsigned folder can be loaded. Turn it off when you are done."
 		},
 		"option": {
 			"system": "System",
@@ -942,6 +961,72 @@
 			"green": "Green",
 			"amber": "Amber",
 			"pink": "Pink"
+		},
+		"plugins": {
+			"never": "never",
+			"justNow": "just now",
+			"minutesAgo": {
+				"one": "{count} minute ago",
+				"other": "{count} minutes ago"
+			},
+			"hoursAgo": {
+				"one": "{count} hour ago",
+				"other": "{count} hours ago"
+			},
+			"new": "New",
+			"signed": "Signed {key}",
+			"unsigned": "Not signed",
+			"updateWaiting": "{version} waits for you",
+			"from": "Registry {registry}",
+			"local": "Local folder",
+			"key": "key {key}",
+			"updateTitle": "Version {version} is ready",
+			"updateAsks": "It also asks for:",
+			"updateAccept": "Accept and update",
+			"granted": "Granted permissions",
+			"log": "Log",
+			"logHide": "Hide log",
+			"logEmpty": "The log is empty.",
+			"uninstall": "Uninstall",
+			"uninstallConfirm": "Confirm: remove with its data",
+			"sizeMb": "{size} MB",
+			"sizeKb": "{size} KB",
+			"install": "Install",
+			"asks": "It asks for",
+			"installAccept": "Accept and install",
+			"cancel": "Cancel",
+			"unsupported": "Plugins only work on Windows for now: they run in a sandbox that does not exist here yet.",
+			"installedHint": "Click a plugin to see its permissions, its log, or to uninstall it.",
+			"updatesHint": "Checked every day. Installed on their own when they ask for nothing more; otherwise they wait for your approval here.",
+			"checked": "Last check: {when}",
+			"check": "Check",
+			"catalogHint": "Plugins from the enabled registries. Each package is verified (hash and signature) before it is installed.",
+			"catalogEmpty": "Nothing to discover yet.",
+			"registryRemove": "Remove {name}",
+			"official": "Official registry",
+			"registryUrl": "Registry index address",
+			"registryKey": "Registry public key",
+			"registryKeyPlaceholder": "Public key (RW…)",
+			"registryAdd": "Add",
+			"registriesHint": "A registry's key is pinned when you add it: an index signed by another key is refused.",
+			"folderHint": "Folder that holds halo-plugin.json. It is reloaded each time you load it.",
+			"folderLoad": "Load",
+			"removed": "Plugin uninstalled",
+			"updated": "Plugin updated",
+			"installed": "Plugin installed",
+			"loaded": "Folder loaded",
+			"error": {
+				"signature": "Invalid signature: nothing was installed or added.",
+				"key": "This package is signed by another key than the pinned one: refused.",
+				"sha256": "The downloaded file does not match its hash: refused.",
+				"unsigned": "This package is not signed: refused.",
+				"url": "The address must start with https://.",
+				"exists": "This registry is already in the list.",
+				"developer": "Turn on developer mode first.",
+				"folder": "This path is not an unsigned plugin folder.",
+				"check": "A registry or an update could not be verified. Try again later.",
+				"failed": "That did not work. The plugin's log may say more."
+			}
 		}
 	}
 }

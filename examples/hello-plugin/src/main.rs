@@ -104,6 +104,17 @@ fn main() {
 				send(json!({ "jsonrpc": "2.0", "method": "notify", "params": { "title": { "key": "hello.waved" }, "icon": "check", "tone": "success" } }));
 				send(json!({ "jsonrpc": "2.0", "id": count, "method": "host.store.set", "params": { "key": "count", "value": count } }));
 			}
+			"tools.call" if text(&message, "/params/tool") == "translate" => {
+				let wanted = text(&message, "/params/input/language").to_lowercase();
+				let found = GREETINGS.iter().find(|(_, language)| language.to_lowercase() == wanted);
+				let answer = found.map_or_else(|| format!("No greeting known for {wanted}."), |(word, language)| format!("In {language}: {word}"));
+				reply(id, json!({ "content": [{ "type": "text", "text": answer }], "isError": found.is_none() }));
+			}
+			"tools.call" if text(&message, "/params/tool") == "wave" => {
+				count += 1;
+				send(json!({ "jsonrpc": "2.0", "method": "items.set", "params": { "items": [item(count)] } }));
+				reply(id, json!({ "content": [{ "type": "text", "text": format!("Waved. {count} waves so far.") }] }));
+			}
 			"view.open" => reply(id, languages()),
 			"view.action" => {
 				let word = text(&message, "/params/rowId");

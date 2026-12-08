@@ -426,7 +426,7 @@ pub fn collect() -> i32 {
 	}
 }
 
-fn describe_permissions(manifest: &halo_core::plugin::Manifest) -> Vec<String> {
+pub fn describe_permissions(manifest: &halo_core::plugin::Manifest) -> Vec<String> {
 	let permissions = &manifest.permissions;
 	let mut lines = Vec::new();
 	if permissions.network.full() {
@@ -467,6 +467,10 @@ fn describe_permissions(manifest: &halo_core::plugin::Manifest) -> Vec<String> {
 		let views: Vec<&str> = manifest.contributes.views.iter().map(|view| view.id.as_str()).collect();
 		lines.push(locale::t("extensions.permission.views", &[("views", &views.join(", "))]));
 	}
+	if !manifest.contributes.tools.is_empty() {
+		let tools: Vec<String> = manifest.contributes.tools.iter().map(|tool| locale::t(if tool.risk == halo_core::plugin::Risk::Read { "extensions.risk.read" } else { "extensions.risk.medium" }, &[("name", &tool.name)])).collect();
+		lines.push(locale::t("extensions.permission.tools", &[("tools", &tools.join(", "))]));
+	}
 	lines.push(locale::t("extensions.permission.memory", &[("mb", &manifest.memory_mb())]));
 	let urgency = match manifest.max_urgency {
 		halo_core::model::Urgency::Blocking => "extensions.urgency.blocking",
@@ -499,19 +503,26 @@ fn install_plugin(source: &str, expected: Option<&str>, assume_yes: bool) -> i32
 		}
 	};
 	let manifest = &prepared.manifest;
+	if prepared.signer.is_none() && !locale::settings().plugin_developer {
+		locale::warn("extensions.developerOnly", &[]);
+		return 1;
+	}
 	let previous = plugins::Registry::load().get(&manifest.id).cloned();
-	let consent = previous.as_ref().is_none_or(|record| manifest.widens(&record.granted, record.granted_urgency) || manifest.contributes_more(&record.granted_contributes));
-	if consent {
+	if plugins::consent_needed(manifest, previous.as_ref()) {
 		locale::say("extensions.confirm", &[("name", &manifest.name), ("version", &manifest.version), ("id", &manifest.id)]);
 		for line in describe_permissions(manifest) {
 			println!("  - {line}");
+		}
+		match &prepared.signer {
+			Some(signer) => locale::say("extensions.signed", &[("key", &signer.key.fingerprint())]),
+			None => locale::say("extensions.unsigned", &[]),
 		}
 		if !confirm(assume_yes) {
 			locale::say("extensions.cancelled", &[]);
 			return 1;
 		}
 	}
-	match plugins::commit(&prepared, source) {
+	match plugins::commit(&prepared, source, None) {
 		Ok(()) => {
 			locale::say("extensions.installed", &[("name", &manifest.name), ("version", &manifest.version)]);
 			0
@@ -602,6 +613,88 @@ fn plugin_command(arguments: &[String]) -> i32 {
 				1
 			}
 		},
+		(Some("keygen"), Some(path)) => {
+			let target = PathBuf::from(&path);
+			if target.exists() {
+				locale::warn("extensions.keyExists", &[("path", &target.display())]);
+				return 1;
+			}
+			let secret = halo_core::signing::SecretKey::generate();
+			let public = target.with_extension("pub");
+			match fs::write(&target, secret.to_file()).and_then(|_| fs::write(&public, secret.public().to_file())) {
+				Ok(()) => {
+					locale::say("extensions.keyCreated", &[("path", &target.display()), ("public", &public.display()), ("key", &secret.public().fingerprint())]);
+					0
+				}
+				Err(error) => {
+					locale::warn("cli.writeFailed", &[("path", &target.display()), ("error", &error)]);
+					1
+				}
+			}
+		}
+		(Some("pack"), Some(folder)) => {
+			let Some(secret) = value("--key").and_then(|path| fs::read_to_string(path).ok()).and_then(|text| halo_core::signing::SecretKey::parse(&text)) else {
+				locale::warn("extensions.keyMissing", &[]);
+				return 1;
+			};
+			let rotation = value("--rotation").and_then(|path| fs::read_to_string(path).ok());
+			let output = PathBuf::from(value("--out").unwrap_or_else(|| ".".to_owned()));
+			match crate::package::pack(Path::new(&folder), &secret, rotation.as_deref(), &output) {
+				Ok(archive) => {
+					let bytes = fs::read(&archive).unwrap_or_default();
+					locale::say("extensions.packed", &[("path", &archive.display()), ("sha256", &crate::package::sha256_bytes(&bytes)), ("size", &bytes.len())]);
+					0
+				}
+				Err(error) => {
+					locale::warn("extensions.invalid", &[("error", &error)]);
+					1
+				}
+			}
+		}
+		(Some("rotate"), Some(previous)) => {
+			let secret = fs::read_to_string(&previous).ok().and_then(|text| halo_core::signing::SecretKey::parse(&text));
+			let next = value("--to").and_then(|path| fs::read_to_string(path).ok()).and_then(|text| halo_core::signing::PublicKey::parse(&text));
+			match (secret, next) {
+				(Some(secret), Some(next)) => {
+					print!("{}", crate::package::rotate(&secret, &next));
+					0
+				}
+				_ => {
+					locale::warn("extensions.keyMissing", &[]);
+					1
+				}
+			}
+		}
+		(Some("validate"), Some(source)) => match plugins::prepare(&source, None) {
+			Ok(prepared) => {
+				locale::say("extensions.valid", &[("name", &prepared.manifest.name), ("version", &prepared.manifest.version)]);
+				for line in describe_permissions(&prepared.manifest) {
+					println!("  - {line}");
+				}
+				match &prepared.signer {
+					Some(signer) => locale::say("extensions.signed", &[("key", &signer.key.fingerprint())]),
+					None => locale::say("extensions.unsigned", &[]),
+				}
+				0
+			}
+			Err(error) => {
+				locale::warn("extensions.invalid", &[("error", &error)]);
+				1
+			}
+		},
+		(Some("check"), _) => {
+			for (name, error) in crate::registry::refresh(true) {
+				locale::warn("extensions.registryFailed", &[("name", &name), ("error", &error)]);
+			}
+			for outcome in plugins::check_updates() {
+				match outcome {
+					plugins::Checked::Updated(id, version) => locale::say("extensions.updated", &[("id", &id), ("version", &version)]),
+					plugins::Checked::Waiting(id, version) => locale::say("extensions.waiting", &[("id", &id), ("version", &version)]),
+					plugins::Checked::Failed(id, error) => locale::warn("extensions.updateFailed", &[("id", &id), ("error", &error)]),
+				}
+			}
+			0
+		}
 		(Some("list"), _) => {
 			let registry = plugins::Registry::load();
 			if registry.plugins.is_empty() {

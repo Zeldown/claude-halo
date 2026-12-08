@@ -172,6 +172,11 @@
 			"default": "stable",
 			"x-section": "updates"
 		},
+		"pluginDeveloper": {
+			"type": "boolean",
+			"default": false,
+			"x-section": "plugins"
+		},
 		"quietUntil": {
 			"type": "integer"
 		},

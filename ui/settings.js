@@ -43,7 +43,8 @@
 		claudePath: { label: "prefs.field.claudePath", hint: () => "prefs.hint.claudePath", placeholder: "prefs.claudePathAuto" },
 		remoteAuto: { label: "preferences.remote", hint: (values) => values.remoteAuto ? "preferences.remoteOn" : "preferences.remoteOff" },
 		updateMode: { label: "preferences.updates", hint: () => "prefs.hint.updateMode", options: { auto: "preferences.updatesAuto", manual: "preferences.updatesManual" } },
-		updateChannel: { label: "preferences.channel", hint: () => "preferences.channelHint", options: { stable: "preferences.channelStable", beta: "preferences.channelBeta" } }
+		updateChannel: { label: "preferences.channel", hint: () => "preferences.channelHint", options: { stable: "preferences.channelStable", beta: "preferences.channelBeta" } },
+		pluginDeveloper: { label: "prefs.field.pluginDeveloper", hint: (values) => values.pluginDeveloper ? "prefs.hint.pluginDeveloperOn" : "prefs.hint.pluginDeveloper" }
 	};
 	const UPDATE_STATES = { idle: "preferences.updateState.idle", checking: "preferences.updateState.checking", upToDate: "preferences.updateState.upToDate", downloading: "preferences.updateState.downloading", ready: "preferences.updateState.ready", available: "preferences.updateState.available", error: "preferences.updateState.error" };
 	const CLAUDE_STATES = { ready: "claudeCode.ready", missing: "claudeCode.missing", signedOut: "claudeCode.signedOut", outdated: "claudeCode.outdated" };
@@ -51,7 +52,7 @@
 	const SWATCH_NAMES = { indigo: "prefs.swatch.indigo", blue: "prefs.swatch.blue", teal: "prefs.swatch.teal", green: "prefs.swatch.green", amber: "prefs.swatch.amber", pink: "prefs.swatch.pink" };
 
 	let tr = new Translator("en", {});
-	const state = { schema: null, info: null, section: "general", query: "", recording: null, held: [], errors: {}, armed: false, uninstallArmed: false, voice: null, voiceProgress: null, voiceBatch: [], voiceError: false, update: null, claude: null, remoteHealth: "ok", preview: null };
+	const state = { schema: null, info: null, section: "general", query: "", recording: null, held: [], errors: {}, armed: false, uninstallArmed: false, voice: null, voiceProgress: null, voiceBatch: [], voiceError: false, update: null, claude: null, remoteHealth: "ok", preview: null, pluginOpen: null, pluginLog: null, pluginArmed: null, pluginInstall: null, pluginBusy: null, pluginError: null, registryUrl: "", registryKey: "", pluginFolder: "" };
 	let armTimer = 0;
 	let toastTimer = 0;
 
@@ -375,9 +376,7 @@
 			rows.push({ id: "updateState", label: t("prefs.field.updateState"), hint, tone: status.restored ? "warn" : null, control: "<span class=\"value\">" + escape(t("preferences.version", { version: info.version || "" })) + "</span>" + action });
 		}
 		if (section === "plugins") {
-			const plugins = info.plugins || [];
-			const list = plugins.length ? "<span class=\"plugin-list\">" + plugins.map((plugin) => "<span class=\"plugin-row\"><button class=\"switch\" role=\"switch\" id=\"c-plugin-" + escape(plugin.id) + "\" aria-checked=\"" + (plugin.enabled && !plugin.crashed) + "\" aria-label=\"" + escape(plugin.name) + "\" data-set=\"plugin:" + escape(plugin.id) + "\" data-value=\"" + !(plugin.enabled && !plugin.crashed) + "\"><i></i></button><span class=\"name\" title=\"" + escape(plugin.name) + "\">" + escape(plugin.name) + "</span><span class=\"meta" + (plugin.crashed ? " bad" : "") + "\">" + escape(plugin.crashed ? t("extensions.state.crashed") : plugin.version) + "</span></span>").join("") + "</span>" : "<span class=\"value muted\">" + escape(t("preferences.noPlugins")) + "</span>";
-			rows.push({ id: "pluginsInstalled", label: t("prefs.field.plugins"), hint: t("preferences.pluginsHint"), control: list });
+			rows.push.apply(rows, pluginRows(info));
 		}
 		if (section === "about") {
 			rows.push({ id: "version", label: t("prefs.field.version"), hint: t("preferences.license"), control: "<span class=\"value\">" + escape(t("preferences.version", { version: info.version || "" })) + "</span>" });
@@ -388,6 +387,170 @@
 			}
 		}
 		return rows;
+	}
+
+	function ago(at) {
+		if (!at) {
+			return t("prefs.plugins.never");
+		}
+		const minutes = Math.max(0, Math.round((Date.now() - at) / 60000));
+		if (minutes < 1) {
+			return t("prefs.plugins.justNow");
+		}
+		return minutes < 60 ? t("prefs.plugins.minutesAgo", { count: minutes }) : t("prefs.plugins.hoursAgo", { count: Math.round(minutes / 60) });
+	}
+
+	function permissionList(lines, added) {
+		const fresh = added || [];
+		return "<ul class=\"perm-list\">" + lines.map((line) => "<li>" + (fresh.includes(line) ? "<span class=\"tag new\">" + escape(t("prefs.plugins.new")) + "</span>" : "") + "<span>" + escape(line) + "</span></li>").join("") + "</ul>";
+	}
+
+	function signature(key) {
+		return key ? t("prefs.plugins.signed", { key: key.slice(0, 8) }) : t("prefs.plugins.unsigned");
+	}
+
+	function pluginCard(plugin) {
+		const open = state.pluginOpen === plugin.id;
+		const on = plugin.enabled && !plugin.crashed;
+		const id = escape(plugin.id);
+		const status = plugin.crashed ? ["bad", t("extensions.state.crashed")] : plugin.pending ? ["warn", t("prefs.plugins.updateWaiting", { version: plugin.pending.version })] : plugin.key ? null : ["warn", signature(null)];
+		const parts = [plugin.version].concat(plugin.key ? [signature(plugin.key)] : []);
+		const sub = parts.join(" · ") + (status ? " · " + status[1] : "");
+		const head = "<div class=\"pcard-head\"><button class=\"switch\" role=\"switch\" id=\"c-plugin-" + id + "\" aria-checked=\"" + on + "\" aria-label=\"" + escape(plugin.name) + "\" data-set=\"plugin:" + id + "\" data-value=\"" + !on + "\"><i></i></button><button class=\"pcard-open\" id=\"o-plugin-" + id + "\" data-action=\"pluginOpen\" data-id=\"" + id + "\" aria-expanded=\"" + open + "\"><span class=\"ptext\"><span class=\"name\" title=\"" + escape(plugin.name) + "\">" + escape(plugin.name) + "</span><span class=\"sub\" title=\"" + escape(sub) + "\">" + escape(parts.join(" · ")) + (status ? " · <span class=\"" + status[0] + "\">" + escape(status[1]) + "</span>" : "") + "</span></span>" + ICONS.chevron() + "</button></div>";
+		if (!open) {
+			return "<div class=\"pcard\">" + head + "</div>";
+		}
+		const busy = state.pluginBusy === plugin.id;
+		const description = plugin.description ? "<p class=\"pcard-text\">" + escape(plugin.description) + "</p>" : "";
+		const origin = "<p class=\"pcard-meta\">" + escape(plugin.registry ? t("prefs.plugins.from", { registry: plugin.registry }) : t("prefs.plugins.local")) + (plugin.key ? " · " + escape(t("prefs.plugins.key", { key: plugin.key })) : "") + "</p>";
+		const pending = plugin.pending ? "<div class=\"pcard-update\"><div class=\"pcard-title\">" + escape(t("prefs.plugins.updateTitle", { version: plugin.pending.version })) + "</div>" + (plugin.pending.added.length ? "<p class=\"pcard-text\">" + escape(t("prefs.plugins.updateAsks")) + "</p>" + permissionList(plugin.pending.added, plugin.pending.added) : "") + "<div class=\"pcard-actions\"><button class=\"btn primary\" id=\"u-plugin-" + id + "\" data-action=\"pluginUpdate\" data-id=\"" + id + "\"" + (busy ? " disabled" : "") + ">" + (busy ? ICONS.spinner() : "") + escape(t("prefs.plugins.updateAccept")) + "</button></div></div>" : "";
+		const permissions = "<div class=\"pcard-title\">" + escape(t("prefs.plugins.granted")) + "</div>" + permissionList(plugin.permissions || []);
+		const log = state.pluginLog && state.pluginLog.id === plugin.id ? "<pre class=\"plog\" tabindex=\"0\" aria-label=\"" + escape(t("prefs.plugins.log")) + "\">" + (state.pluginLog.lines.length ? state.pluginLog.lines.map(escape).join("\n") : escape(t("prefs.plugins.logEmpty"))) + "</pre>" : "";
+		const armed = state.pluginArmed === plugin.id;
+		const actions = "<div class=\"pcard-actions\"><button class=\"btn\" id=\"l-plugin-" + id + "\" data-action=\"pluginLog\" data-id=\"" + id + "\" aria-pressed=\"" + Boolean(log) + "\">" + escape(t(log ? "prefs.plugins.logHide" : "prefs.plugins.log")) + "</button><button class=\"btn danger\" id=\"x-plugin-" + id + "\" data-action=\"pluginUninstall\" data-id=\"" + id + "\"" + (busy ? " disabled" : "") + ">" + escape(t(armed ? "prefs.plugins.uninstallConfirm" : "prefs.plugins.uninstall")) + "</button></div>";
+		return "<div class=\"pcard open\">" + head + "<div class=\"pcard-body\">" + description + origin + pending + permissions + actions + log + "</div></div>";
+	}
+
+	function catalogCard(entry) {
+		const key = entry.registry + "/" + entry.id;
+		const confirming = state.pluginInstall === key;
+		const busy = state.pluginBusy === key;
+		const size = entry.size >= 1048576 ? t("prefs.plugins.sizeMb", { size: (entry.size / 1048576).toFixed(1) }) : t("prefs.plugins.sizeKb", { size: Math.max(1, Math.round(entry.size / 1024)) });
+		const sub = [entry.version, entry.author].filter(Boolean).join(" · ");
+		const head = "<div class=\"pcard-head\"><span class=\"ptext\"><span class=\"name\" title=\"" + escape(entry.name) + "\">" + escape(entry.name) + "</span><span class=\"sub\" title=\"" + escape(sub) + "\">" + escape(sub) + "</span></span>" + (confirming ? "" : "<button class=\"btn\" id=\"i-" + escape(entry.registry) + "-" + escape(entry.id) + "\" data-action=\"pluginInstallAsk\" data-id=\"" + escape(key) + "\">" + escape(t("prefs.plugins.install")) + "</button>") + "</div>";
+		const description = entry.description ? "<p class=\"pcard-text\">" + escape(entry.description) + "</p>" : "";
+		const confirm = confirming ? "<div class=\"pcard-body\"><p class=\"pcard-meta\">" + escape(t("prefs.plugins.from", { registry: entry.registry })) + " · " + escape(t("prefs.plugins.key", { key: entry.key })) + " · " + escape(size) + "</p><div class=\"pcard-title\">" + escape(t("prefs.plugins.asks")) + "</div>" + permissionList(entry.permissions) + "<div class=\"pcard-actions\"><button class=\"btn primary\" id=\"ic-" + escape(entry.registry) + "-" + escape(entry.id) + "\" data-action=\"pluginInstall\" data-id=\"" + escape(key) + "\"" + (busy ? " disabled" : "") + ">" + (busy ? ICONS.spinner() : "") + escape(t("prefs.plugins.installAccept")) + "</button><button class=\"btn ghost\" id=\"ix-" + escape(entry.registry) + "-" + escape(entry.id) + "\" data-action=\"pluginInstallCancel\">" + escape(t("prefs.plugins.cancel")) + "</button></div></div>" : "";
+		return "<div class=\"pcard" + (confirming ? " open" : "") + "\">" + head + (confirming ? "" : description) + confirm + "</div>";
+	}
+
+	function pluginRows(info) {
+		const rows = [];
+		const plugins = info.plugins || [];
+		const error = state.pluginError || {};
+		if (info.pluginsSupported === false) {
+			rows.push({ id: "pluginsInstalled", label: t("prefs.field.plugins"), hint: t("prefs.plugins.unsupported"), control: "<span class=\"value muted\">" + escape(t("preferences.noPlugins")) + "</span>" });
+			return rows;
+		}
+		const installed = plugins.length ? "<div class=\"pcards\">" + plugins.map(pluginCard).join("") + "</div>" : "<span class=\"value muted\">" + escape(t("preferences.noPlugins")) + "</span>";
+		rows.push({ id: "pluginsInstalled", label: t("prefs.field.plugins"), hint: error.row === "pluginsInstalled" ? error.text : t("prefs.plugins.installedHint"), tone: error.row === "pluginsInstalled" ? "error" : null, control: installed });
+		const checking = state.pluginBusy === "check";
+		rows.push({ id: "pluginUpdates", label: t("prefs.field.pluginUpdates"), hint: error.row === "pluginUpdates" ? error.text : t("prefs.plugins.updatesHint"), tone: error.row === "pluginUpdates" ? "error" : null, control: "<span class=\"value\">" + escape(t("prefs.plugins.checked", { when: ago(info.pluginsChecked) })) + "</span><button class=\"btn\" id=\"c-pluginUpdates\" data-action=\"pluginCheck\"" + (checking ? " disabled" : "") + ">" + (checking ? ICONS.spinner() : "") + escape(t("prefs.plugins.check")) + "</button>" });
+		const catalog = info.pluginCatalog || [];
+		rows.push({ id: "pluginCatalog", label: t("prefs.field.pluginCatalog"), hint: error.row === "pluginCatalog" ? error.text : t("prefs.plugins.catalogHint"), tone: error.row === "pluginCatalog" ? "error" : null, control: catalog.length ? "<div class=\"pcards\">" + catalog.map(catalogCard).join("") + "</div>" : "<span class=\"value muted\">" + escape(t("prefs.plugins.catalogEmpty")) + "</span>" });
+		const registries = (info.pluginRegistries || []).map((source) => {
+			const name = escape(source.name);
+			const remove = source.official ? "<span class=\"icon-gap\" aria-hidden=\"true\"></span>" : "<button class=\"icon-btn\" id=\"x-registry-" + name + "\" data-action=\"registryRemove\" data-id=\"" + name + "\" title=\"" + escape(t("prefs.plugins.registryRemove", { name: source.name })) + "\" aria-label=\"" + escape(t("prefs.plugins.registryRemove", { name: source.name })) + "\">" + ICONS.close() + "</button>";
+			return "<div class=\"reg-row\"><button class=\"switch\" role=\"switch\" id=\"c-registry-" + name + "\" aria-checked=\"" + source.enabled + "\" aria-label=\"" + escape(source.official ? t("prefs.plugins.official") : source.name) + "\" data-action=\"registryEnable\" data-id=\"" + name + "\" data-value=\"" + !source.enabled + "\"><i></i></button><span class=\"reg-text\"><span class=\"name\" title=\"" + escape(source.official ? t("prefs.plugins.official") : source.name) + "\">" + escape(source.official ? t("prefs.plugins.official") : source.name) + "</span><span class=\"url\" title=\"" + escape(source.url) + "\">" + escape(source.url) + "</span></span><span class=\"meta mono\" title=\"" + escape(t("prefs.plugins.key", { key: source.key })) + "\">" + escape(source.key.slice(0, 8)) + "</span>" + remove + "</div>";
+		}).join("");
+		const adding = state.pluginBusy === "registry";
+		const form = "<div class=\"reg-add\"><input class=\"field mono\" id=\"c-registryUrl\" data-draft=\"registryUrl\" value=\"" + escape(state.registryUrl) + "\" spellcheck=\"false\" placeholder=\"https://…/index.json\" aria-label=\"" + escape(t("prefs.plugins.registryUrl")) + "\"><input class=\"field mono\" id=\"c-registryKey\" data-draft=\"registryKey\" value=\"" + escape(state.registryKey) + "\" spellcheck=\"false\" placeholder=\"" + escape(t("prefs.plugins.registryKeyPlaceholder")) + "\" aria-label=\"" + escape(t("prefs.plugins.registryKey")) + "\"><button class=\"btn\" id=\"c-registryAdd\" data-action=\"registryAdd\"" + (adding || !state.registryUrl.trim() || !state.registryKey.trim() ? " disabled" : "") + ">" + (adding ? ICONS.spinner() : "") + escape(t("prefs.plugins.registryAdd")) + "</button></div>";
+		rows.push({ id: "pluginRegistries", label: t("prefs.field.pluginRegistries"), hint: error.row === "pluginRegistries" ? error.text : t("prefs.plugins.registriesHint"), tone: error.row === "pluginRegistries" ? "error" : null, control: "<div class=\"reg-list\">" + registries + "</div>" + form });
+		if (info.pluginDeveloper) {
+			const loading = state.pluginBusy === "folder";
+			rows.push({ id: "pluginFolder", label: t("prefs.field.pluginFolder"), hint: error.row === "pluginFolder" ? error.text : t("prefs.plugins.folderHint"), tone: error.row === "pluginFolder" ? "error" : null, control: "<input class=\"field mono\" id=\"c-pluginFolder\" data-draft=\"pluginFolder\" value=\"" + escape(state.pluginFolder) + "\" spellcheck=\"false\" placeholder=\"C:\\…\\my-plugin\" aria-label=\"" + escape(t("prefs.field.pluginFolder")) + "\"><button class=\"btn\" id=\"c-pluginFolderLoad\" data-action=\"pluginFolder\"" + (loading || !state.pluginFolder.trim() ? " disabled" : "") + ">" + (loading ? ICONS.spinner() : "") + escape(t("prefs.plugins.folderLoad")) + "</button>" });
+		}
+		return rows;
+	}
+
+	async function pluginCall(busy, row, command, args, done) {
+		state.pluginBusy = busy;
+		state.pluginError = null;
+		render();
+		try {
+			receive(await invoke(command, args));
+			if (done) {
+				done();
+			}
+			announce(t("prefs.saved"));
+			window.HaloMotion.sound("ok");
+		} catch (error) {
+			const messages = { signature: "prefs.plugins.error.signature", key: "prefs.plugins.error.key", sha256: "prefs.plugins.error.sha256", unsigned: "prefs.plugins.error.unsigned", url: "prefs.plugins.error.url", exists: "prefs.plugins.error.exists", developer: "prefs.plugins.error.developer", folder: "prefs.plugins.error.folder", check: "prefs.plugins.error.check" };
+			state.pluginError = { row, text: t(messages[String(error)] || "prefs.plugins.error.failed") };
+			shakeRow(row);
+		}
+		state.pluginBusy = null;
+		render();
+	}
+
+	async function pluginAction(name, element) {
+		const id = element.dataset.id;
+		if (name === "pluginOpen") {
+			state.pluginOpen = state.pluginOpen === id ? null : id;
+			state.pluginArmed = null;
+			render();
+		} else if (name === "pluginLog") {
+			if (state.pluginLog && state.pluginLog.id === id) {
+				state.pluginLog = null;
+			} else {
+				state.pluginLog = { id, lines: (await invoke("plugin_log", { id })) || [] };
+			}
+			render();
+		} else if (name === "pluginUninstall") {
+			if (state.pluginArmed !== id) {
+				state.pluginArmed = id;
+				render();
+				setTimeout(() => {
+					if (state.pluginArmed === id) {
+						state.pluginArmed = null;
+						render();
+					}
+				}, 4000);
+				return;
+			}
+			state.pluginArmed = null;
+			await pluginCall(id, "pluginsInstalled", "plugin_uninstall", { id }, () => toast(t("prefs.plugins.removed")));
+		} else if (name === "pluginUpdate") {
+			await pluginCall(id, "pluginsInstalled", "plugin_update", { id }, () => toast(t("prefs.plugins.updated")));
+		} else if (name === "pluginCheck") {
+			await pluginCall("check", "pluginUpdates", "plugin_check", {});
+		} else if (name === "pluginInstallAsk") {
+			state.pluginInstall = id;
+			render();
+			const confirm = document.getElementById("ic-" + id.replace("/", "-"));
+			if (confirm) {
+				confirm.focus();
+			}
+		} else if (name === "pluginInstallCancel") {
+			state.pluginInstall = null;
+			render();
+		} else if (name === "pluginInstall") {
+			const [registry, plugin] = id.split("/");
+			await pluginCall(id, "pluginCatalog", "plugin_install", { registry, id: plugin }, () => {
+				state.pluginInstall = null;
+				toast(t("prefs.plugins.installed"));
+			});
+		} else if (name === "registryEnable") {
+			await pluginCall("registry", "pluginRegistries", "registry_enable", { name: id, enabled: element.dataset.value === "true" });
+		} else if (name === "registryRemove") {
+			await pluginCall("registry", "pluginRegistries", "registry_remove", { name: id });
+		} else if (name === "registryAdd") {
+			await pluginCall("registry", "pluginRegistries", "registry_add", { url: state.registryUrl.trim(), key: state.registryKey.trim() }, () => {
+				state.registryUrl = "";
+				state.registryKey = "";
+			});
+		} else if (name === "pluginFolder") {
+			await pluginCall("folder", "pluginFolder", "plugin_developer_load", { path: state.pluginFolder.trim() }, () => toast(t("prefs.plugins.loaded")));
+		}
 	}
 
 	function pluginGroups() {
@@ -402,7 +565,7 @@
 			const text = [labelOf(entry.key), t(TEXTS[entry.key].hint(values()))].concat(Object.values(names).map((name) => t(name))).join(" ");
 			return { id: entry.key, section, label: labelOf(entry.key), text, html: () => settingRow(entry) };
 		});
-		const order = { voice: ["voiceModels"], terminal: [], updates: [], about: [] };
+		const order = { voice: ["voiceModels"], terminal: [], updates: [], plugins: ["pluginsInstalled", "pluginUpdates", "pluginCatalog", "pluginRegistries"], about: [] };
 		const first = extras.filter((extra) => (order[section] || []).includes(extra.id));
 		const last = extras.filter((extra) => !(order[section] || []).includes(extra.id));
 		const plugins = section === "plugins" ? pluginGroups().flatMap((group) => (group.specs || []).map((entry) => ({ id: "plugin:" + group.id + ":" + entry.key, section, label: entry.label || entry.key, text: (entry.label || "") + " " + (entry.hint || ""), html: () => row("plugin-" + group.id + "-" + entry.key, entry.label || entry.key, "<span class=\"value muted\">" + escape(JSON.stringify((group.values || {})[entry.key] === undefined ? entry.default : group.values[entry.key])) + "</span>", entry.hint || "") }))) : [];
@@ -819,6 +982,10 @@
 			return;
 		}
 		const name = action.dataset.action;
+		if (name.startsWith("plugin") || name.startsWith("registry")) {
+			pluginAction(name, action);
+			return;
+		}
 		if (name === "clearSearch") {
 			state.query = "";
 			const search = document.getElementById("search");
@@ -906,6 +1073,15 @@
 			renderNav();
 			renderMain();
 			root.querySelector(".body").scrollTop = 0;
+			return;
+		}
+		const draft = event.target.closest("[data-draft]");
+		if (draft) {
+			state[draft.dataset.draft] = draft.value;
+			const button = draft.dataset.draft === "pluginFolder" ? document.getElementById("c-pluginFolderLoad") : document.getElementById("c-registryAdd");
+			if (button) {
+				button.disabled = draft.dataset.draft === "pluginFolder" ? !state.pluginFolder.trim() : !state.registryUrl.trim() || !state.registryKey.trim();
+			}
 			return;
 		}
 		const slider = event.target.closest("[data-slider]");

@@ -219,7 +219,8 @@ fn task_arguments(saved: &Saved, task: &TaskSpec, fork: bool, id: u64) -> Option
 }
 
 fn arguments(choice: &Choice, resume: Option<&str>, question: u64) -> Vec<String> {
-	let allowed = format!("{QUESTION_TOOLS},{}", crate::mcp::REQUEST_SESSION);
+	let plugin_tools: String = if cfg!(windows) { crate::plugins::claude_tools(true).iter().map(|tool| format!(",{}{}", crate::mcp::MCP_PREFIX, tool.name)).collect() } else { String::new() };
+	let allowed = format!("{QUESTION_TOOLS},{}{plugin_tools}", crate::mcp::REQUEST_SESSION);
 	let mut arguments: Vec<String> = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--tools", QUESTION_TOOLS].iter().map(|argument| (*argument).to_owned()).collect();
 	arguments.extend(["--allowedTools".to_owned(), allowed]);
 	if let Some(config) = bridge("--question", question) {

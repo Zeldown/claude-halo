@@ -170,6 +170,7 @@ settings! {
 	remote_auto: bool = false => Remote Kind::Toggle;
 	update_mode: String = "auto".to_owned() => Updates choice(&["auto", "manual"]);
 	update_channel: String = "stable".to_owned() => Updates choice(&["stable", "beta"]);
+	plugin_developer: bool = false => Plugins Kind::Toggle;
 }
 
 pub fn spec(key: &str) -> Option<&'static Spec> {

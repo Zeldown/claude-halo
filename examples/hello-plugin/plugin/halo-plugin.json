@@ -16,6 +16,10 @@
 			{ "id": "forget", "title": { "key": "command.forget" }, "subtitle": { "key": "command.forgetHint" }, "risk": "high" }
 		],
 		"sources": [{ "id": "greetings", "title": { "key": "source.greetings" }, "keyword": "hello" }],
-		"views": [{ "id": "languages", "title": { "key": "view.languages" }, "subtitle": { "key": "view.languagesHint" }, "template": "table" }]
+		"views": [{ "id": "languages", "title": { "key": "view.languages" }, "subtitle": { "key": "view.languagesHint" }, "template": "table" }],
+		"tools": [
+			{ "name": "translate", "description": "Says hello in a language. Returns the greeting word.", "inputSchema": { "type": "object", "properties": { "language": { "type": "string", "description": "Language name, for example Español" } }, "required": ["language"] }, "risk": "read" },
+			{ "name": "wave", "description": "Waves in the Halo island and counts the wave.", "risk": "medium" }
+		]
 	}
 }

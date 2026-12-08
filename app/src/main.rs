@@ -10,6 +10,7 @@ mod mcp;
 mod locale;
 mod native;
 mod platform;
+mod preferences;
 mod models;
 mod read;
 mod remote;
@@ -17,6 +18,7 @@ mod voice;
 mod plugins;
 mod sandbox;
 mod terminals;
+mod tray;
 mod updates;
 mod welcome;
 

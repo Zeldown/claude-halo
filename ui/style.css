@@ -77,27 +77,6 @@ body.demo.light { --desktop: #E4E5E8; }
 .foot { height: 38px; }
 .pill.mini { justify-content: center; padding: 0 12px; gap: 6px; }
 .pill.mini .meta { font-size: 12.5px; line-height: 16px; height: 16px; display: inline-flex; align-items: center; }
-.settings .head .title { font-size: 13px; }
-.settings .head { gap: 8px; margin-left: -6px; }
-.prop { align-items: flex-start; padding: 8px 0; gap: 16px; }
-.prop-label { width: 180px; flex: none; font-size: 12.5px; font-weight: 500; color: var(--text-secondary); line-height: 18px; padding-top: 5px; }
-.settings-body { max-height: 440px; overflow-y: auto; margin-right: -10px; padding-right: 10px; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.18) transparent; }
-.prop-value { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-height: 28px; }
-.prop-value .note { flex-basis: 100%; line-height: 16px; }
-.prop.disabled .prop-label { color: var(--text-tertiary); }
-.shortcut { display: inline-flex; gap: 4px; align-items: center; border: none; background: transparent; padding: 2px; border-radius: 6px; cursor: pointer; }
-.shortcut:hover .kbd { color: var(--text); }
-.kbd.capture { color: var(--text); }
-.switch { width: 34px; height: 20px; border-radius: 10px; border: none; background: rgba(255, 255, 255, 0.14); position: relative; cursor: pointer; padding: 0; flex: none; }
-.switch i { position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 7px; background: var(--text); transition: transform 0.18s cubic-bezier(0.3, 0.7, 0.4, 1); }
-.switch.on { background: var(--accent); }
-.switch.on i { transform: translateX(14px); }
-.segmented { display: inline-flex; background: var(--surface); border-radius: 8px; padding: 2px; gap: 2px; }
-.segmented button { border: none; background: transparent; color: var(--text-secondary); font-family: inherit; font-size: 12px; font-weight: 560; height: 24px; padding: 0 10px; border-radius: 6px; cursor: pointer; }
-.segmented button:hover { color: var(--text); }
-.segmented button.on { background: rgba(255, 255, 255, 0.12); color: var(--text); }
-.plugins { display: flex; flex-direction: column; gap: 6px; width: 100%; }
-.row.plugin { gap: 10px; }
 .line1 .btn.chip { margin: 0 0 0 4px; color: var(--text); }
 .btn.chip { height: 20px; padding: 0 8px; border-radius: 10px; font-size: 11px; color: var(--text-secondary); margin-right: 12px; }
 .btn[disabled] { opacity: 0.4; cursor: default; }
@@ -167,6 +146,3 @@ body.demo.light #caption { color: rgba(0, 0, 0, 0.6); }
 .news-list { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .news-list li { position: relative; padding-left: 14px; font-size: 13px; line-height: 19px; color: var(--text); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .news-list li::before { content: ""; position: absolute; left: 2px; top: 8px; width: 4px; height: 4px; border-radius: 2px; background: var(--text-tertiary); }
-.field { width: 100%; height: 28px; padding: 0 10px; border-radius: 8px; border: none; background: var(--surface); color: var(--text); font-family: inherit; font-size: 12.5px; outline: none; }
-.field::placeholder { color: var(--text-tertiary); }
-.field:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }

@@ -220,8 +220,9 @@ fn apply(app: &AppHandle, choices: &Choices) -> Vec<Step> {
 	settings.game_follow_only = choices.game_follow_only;
 	settings.game_sound = choices.game_sound;
 	settings.language = choices.language.clone();
-	settings.update_mode = if choices.update_mode == "manual" { "manual".to_owned() } else { String::new() };
-	settings.update_channel = if choices.update_channel == "beta" { "beta".to_owned() } else { String::new() };
+	settings.update_mode = if choices.update_mode == "manual" { "manual".to_owned() } else { "auto".to_owned() };
+	settings.update_channel = if choices.update_channel == "beta" { "beta".to_owned() } else { "stable".to_owned() };
+	settings.startup = choices.startup;
 	settings.wsl = chosen.clone();
 	let saved = locale::save(&settings).is_ok();
 	locale::apply(&settings);

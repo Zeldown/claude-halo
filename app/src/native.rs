@@ -25,7 +25,7 @@ fn emit(event: NativeEvent) {
 mod imp {
 	use std::ffi::c_void;
 	use std::ptr::null_mut;
-	use std::sync::atomic::{AtomicPtr, Ordering};
+	use std::sync::atomic::{AtomicPtr, AtomicU32, Ordering};
 
 	use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 	use windows_sys::Win32::System::Diagnostics::Debug::MessageBeep;
@@ -56,6 +56,7 @@ mod imp {
 
 	static WATCHED: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
 	static PREVIOUS: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
+	static DICTATE_KEY: AtomicU32 = AtomicU32::new(0x44);
 
 	fn wide(text: &str) -> Vec<u16> {
 		text.encode_utf16().chain(std::iter::once(0)).collect()
@@ -267,18 +268,33 @@ mod imp {
 		}
 	}
 
-	pub fn set_dictation_hotkey(hwnd: *mut c_void) -> bool {
+	fn register(hwnd: *mut c_void, id: i32, shortcut: &str) -> Option<u32> {
+		let (modifiers, key) = parse_shortcut(shortcut)?;
 		unsafe {
-			UnregisterHotKey(hwnd as HWND, DICTATE_ID);
-			UnregisterHotKey(hwnd as HWND, READ_ID);
-			RegisterHotKey(hwnd as HWND, READ_ID, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 0x4C);
-			RegisterHotKey(hwnd as HWND, DICTATE_ID, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 0x44) != 0
+			UnregisterHotKey(hwnd as HWND, id);
+			(RegisterHotKey(hwnd as HWND, id, modifiers | MOD_NOREPEAT, key) != 0).then_some(key)
+		}
+	}
+
+	pub fn set_dictation_hotkey(hwnd: *mut c_void, shortcut: &str) -> bool {
+		register(hwnd, DICTATE_ID, shortcut).map(|key| DICTATE_KEY.store(key, Ordering::SeqCst)).is_some()
+	}
+
+	pub fn set_read_hotkey(hwnd: *mut c_void, shortcut: &str) -> bool {
+		register(hwnd, READ_ID, shortcut).is_some()
+	}
+
+	pub fn suspend_hotkeys(hwnd: *mut c_void) {
+		for id in [HOTKEY_ID, LAUNCHER_ID, DICTATE_ID, READ_ID] {
+			unsafe {
+				UnregisterHotKey(hwnd as HWND, id);
+			}
 		}
 	}
 
 	pub fn dictation_key_down() -> bool {
 		use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
-		unsafe { GetAsyncKeyState(0x44) as u16 & 0x8000 != 0 }
+		unsafe { GetAsyncKeyState(DICTATE_KEY.load(Ordering::SeqCst) as i32) as u16 & 0x8000 != 0 }
 	}
 
 	pub fn foreground_window() -> *mut c_void {
@@ -724,7 +740,7 @@ mod imp {
 	pub fn prepare(window: *mut c_void) {
 		system::prepare(window);
 		watch();
-		let (modifiers, key) = parse_shortcut(crate::locale::settings().shortcut()).or_else(|| parse_shortcut(crate::locale::DEFAULT_SHORTCUT)).unwrap_or((CONTROL | ALT, 0));
+		let (modifiers, key) = parse_shortcut(crate::locale::settings().shortcut()).unwrap_or((CONTROL | ALT, 0));
 		set_hotkey(window, modifiers, key);
 	}
 
@@ -824,10 +840,16 @@ mod imp {
 		parse_shortcut(shortcut).and_then(|(modifiers, key)| hotkey(modifiers, key)).is_some_and(|hotkey| bind(|role| role == Role::Launcher, vec![(hotkey, Role::Launcher)]))
 	}
 
-	pub fn set_dictation_hotkey(_window: *mut c_void) -> bool {
-		let dictate = HotKey::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyD);
-		let read = HotKey::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyL);
-		bind(|role| matches!(role, Role::Dictate | Role::Read), vec![(read, Role::Read), (dictate, Role::Dictate)])
+	pub fn set_dictation_hotkey(_window: *mut c_void, shortcut: &str) -> bool {
+		parse_shortcut(shortcut).and_then(|(modifiers, key)| hotkey(modifiers, key)).is_some_and(|hotkey| bind(|role| role == Role::Dictate, vec![(hotkey, Role::Dictate)]))
+	}
+
+	pub fn set_read_hotkey(_window: *mut c_void, shortcut: &str) -> bool {
+		parse_shortcut(shortcut).and_then(|(modifiers, key)| hotkey(modifiers, key)).is_some_and(|hotkey| bind(|role| role == Role::Read, vec![(hotkey, Role::Read)]))
+	}
+
+	pub fn suspend_hotkeys(_window: *mut c_void) {
+		bind(|role| matches!(role, Role::Pin | Role::Launcher | Role::Dictate | Role::Read), Vec::new());
 	}
 
 	pub fn dictation_key_down() -> bool {
@@ -1293,7 +1315,7 @@ pub fn trash_app() -> bool {
 	false
 }
 
-pub use imp::{activate, center_of, chime, clear_peek, dictation_key_down, foreground_processes_named, in_foreground, set_dictation_hotkey, foreground_window, set_launcher_hotkey, focus_named, focus_process, fullscreen_on_primary, process_name, set_clipboard, open_url, parse_modifiers, parse_shortcut, prepare, set_answer_keys, set_hotkey, set_peek, set_keyboard, set_region, show, single_instance};
+pub use imp::{activate, center_of, chime, clear_peek, dictation_key_down, foreground_processes_named, in_foreground, set_dictation_hotkey, set_read_hotkey, suspend_hotkeys, foreground_window, set_launcher_hotkey, focus_named, focus_process, fullscreen_on_primary, process_name, set_clipboard, open_url, parse_modifiers, parse_shortcut, prepare, set_answer_keys, set_hotkey, set_peek, set_keyboard, set_region, show, single_instance};
 
 pub fn listen(sink: impl Fn(NativeEvent) + Send + Sync + 'static) {
 	let _ = SINK.set(Box::new(sink));

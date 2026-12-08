@@ -79,7 +79,7 @@
 
 	function commands() {
 		return [
-			{ id: "islandSettings", icon: ICONS.gear(), title: t("bar.command.settings"), sub: t("bar.command.settingsHint") },
+			{ id: "settings", icon: ICONS.gear(), title: t("bar.command.settings"), sub: t("bar.command.settingsHint") },
 			{ id: "pinIsland", icon: ICONS.pin(), title: t("bar.command.pin"), sub: t("bar.command.pinHint") },
 			{ id: "pauseHour", icon: ICONS.pause(), title: t("bar.command.pause"), sub: t("bar.command.pauseHint") },
 			{ id: "resumeNotifications", icon: ICONS.bell(), title: t("bar.command.resume"), sub: t("bar.command.resumeHint") }
@@ -1873,6 +1873,9 @@
 				await loadPlugins();
 				render();
 			});
+			const appearance = await invoke("settings_info");
+			window.HaloAppearance.apply(appearance);
+			tauri.event.listen("halo://settings", (event) => window.HaloAppearance.apply(event.payload));
 			tauri.event.listen("launcher://open", open);
 			tauri.event.listen("launcher://stream", (event) => receive(event.payload));
 			tauri.event.listen("launcher://promote-offer", (event) => receiveOffer(event.payload));

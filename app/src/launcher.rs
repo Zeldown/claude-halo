@@ -121,9 +121,11 @@ pub fn create_window(app: &AppHandle) -> tauri::Result<()> {
 }
 
 pub fn register_shortcut(app: &AppHandle, island: *mut c_void) {
-	native::set_dictation_hotkey(island);
+	let settings = locale::settings();
+	native::set_dictation_hotkey(island, &settings.dictate_shortcut);
+	native::set_read_hotkey(island, &settings.read_shortcut);
 	let launcher = app.state::<Arc<Launcher>>();
-	let wanted = locale::settings().launcher_shortcut().to_owned();
+	let wanted = settings.launcher_shortcut().to_owned();
 	let effective = if native::set_launcher_hotkey(island, &wanted) {
 		wanted
 	} else if native::set_launcher_hotkey(island, FALLBACK_SHORTCUT) {
@@ -134,6 +136,27 @@ pub fn register_shortcut(app: &AppHandle, island: *mut c_void) {
 	if let Ok(mut shortcut) = launcher.shortcut.lock() {
 		*shortcut = effective;
 	};
+}
+
+pub fn set_active_shortcut(app: &AppHandle, shortcut: &str) {
+	if let Some(launcher) = app.try_state::<Arc<Launcher>>() {
+		if let Ok(mut current) = launcher.shortcut.lock() {
+			*current = shortcut.to_owned();
+		}
+	}
+}
+
+pub fn forget_claude(app: &AppHandle) {
+	if let Some(launcher) = app.try_state::<Arc<Launcher>>() {
+		if let Ok(mut claude) = launcher.claude.lock() {
+			*claude = None;
+		}
+	}
+}
+
+fn chosen_claude() -> Option<PathBuf> {
+	let path = locale::settings().claude_path;
+	(!path.is_empty()).then(|| PathBuf::from(path)).filter(|path| path.is_file())
 }
 
 pub fn active_shortcut(app: &AppHandle) -> String {
@@ -236,6 +259,9 @@ fn run(program: &Path, arguments: &[&str]) -> Option<String> {
 
 #[cfg(not(windows))]
 pub fn claude_path() -> Option<PathBuf> {
+	if let Some(chosen) = chosen_claude() {
+		return Some(chosen);
+	}
 	let home = halo_core::wire::home_dir();
 	let candidates = [home.join(".local").join("bin").join("claude"), home.join(".claude").join("local").join("claude"), PathBuf::from("/opt/homebrew/bin/claude"), PathBuf::from("/usr/local/bin/claude")];
 	if let Some(found) = candidates.into_iter().find(|path| path.is_file()) {
@@ -248,6 +274,9 @@ pub fn claude_path() -> Option<PathBuf> {
 
 #[cfg(windows)]
 pub fn claude_path() -> Option<PathBuf> {
+	if let Some(chosen) = chosen_claude() {
+		return Some(chosen);
+	}
 	let installed = halo_core::wire::home_dir().join(".local").join("bin").join("claude.exe");
 	if installed.is_file() {
 		return Some(installed);
@@ -347,14 +376,17 @@ pub fn launcher_run(app: AppHandle, shared: State<'_, Arc<Shared>>, action: Stri
 			_ => false,
 		},
 		"signIn" => open_in_terminal(None, &[]),
-		"islandSettings" => app.emit_to(gui::LABEL, "halo://open-settings", ()).is_ok(),
+		"settings" => {
+			crate::preferences::open_later(&app, None);
+			true
+		}
 		"pinIsland" => app.emit_to(gui::LABEL, "halo://pin", ()).is_ok(),
 		"pauseHour" => gui::pause_notifications(&app, now_ms() + 3_600_000),
 		"resumeNotifications" => gui::pause_notifications(&app, 0),
 		_ => false,
 	};
 	if done && action != "focusSession" {
-		hide(&app, action == "islandSettings" || action == "pinIsland" || action == "pauseHour" || action == "resumeNotifications");
+		hide(&app, action == "pinIsland" || action == "pauseHour" || action == "resumeNotifications");
 	} else if done {
 		hide(&app, false);
 	}

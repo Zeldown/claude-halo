@@ -13,5 +13,6 @@ pub mod time;
 pub mod transcript;
 pub mod undocumented;
 pub mod usage;
+pub mod vocabulary;
 pub mod view;
 pub mod wire;

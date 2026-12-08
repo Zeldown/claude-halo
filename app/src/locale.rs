@@ -24,6 +24,7 @@ pub struct Settings {
 	pub terminal: String,
 	pub remote_auto: bool,
 	pub sounds: bool,
+	pub voice_vocabulary: Vec<String>,
 	pub remote_confirmed: bool,
 	pub wsl: Vec<WslInstall>,
 }

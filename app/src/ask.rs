@@ -125,7 +125,7 @@ fn fallback_models() -> Vec<ModelInfo> {
 	["default", "opus", "sonnet", "haiku"].iter().map(|alias| ModelInfo { value: (*alias).to_owned(), display_name: (*alias).to_owned(), resolved: None, description: None, efforts: efforts.clone() }).collect()
 }
 
-fn base_command(arguments: &[String], folder: Option<&str>) -> Option<Command> {
+pub(crate) fn base_command(arguments: &[String], folder: Option<&str>) -> Option<Command> {
 	let claude = launcher::claude_path()?;
 	let directory = match folder {
 		Some(folder) => std::path::PathBuf::from(folder),

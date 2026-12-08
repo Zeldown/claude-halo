@@ -468,7 +468,15 @@
 			"transcribing": "Transcribing…",
 			"noModel": "Voice model not installed: Settings, Voice",
 			"noMicrophone": "No microphone available",
-			"noEngine": "Voice engine unavailable"
+			"noEngine": "Voice engine unavailable",
+			"correcting": "Correcting…",
+			"proposed": "Suggested correction",
+			"rephrased": "Claude rephrased",
+			"apply": "apply",
+			"keep": "keep the dictated text",
+			"skippedLimit": "Correction skipped: usage limit close",
+			"skippedClaude": "Correction unavailable: Claude Code not found",
+			"skippedFailed": "Correction unavailable, the dictated text is kept"
 		}
 	},
 	"claudeCode": {

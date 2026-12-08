@@ -323,6 +323,34 @@ if (mode === "stills") {
 	await evaluate("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true })); true");
 	await film(1200);
 	console.log("frames", index);
+} else if (mode === "correction-video") {
+	const frames = join(output, "frames");
+	rmSync(frames, { recursive: true, force: true });
+	mkdirSync(frames, { recursive: true });
+	await open(pathToFileURL(join(root, "ui", "launcher.html")).href + "?state=blank" + language, 900, 420, 1);
+	let index = 0;
+	const film = async (duration) => {
+		const end = Date.now() + duration;
+		while (Date.now() < end) {
+			await shot(join(frames, String(index++).padStart(5, "0") + ".png"));
+		}
+	};
+	const say = (update) => evaluate("window.HaloLauncher.voice(" + JSON.stringify(update) + "); true");
+	const raw = "installe express avec p n p m dans le dossier web";
+	await evaluate("window.HaloLauncher.load(window.HaloLauncherDemo.STATES.open.data); window.HaloLauncher.reveal(); true");
+	await film(500);
+	const words = raw.split(" ");
+	for (let step = 0; step < 50; step++) {
+		await say({ state: "listening", levels: Array.from({ length: 28 }, (_, bar) => Math.abs(Math.sin((step + bar) / 3)) * 0.8), text: words.slice(0, Math.floor(step / 5)).join(" ") });
+		await film(50);
+	}
+	await say({ state: "done", levels: [], text: raw });
+	await film(900);
+	await evaluate("window.HaloLauncher.correction(" + JSON.stringify(raw) + ", 'Installe express avec pnpm dans le dossier web.', false); true");
+	await film(2200);
+	await evaluate("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); true");
+	await film(1500);
+	console.log("frames", index);
 } else if (mode === "calm") {
 	const frames = join(output, "frames");
 	rmSync(frames, { recursive: true, force: true });

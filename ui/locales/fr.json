@@ -468,7 +468,15 @@
 			"transcribing": "Transcription…",
 			"noModel": "Modèle vocal non installé : Réglages, Voix",
 			"noMicrophone": "Aucun micro disponible",
-			"noEngine": "Moteur vocal indisponible"
+			"noEngine": "Moteur vocal indisponible",
+			"correcting": "Correction…",
+			"proposed": "Correction proposée",
+			"rephrased": "Claude a reformulé",
+			"apply": "appliquer",
+			"keep": "garder le texte dicté",
+			"skippedLimit": "Correction sautée : limite d’usage proche",
+			"skippedClaude": "Correction indisponible : Claude Code introuvable",
+			"skippedFailed": "Correction indisponible, le texte dicté est gardé"
 		}
 	},
 	"claudeCode": {

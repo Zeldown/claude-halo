@@ -283,6 +283,9 @@
 	const SEND = /[\s,]*\b(envoie|envoyer|send it|send)[.!]?\s*$/i;
 
 	function dictateChip() {
+		if (!dictation && correction && correction.state === "pending") {
+			return "<span class=\"dictate busy\" title=\"" + escape(t("bar.voice.correcting")) + "\">" + ICONS.mic() + "<span class=\"label\">" + escape(t("bar.voice.correcting")) + "</span></span>";
+		}
 		if (!dictation) {
 			return "";
 		}
@@ -351,19 +354,26 @@
 		if (update.state === "done") {
 			const send = SEND.test(update.text || "");
 			placeDictation((update.text || "").replace(SEND, ""));
-			if (dictation.placed) {
-				dictated.push({ start: dictation.start, text: dictation.placed });
+			const region = dictation.placed ? { start: dictation.start, text: dictation.placed } : null;
+			if (region) {
+				dictated.push(region);
 			}
 			dictation = null;
 			const value = document.getElementById("query") ? document.getElementById("query").value : "";
+			correction = region ? { state: "pending", region, send, raw: region.text.trim(), text: null, rephrased: false } : null;
 			render();
 			const restored = document.getElementById("query");
 			if (restored && restored.value !== value) {
 				restored.value = value;
 			}
-			if (send) {
-				document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+			if (!region) {
+				if (send) {
+					submitInput();
+				}
+				return;
 			}
+			const asked = correction;
+			invoke("voice_correct", { text: region.text.trim() }).then((result) => receiveCorrection(asked, result));
 			return;
 		}
 		const moved = (update.text || "") !== dictation.text;
@@ -382,6 +392,108 @@
 		new Array(bars.length).fill(0).concat(dictation.levels).slice(-bars.length).forEach((level, index) => {
 			bars[index].style.transform = "scaleY(" + Math.max(0.15, level).toFixed(3) + ")";
 		});
+	}
+
+	let correction = null;
+
+	function submitInput() {
+		document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+	}
+
+	function diffWords(before, after) {
+		const left = before.split(/\s+/).filter(Boolean);
+		const right = after.split(/\s+/).filter(Boolean);
+		const key = (word) => word.toLowerCase().replace(/[.,!?;:]+$/, "");
+		const table = Array.from({ length: left.length + 1 }, () => new Array(right.length + 1).fill(0));
+		for (let row = left.length - 1; row >= 0; row--) {
+			for (let column = right.length - 1; column >= 0; column--) {
+				table[row][column] = key(left[row]) === key(right[column]) ? table[row + 1][column + 1] + 1 : Math.max(table[row + 1][column], table[row][column + 1]);
+			}
+		}
+		const parts = [];
+		let row = 0;
+		let column = 0;
+		while (row < left.length || column < right.length) {
+			if (row < left.length && column < right.length && key(left[row]) === key(right[column])) {
+				parts.push({ kind: "same", word: right[column] });
+				row++;
+				column++;
+			} else if (row < left.length && (column >= right.length || table[row + 1][column] >= table[row][column + 1])) {
+				parts.push({ kind: "removed", word: left[row++] });
+			} else {
+				parts.push({ kind: "added", word: right[column++] });
+			}
+		}
+		return parts;
+	}
+
+
+	function correctionHtml() {
+		if (!correction || correction.state !== "ready") {
+			return "";
+		}
+		const diff = diffWords(correction.raw, correction.text).map((part) => "<span class=\"" + part.kind + "\">" + escape(part.word) + "</span>").join(" ");
+		return "<div class=\"correction\" role=\"dialog\"><div class=\"head\"><span>" + escape(t("bar.voice.proposed")) + "</span>" + (correction.rephrased ? "<span class=\"flag\">" + escape(t("bar.voice.rephrased")) + "</span>" : "") + "</div><div class=\"diff\" title=\"" + escape(correction.text) + "\">" + diff + "</div><div class=\"hint\">" + keys(["↵"]) + "<span>" + escape(t("bar.voice.apply")) + "</span>" + keys([t("bar.key.ctrl"), "↵"]) + "<span>" + escape(t("bar.voice.keep")) + "</span></div></div>";
+	}
+
+	function receiveCorrection(asked, result) {
+		if (correction !== asked) {
+			return;
+		}
+		if (!result || result.skipped || !result.text || result.text.trim() === asked.raw) {
+			if (result && result.skipped && result.skipped !== "empty") {
+				toast(t({ limit: "bar.voice.skippedLimit", claude: "bar.voice.skippedClaude" }[result.skipped] || "bar.voice.skippedFailed"), "error");
+			}
+			finishCorrection(false);
+			return;
+		}
+		correction = Object.assign({}, asked, { state: "ready", text: result.text.trim(), rephrased: Boolean(result.rephrased) });
+		render();
+	}
+
+	function finishCorrection(apply) {
+		const done = correction;
+		correction = null;
+		const input = document.getElementById("query");
+		if (apply && done && input) {
+			const region = done.region;
+			if (input.value.slice(region.start, region.start + region.text.length) === region.text) {
+				const lead = region.text.match(/^\s*/)[0];
+				const replacement = lead + done.text;
+				input.value = input.value.slice(0, region.start) + replacement + input.value.slice(region.start + region.text.length);
+				input.setSelectionRange(region.start + replacement.length, region.start + replacement.length);
+				region.text = replacement;
+				if (state.view !== "answer") {
+					state.query = input.value;
+				}
+			}
+		}
+		const value = input ? input.value : "";
+		render();
+		const restored = document.getElementById("query");
+		if (restored) {
+			restored.value = value;
+		}
+		if (done && done.send) {
+			submitInput();
+		}
+	}
+
+	function correctionKey(event) {
+		if (!correction || correction.state !== "ready") {
+			return false;
+		}
+		if (event.key === "Enter") {
+			event.preventDefault();
+			finishCorrection(!event.ctrlKey);
+			return true;
+		}
+		if (event.key === "Escape") {
+			event.preventDefault();
+			finishCorrection(false);
+			return true;
+		}
+		return false;
 	}
 
 	function undoDictation(event) {
@@ -403,6 +515,7 @@
 		const statuses = { streaming: ["bar.answer.streaming", "accent"], done: ["bar.answer.done", "green"], error: ["bar.answer.error", "red"], stopped: ["bar.answer.stopped", "text-tertiary"], promoted: ["bar.promote.done", "green"] };
 		const [label, tone] = conversation.task && conversation.status === "streaming" ? [(conversation.permissions || []).length ? "bar.task.waiting" : "bar.task.working", (conversation.permissions || []).length ? "amber" : "accent"] : statuses[conversation.status];
 		let html = "<div class=\"input\"><span class=\"lead\">" + ICONS.chat() + "</span><input id=\"query\" type=\"text\" spellcheck=\"false\" autocomplete=\"off\" aria-label=\"" + escape(t("bar.answer.followUp")) + "\" placeholder=\"" + escape(t(conversation.status === "streaming" ? "bar.answer.wait" : "bar.answer.followUp")) + "\"><span class=\"trail\">" + dictateChip() + modelChip() + "</span></div><div class=\"divider\"></div>";
+		html += correctionHtml();
 		html += "<div class=\"content answer\" id=\"answer\" aria-live=\"polite\"><div class=\"state\"><span class=\"status\" style=\"color: var(--" + tone + ");\">" + escape(t(label)) + "</span>" + (conversation.model ? "<span>" + escape(conversation.model) + "</span>" : "") + "</div>";
 		for (const turn of conversation.turns) {
 			if (turn.role === "user") {
@@ -738,6 +851,7 @@
 		const current = items[state.selected];
 		const prefixChip = state.prefix ? "<span class=\"chip\">" + ({ ">": ICONS.command(), "@": ICONS.at(), "#": ICONS.hash(), "?": ICONS.help() })[state.prefix] + "<span>" + escape(t({ ">": "bar.prefix.commands", "@": "bar.prefix.projects", "#": "bar.prefix.history", "?": "bar.prefix.help" }[state.prefix])) + "</span></span>" : "";
 		let html = "<div class=\"input\"><span class=\"lead\">" + ICONS.search() + "</span>" + prefixChip + "<input id=\"query\" type=\"text\" spellcheck=\"false\" autocomplete=\"off\" role=\"combobox\" aria-expanded=\"true\" aria-controls=\"results\" aria-label=\"" + escape(t("bar.input.label")) + "\" placeholder=\"" + escape(t(state.prefix ? "bar.input.filter" : "bar.input.placeholder")) + "\"><span class=\"trail\">" + dictateChip() + (state.prefix ? "" : modelChip()) + "</span></div><div class=\"divider\"></div>";
+		html += correctionHtml();
 		html += "<div class=\"content\" id=\"results\" role=\"listbox\">";
 		const notice = !state.prefix && claudeNotice();
 		if (notice) {
@@ -971,6 +1085,9 @@
 	}
 
 	document.addEventListener("keydown", (event) => {
+		if (correctionKey(event)) {
+			return;
+		}
 		if (event.key === "z" && event.ctrlKey && !event.shiftKey && dictated.length && undoDictation(event)) {
 			return;
 		}
@@ -1224,6 +1341,10 @@
 		},
 		voice(update) {
 			voiceUpdate(Object.assign({ target: "bar", levels: [], text: "", reason: null }, update));
+		},
+		correction(raw, text, rephrased) {
+			correction = { state: "ready", region: { start: 0, text: raw }, send: false, raw, text, rephrased };
+			render();
 		},
 		toggleRemote() {
 			if (state.promotion) {

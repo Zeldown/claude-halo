@@ -25,7 +25,152 @@ const LEVELS: usize = 28;
 pub struct Voice {
 	recording: Mutex<Option<Recording>>,
 	engine: Mutex<Option<Engine>>,
+	spare: Mutex<Option<Child>>,
 	next: AtomicU64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Correction {
+	text: String,
+	rephrased: bool,
+	skipped: Option<&'static str>,
+}
+
+const CORRECTION_ARGUMENTS: [&str; 11] = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", "haiku", "--effort", "low", "--tools"];
+
+fn spawn_corrector() -> Option<Child> {
+	let mut arguments: Vec<String> = CORRECTION_ARGUMENTS.iter().map(|argument| (*argument).to_owned()).collect();
+	arguments.push(String::new());
+	let folder = root().join("correction");
+	crate::ask::base_command(&arguments, Some(&folder.display().to_string()))?.spawn().ok()
+}
+
+fn session_folder(app: &AppHandle) -> Option<PathBuf> {
+	let shared = app.state::<Arc<crate::gui::Shared>>();
+	let latest = shared.latest.lock().ok()?;
+	let sessions = &latest.as_ref()?.snapshot.sessions;
+	sessions.iter().filter(|session| !session.ended).find_map(|session| session.cwd.clone()).map(PathBuf::from).filter(|folder| folder.is_dir())
+}
+
+fn near_limit(app: &AppHandle) -> bool {
+	let shared = app.state::<Arc<crate::gui::Shared>>();
+	let Ok(latest) = shared.latest.lock() else {
+		return false;
+	};
+	latest.as_ref().is_some_and(|payload| payload.snapshot.accounts.iter().any(|account| account.five_hour.is_some_and(|limit| limit.percent >= 95.0) || account.seven_day.is_some_and(|limit| limit.percent >= 95.0)))
+}
+
+fn vocabulary(app: &AppHandle) -> Vec<String> {
+	use halo_core::vocabulary::{from_paths, from_text, merge};
+	let personal = crate::locale::settings().voice_vocabulary;
+	let mut groups = Vec::new();
+	if let Some(folder) = session_folder(app) {
+		if let Some(name) = folder.file_name().and_then(|name| name.to_str()) {
+			groups.push(vec![name.to_owned()]);
+		}
+		for memory in [folder.join("CLAUDE.md"), folder.join(".claude").join("CLAUDE.md")] {
+			if let Ok(text) = std::fs::read_to_string(memory) {
+				groups.push(from_text(&text).into_iter().take(80).collect());
+			}
+		}
+		let mut command = Command::new("git");
+		command.args(["ls-files"]).current_dir(&folder).stdin(Stdio::null()).stderr(Stdio::null());
+		hide(&mut command);
+		if let Ok(output) = command.output() {
+			let listing = String::from_utf8_lossy(&output.stdout).into_owned();
+			groups.push(from_paths(listing.lines().take(3000)).into_iter().take(120).collect());
+		}
+	}
+	merge(&personal, &groups)
+}
+
+fn words_of(text: &str) -> Vec<String> {
+	text.split_whitespace().map(|word| word.trim_matches(|character: char| !character.is_alphanumeric()).to_lowercase()).filter(|word| !word.is_empty()).collect()
+}
+
+fn letters(text: &str) -> Vec<char> {
+	text.chars().filter(|character| character.is_alphanumeric()).flat_map(char::to_lowercase).take(2000).collect()
+}
+
+fn rephrased(original: &str, corrected: &str, hints: &[String]) -> bool {
+	let known: std::collections::HashSet<String> = words_of(original).into_iter().chain(hints.iter().flat_map(|hint| words_of(hint))).collect();
+	let joined = letters(original).into_iter().collect::<String>();
+	let foreign = words_of(corrected).iter().any(|word| !known.contains(word) && !joined.contains(word.as_str()));
+	let left = letters(original);
+	let right = letters(corrected);
+	let mut previous: Vec<usize> = (0..=right.len()).collect();
+	for (row, left_char) in left.iter().enumerate() {
+		let mut current = vec![row + 1];
+		for (column, right_char) in right.iter().enumerate() {
+			current.push((previous[column + 1] + 1).min(current[column] + 1).min(previous[column] + usize::from(left_char != right_char)));
+		}
+		previous = current;
+	}
+	previous[right.len()] as f64 > left.len().max(1) as f64 * 0.3 || foreign
+}
+
+fn ask_corrector(mut child: Child, prompt: &str) -> Option<String> {
+	let mut stdin = child.stdin.take()?;
+	let stdout = child.stdout.take()?;
+	writeln!(stdin, "{}", json!({ "type": "user", "message": { "role": "user", "content": prompt } })).ok()?;
+	stdin.flush().ok()?;
+	let (sender, receiver) = mpsc::channel();
+	thread::spawn(move || {
+		for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+			let Ok(message) = serde_json::from_str::<Value>(&line) else {
+				continue;
+			};
+			if message.get("type").and_then(Value::as_str) == Some("result") {
+				let _ = sender.send(message.get("result").and_then(Value::as_str).map(str::to_owned));
+				return;
+			}
+		}
+		let _ = sender.send(None);
+	});
+	let answer = receiver.recv_timeout(Duration::from_secs(20)).ok().flatten();
+	drop(stdin);
+	let _ = child.kill();
+	answer
+}
+
+fn correction_prompt(text: &str, hints: &[String]) -> String {
+	let mut prompt = "This is a speech-to-text transcription of a message dictated to a coding assistant, in French, English or a mix of both. Fix only recognition errors: misheard technical terms, commands, file names, casing and punctuation. Do not rephrase, translate, answer or add anything. Reply with JSON only: {\"text\": \"...\"}.".to_owned();
+	if !hints.is_empty() {
+		prompt.push_str("\n\nTerms that may appear in this project: ");
+		prompt.push_str(&hints.join(", "));
+	}
+	prompt.push_str("\n\nTranscription: ");
+	prompt.push_str(&json!(text).to_string());
+	prompt
+}
+
+#[tauri::command]
+pub async fn voice_correct(app: AppHandle, text: String) -> Correction {
+	if text.trim().is_empty() {
+		return Correction { text, rephrased: false, skipped: Some("empty") };
+	}
+	if near_limit(&app) {
+		return Correction { text, rephrased: false, skipped: Some("limit") };
+	}
+	let voice = app.state::<Arc<Voice>>().inner().clone();
+	let hints = vocabulary(&app);
+	let child = voice.spare.lock().ok().and_then(|mut spare| spare.take()).or_else(spawn_corrector);
+	let Some(child) = child else {
+		return Correction { text, rephrased: false, skipped: Some("claude") };
+	};
+	let answer = ask_corrector(child, &correction_prompt(&text, &hints));
+	let corrected = answer.and_then(|answer| {
+		let json = answer.get(answer.find('{')?..=answer.rfind('}')?)?.to_owned();
+		serde_json::from_str::<Value>(&json).ok()?.get("text")?.as_str().map(str::to_owned)
+	});
+	match corrected {
+		Some(corrected) if !corrected.trim().is_empty() => {
+			let flagged = rephrased(&text, &corrected, &hints);
+			Correction { text: corrected, rephrased: flagged, skipped: None }
+		}
+		_ => Correction { text, rephrased: false, skipped: Some("failed") },
+	}
 }
 
 struct Recording {
@@ -259,6 +404,15 @@ pub fn pressed(app: &AppHandle) {
 	emit(app, target, "listening", vec![0.0; LEVELS], "", None);
 	let warm = voice.clone();
 	let warm_model = model.clone();
+	let corrector = voice.clone();
+	thread::spawn(move || {
+		if let Ok(mut spare) = corrector.spare.lock() {
+			let dead = spare.as_mut().is_none_or(|child| !matches!(child.try_wait(), Ok(None)));
+			if dead {
+				*spare = spawn_corrector();
+			}
+		}
+	});
 	thread::spawn(move || {
 		if let Ok(mut engine) = warm.engine.lock() {
 			if !engine.as_mut().is_some_and(Engine::alive) {
@@ -327,6 +481,11 @@ fn run(app: AppHandle, target: &'static str, voice: Arc<Voice>, stop: Arc<Atomic
 
 impl Drop for Voice {
 	fn drop(&mut self) {
+		if let Ok(mut spare) = self.spare.lock() {
+			if let Some(mut child) = spare.take() {
+				let _ = child.kill();
+			}
+		}
 		if let Ok(mut engine) = self.engine.lock() {
 			if let Some(mut engine) = engine.take() {
 				let _ = engine.child.kill();
@@ -337,7 +496,23 @@ impl Drop for Voice {
 
 #[cfg(test)]
 mod tests {
-	use super::{levels, model_folder, resample, transcribe, Engine, Voice, LEVELS};
+	use super::{ask_corrector, correction_prompt, levels, model_folder, rephrased, resample, spawn_corrector, transcribe, Engine, Voice, LEVELS};
+
+	#[test]
+	#[ignore = "calls the installed claude command"]
+	fn claude_corrects_a_misheard_command_with_the_project_terms() {
+		let hints = vec!["pnpm".to_owned(), "express".to_owned()];
+		let answer = ask_corrector(spawn_corrector().expect("claude"), &correction_prompt("installe express avec p n p m dans le dossier web", &hints)).expect("answer");
+		assert!(answer.contains("pnpm"), "{answer}");
+	}
+
+	#[test]
+	fn a_correction_that_rewrites_too_much_is_flagged() {
+		let hints = vec!["pnpm".to_owned()];
+		assert!(!rephrased("installe express avec p n p m", "Installe express avec pnpm.", &hints));
+		assert!(rephrased("ajoute un test", "Je vais ajouter un test unitaire complet", &hints));
+		assert!(!rephrased("push la branche", "Push la branche.", &hints));
+	}
 
 	#[test]
 	fn audio_is_resampled_to_sixteen_kilohertz_and_measured() {

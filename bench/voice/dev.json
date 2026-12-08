@@ -1,0 +1,55 @@
+{
+	"fr": [
+		"Relis le fichier et dis-moi ce qui ne va pas.",
+		"Peux-tu résumer les changements de la semaine dernière ?",
+		"Ajoute une ligne vide entre les deux paragraphes.",
+		"Le test échoue depuis ce matin, regarde pourquoi.",
+		"Explique-moi cette fonction en deux phrases.",
+		"Remplace le titre par quelque chose de plus court.",
+		"Garde l'ancienne version tant que la nouvelle n'est pas validée.",
+		"Supprime les espaces en trop à la fin des lignes.",
+		"Range les réglages par section, la plus utilisée en premier.",
+		"Écris un test pour le cas où la liste est vide."
+	],
+	"mixed": [
+		"Push la branche feature sur origin puis ouvre une pull request.",
+		"Fais un rebase sur main et squash les deux derniers commits.",
+		"Le build échoue sur le runner Windows à cause du cache.",
+		"Ajoute un fallback quand le WebSocket se déconnecte.",
+		"Mets le timeout à trente secondes dans le fichier de config.",
+		"Le spinner se reset à chaque update, il faut fixer ça.",
+		"Utilise un Mutex plutôt qu'un RwLock pour ce champ.",
+		"Merge la pull request une fois que la CI est verte.",
+		"Lance npm install puis npm run build dans le dossier web.",
+		"Le hook pre-commit bloque le commit, regarde le log.",
+		"Ajoute un endpoint GET qui renvoie le JSON des utilisateurs.",
+		"Le container Docker redémarre en boucle après le deploy.",
+		"Passe le state au composant enfant avec une prop.",
+		"Fais un git stash avant de changer de branche.",
+		"Le linter se plaint d'un import inutilisé dans le fichier utils."
+	],
+	"code": [
+		"Lance cargo clippy dans le dossier app.",
+		"Ouvre le fichier index point ts à la ligne trois cents.",
+		"Renomme getUserName en fetchUserName dans tout le projet.",
+		"La commande kubectl get pods renvoie une erreur de contexte.",
+		"Ajoute la variable NODE_ENV dans le fichier point env.",
+		"Installe la dépendance express avec pnpm.",
+		"Le script build point sh échoue sur la ligne du chmod.",
+		"Remplace console point log par le logger dans src slash api.",
+		"Vérifie le Dockerfile, l'image node vingt-deux est trop lourde.",
+		"Exporte la fonction parseConfig depuis le module config."
+	],
+	"en": [
+		"Read the file and tell me what is wrong.",
+		"Summarize the changes from last week.",
+		"Push the feature branch to origin and open a pull request.",
+		"The build fails on the Windows runner because of the cache.",
+		"Add a fallback when the WebSocket disconnects.",
+		"Run npm install and then npm run build in the web folder.",
+		"Rename getUserName to fetchUserName across the project.",
+		"The Docker container keeps restarting after the deploy.",
+		"Write a test for the case where the list is empty.",
+		"Export the parseConfig function from the config module."
+	]
+}

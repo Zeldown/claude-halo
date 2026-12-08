@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 pub const NOTICE_PERCENT: f64 = 80.0;
-pub const WARNING_PERCENT: f64 = 95.0;
+pub const THRESHOLDS: [u32; 3] = [80, 90, 95];
 pub const STALE_MS: i64 = 10 * 60_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -45,7 +45,9 @@
 	const bubbleShow = new Spring(0, 0.38, 0.78);
 	const springs = [width, height, radius, presence, bubbleShow];
 
-	const ui = { surface: "hidden", hover: false, pinned: false, dismissed: [], dismissedAlerts: [], dismissedItems: [], selections: {}, voice: null, read: null, remote: {}, remoteConfirm: null, remoteHealth: "unchecked" };
+	const ui = { surface: "hidden", hover: false, pinned: false, dismissed: [], dismissedAlerts: loadQuotaDismissed(), dismissedItems: [], selections: {}, voice: null, read: null, remote: {}, remoteConfirm: null, remoteHealth: "unchecked" };
+	const QUOTA_ALERT_MS = 6000;
+	const quotaTimers = new Map();
 	let snapshot = null;
 	let mode = { name: "hidden" };
 	let currentKey = "hidden";
@@ -553,7 +555,7 @@
 
 	function renderMini(current) {
 		const icon = current.item ? pluginIcon(current.item.icon || "dot", current.item.tone) : sessionIcon(current.session);
-		return "<div class=\"row pill mini\" data-toggle>" + icon + (current.count > 1 ? "<span class=\"meta keep\" style=\"color: var(--text);\">" + current.count + "</span>" : "") + "</div>";
+		return "<div class=\"row pill mini\" data-toggle>" + icon + (current.count > 1 ? "<span class=\"meta keep\" style=\"color: var(--text);\">" + current.count + "</span>" : "") + quotaChip() + "</div>";
 	}
 
 	function renderCompact(current) {
@@ -578,7 +580,7 @@
 			parts.push(since(session.since, "duration", "meta dim keep"));
 			middle = parts.join("");
 		}
-		return "<div class=\"row pill\" data-toggle>" + sessionIcon(session) + "<span class=\"title grow\" title=\"" + escape(titleOf(session)) + "\">" + escape(titleOf(session)) + "</span>" + middle + "</div>";
+		return "<div class=\"row pill\" data-toggle>" + sessionIcon(session) + "<span class=\"title grow\" title=\"" + escape(titleOf(session)) + "\">" + escape(titleOf(session)) + "</span>" + middle + quotaChip() + "</div>";
 	}
 
 	function renderMulti(current) {
@@ -592,7 +594,7 @@
 		if (questions > 0) {
 			meta += "<span class=\"sep\"></span><span class=\"meta keep\" style=\"color: var(--accent);\">" + escape(t("island.questions", { count: questions })) + "</span>";
 		}
-		return "<div class=\"row pill\" data-toggle>" + sessionIcon(current.session) + "<span class=\"title grow\">" + escape(titleOf(current.session)) + "</span>" + meta + "</div>";
+		return "<div class=\"row pill\" data-toggle>" + sessionIcon(current.session) + "<span class=\"title grow\">" + escape(titleOf(current.session)) + "</span>" + meta + quotaChip() + "</div>";
 	}
 
 	function renderDone(current) {
@@ -1006,7 +1008,7 @@
 		}
 		const color = alert.kind === "quotaHigh" ? "var(--amber)" : "var(--red)";
 		const title = usage ? limitTitle(alert) : problemTitle(alert.kind);
-		return "<div class=\"alert\"><div class=\"row\" style=\"gap: 12px;\">" + (alert.kind === "quotaHigh" ? ICONS.gauge() : ICONS.warn()) + "<div class=\"grow\"><div class=\"title\" style=\"color: " + color + ";\">" + escape(title) + "</div><div class=\"meta\" style=\"margin-top: 3px;\" title=\"" + escape(parts.join(" · ").replace(/<[^>]*>/g, "")) + "\">" + parts.join(" · ") + "</div></div><button class=\"btn\" data-action=\"details\">" + escape(t("button.details")) + "</button></div></div>";
+		return "<div class=\"alert\"" + (alert.kind === "quotaHigh" ? " data-action=\"dismissAlert\"" : "") + "><div class=\"row\" style=\"gap: 12px;\">" + (alert.kind === "quotaHigh" ? ICONS.gauge() : ICONS.warn()) + "<div class=\"grow\"><div class=\"title\" style=\"color: " + color + ";\">" + escape(title) + "</div><div class=\"meta\" style=\"margin-top: 3px;\" title=\"" + escape(parts.join(" · ").replace(/<[^>]*>/g, "")) + "\">" + parts.join(" · ") + "</div></div><button class=\"btn\" data-action=\"details\">" + escape(t("button.details")) + "</button></div></div>";
 	}
 
 	function answerChoices(blocking) {
@@ -1278,6 +1280,7 @@
 
 	function apply(next) {
 		syncAnswerKeys(next);
+		scheduleQuotaAlert(next);
 		if (Boolean(next.calm) !== peekZone) {
 			peekZone = Boolean(next.calm);
 			invoke("peek_zone", { active: peekZone });
@@ -1577,6 +1580,48 @@
 			return { name: "hidden", calm: true };
 		}
 		return { name: "mini", session: next.session, item: next.item, count: entries.length > 1 ? entries.length : agents };
+	}
+
+	function loadQuotaDismissed() {
+		try {
+			const saved = JSON.parse(localStorage.getItem("halo.quota.dismissed") || "[]");
+			return Array.isArray(saved) ? saved.filter((key) => typeof key === "string") : [];
+		} catch {
+			return [];
+		}
+	}
+
+	function dismissAlert(alert) {
+		const key = alertKey(alert);
+		if (!ui.dismissedAlerts.includes(key)) {
+			ui.dismissedAlerts.push(key);
+		}
+		if (alert.kind !== "quotaHigh") {
+			return;
+		}
+		try {
+			localStorage.setItem("halo.quota.dismissed", JSON.stringify(ui.dismissedAlerts.filter((saved) => saved.startsWith("quotaHigh:")).slice(-20)));
+		} catch {
+			return;
+		}
+	}
+
+	function scheduleQuotaAlert(next) {
+		if (next.name !== "problem" || next.alert.kind !== "quotaHigh" || quotaTimers.has(alertKey(next.alert))) {
+			return;
+		}
+		quotaTimers.set(alertKey(next.alert), setTimeout(() => {
+			dismissAlert(next.alert);
+			refresh();
+		}, QUOTA_ALERT_MS));
+	}
+
+	function quotaChip() {
+		const alert = snapshot ? snapshot.alerts.find((candidate) => candidate.kind === "quotaHigh") : null;
+		if (!alert) {
+			return "";
+		}
+		return "<span class=\"sep\"></span><span class=\"meta keep\" style=\"color: var(--amber);\" title=\"" + escape(limitTitle(alert)) + "\">" + escape(percentText(alert.percent || 0)) + "</span>";
 	}
 
 	function claudeDismissed() {
@@ -1924,9 +1969,14 @@
 			refresh();
 			return;
 		}
+		if (action === "dismissAlert" && mode.alert) {
+			dismissAlert(mode.alert);
+			refresh();
+			return;
+		}
 		if (action === "details") {
 			if (mode.alert) {
-				ui.dismissedAlerts.push(alertKey(mode.alert));
+				dismissAlert(mode.alert);
 			}
 			ui.pinned = true;
 			refresh();

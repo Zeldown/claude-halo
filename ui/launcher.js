@@ -1208,6 +1208,9 @@
 			}
 			row.classList.add("selected");
 			row.setAttribute("aria-selected", "true");
+			if (row.parentElement && row.parentElement.classList.contains("list")) {
+				shown.glide = window.HaloMotion.glide(row.parentElement, row, shown.glide);
+			}
 		}
 	});
 

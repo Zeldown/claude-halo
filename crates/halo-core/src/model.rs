@@ -9,7 +9,6 @@ use crate::registry::RegistryEntry;
 use crate::usage::{parse_limit_message, Window, ZonedTime};
 
 pub const DONE_DURATION_MS: i64 = 4_000;
-pub const CRASHED_RETENTION_MS: i64 = 10 * 60_000;
 pub const FINISHED_AGENT_RETENTION_MS: i64 = 2 * 60_000;
 pub const TOOL_FAILURE_THRESHOLD: u32 = 3;
 pub const ORPHAN_GRACE_MS: i64 = 60_000;
@@ -74,7 +73,6 @@ pub enum ProblemKind {
 	Billing,
 	AuthStorage,
 	ToolFailures,
-	Crashed,
 	QuotaHigh,
 	HooksMissing,
 	Unknown,
@@ -146,7 +144,6 @@ struct Launch {
 pub struct Ended {
 	pub at: i64,
 	pub reason: String,
-	pub crashed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -385,10 +382,6 @@ impl Model {
 		let blocking_id = self.next_id();
 		self.account_mut(config_dir);
 		let session = self.session_mut(&input.session_id, config_dir, at);
-		if session.ended.as_ref().is_some_and(|ended| ended.crashed) && event != HookEvent::SessionEnd {
-			session.ended = None;
-			session.problem = None;
-		}
 		if let Some(cwd) = &input.cwd {
 			session.cwd = Some(cwd.clone());
 		}
@@ -424,7 +417,7 @@ impl Model {
 			HookEvent::SessionEnd => {
 				session.blocking.clear();
 				session.tool = None;
-				session.ended = Some(Ended { at, reason: input.reason.clone().unwrap_or_else(|| "other".to_owned()), crashed: false });
+				session.ended = Some(Ended { at, reason: input.reason.clone().unwrap_or_else(|| "other".to_owned()) });
 			}
 			HookEvent::UserPromptSubmit => {
 				if let Some(prompt) = input.prompt.as_deref().filter(|prompt| is_user_prompt(prompt)) {
@@ -432,9 +425,7 @@ impl Model {
 				}
 				session.activity = Activity::Working { since: at };
 				session.blocking.clear();
-				if session.problem.as_ref().is_some_and(|problem| problem.kind != ProblemKind::Crashed) {
-					session.problem = None;
-				}
+				session.problem = None;
 				session.failures = 0;
 				session.tool = None;
 				session.agents.retain(|agent| agent.ended_at.is_none_or(|ended| at - ended < FINISHED_AGENT_RETENTION_MS));
@@ -869,7 +860,7 @@ impl Model {
 		for session in self.sessions.values_mut() {
 			let orphan = session.pid.is_some() || at - session.last_event_at >= ORPHAN_GRACE_MS;
 			if session.config_dir == config_dir && orphan && session.ended.is_none() && !known.contains(&session.id.as_str()) {
-				session.ended = Some(Ended { at, reason: "exit".to_owned(), crashed: false });
+				session.ended = Some(Ended { at, reason: "exit".to_owned() });
 				session.blocking.clear();
 				changed = true;
 			}
@@ -968,8 +959,7 @@ impl Model {
 		session.blocking.clear();
 		session.tool = None;
 		session.agents.iter_mut().filter(|agent| agent.ended_at.is_none()).for_each(|agent| agent.ended_at = Some(at));
-		session.ended = Some(Ended { at, reason: "crash".to_owned(), crashed: true });
-		session.problem = Some(Problem { kind: ProblemKind::Crashed, message: None, at });
+		session.ended = Some(Ended { at, reason: "exit".to_owned() });
 		true
 	}
 
@@ -993,11 +983,7 @@ impl Model {
 			changed |= before != session.agents.len();
 		}
 		let before = self.sessions.len();
-		self.sessions.retain(|_, session| match &session.ended {
-			None => true,
-			Some(ended) if ended.crashed => now - ended.at < CRASHED_RETENTION_MS,
-			Some(_) => false,
-		});
+		self.sessions.retain(|_, session| session.ended.is_none());
 		changed || before != self.sessions.len()
 	}
 
@@ -1021,10 +1007,8 @@ impl Model {
 					consider(ended + FINISHED_AGENT_RETENTION_MS);
 				}
 			}
-			match &session.ended {
-				Some(ended) if ended.crashed => consider(ended.at + CRASHED_RETENTION_MS),
-				Some(ended) => consider(ended.at),
-				None => {}
+			if let Some(ended) = &session.ended {
+				consider(ended.at);
 			}
 		}
 		deadline

@@ -33,6 +33,12 @@ jobs:
         run: |
           gh api --paginate "repos/${{ github.repository }}/releases" --jq '.[] | tojson' > releases.jsonl
           node tools/release.mjs site releases.jsonl _site
+      - name: Add the plugin documentation
+        run: |
+          if git fetch --depth=1 origin plugin-docs; then
+            mkdir -p _site/plugins
+            git archive FETCH_HEAD | tar -x -C _site/plugins
+          fi
       - uses: actions/upload-pages-artifact@v5
         with:
           path: _site

@@ -8,3 +8,4 @@ node_modules/
 Thumbs.db
 
 /examples/hello-plugin/plugin/*.exe
+/site-docs

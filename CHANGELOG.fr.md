@@ -11,7 +11,7 @@ Ce qui change à chaque version de Claude Halo, pour celles et ceux qui l'utilis
 - Chaque raccourci se modifie, avec un avertissement quand une combinaison est déjà prise.
 - Une icône dans la zone de notification pour ouvrir la barre, mettre les notifications en pause, accéder aux plugins, aux réglages et aux mises à jour, ou quitter.
 - Vous pouvez choisir la commande claude qu'utilise Halo.
-- Les plugins peuvent ajouter des commandes et des résultats dans la barre de lancement. Une commande qui modifie quelque chose demande toujours votre confirmation avant.
+- Les plugins peuvent ajouter des commandes et des résultats dans la barre de lancement. Leurs vues affichent tableaux, listes, formulaires et journaux directement dans la barre. Une commande ou une action qui modifie quelque chose demande toujours votre confirmation avant.
 
 ### Améliorations
 

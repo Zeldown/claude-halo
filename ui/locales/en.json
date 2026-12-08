@@ -123,7 +123,6 @@
 		"billing": "Billing issue",
 		"authStorage": "Credentials unavailable",
 		"toolFailures": "Repeated failures",
-		"crashed": "Session interrupted",
 		"unknown": "Claude error",
 		"paused": {
 			"one": "{count} session paused",

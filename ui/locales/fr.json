@@ -123,7 +123,6 @@
 		"billing": "Problème de facturation",
 		"authStorage": "Identifiants inaccessibles",
 		"toolFailures": "Échecs répétés",
-		"crashed": "Session interrompue",
 		"unknown": "Erreur de Claude",
 		"paused": {
 			"one": "{count} session en pause",

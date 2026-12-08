@@ -160,17 +160,17 @@ fn a_shared_outage_gives_a_single_alert() {
 }
 
 #[test]
-fn a_dead_process_without_session_end_is_a_crash_kept_ten_minutes() {
+fn a_dead_process_without_session_end_ends_the_session_at_the_next_tick() {
 	let mut model = Model::new();
 	started(&mut model, "s");
 	assert!(model.mark_process_dead("s", 100));
 	let session = model.session("s").unwrap();
-	assert_eq!(session.problem.as_ref().unwrap().kind, ProblemKind::Crashed);
+	assert!(session.problem.is_none());
+	assert_eq!(session.ended.as_ref().unwrap().reason, "exit");
 	assert_eq!(model.live_sessions(), 0);
 	assert!(!model.mark_process_dead("s", 200));
-	model.tick(100 + 10 * 60_000 - 1);
-	assert!(model.session("s").is_some());
-	model.tick(100 + 10 * 60_000);
+	assert_eq!(model.next_deadline(), Some(100));
+	assert!(model.tick(100));
 	assert!(model.session("s").is_none());
 }
 

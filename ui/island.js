@@ -163,7 +163,6 @@
 		authStorage: "problem.authStorage",
 		toolFailures: "problem.toolFailures",
 		hooksMissing: "problem.hooksMissing",
-		crashed: "problem.crashed",
 		unknown: "problem.unknown"
 	};
 

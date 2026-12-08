@@ -648,14 +648,14 @@ if (mode === "stills") {
 		await sleep(250);
 		await shot(join(output, name + ".png"));
 	}
-} else if (mode === "settings-video") {
+} else if (mode === "settings-video" || mode === "plugins-video") {
 	const frames = join(output, "frames");
 	rmSync(frames, { recursive: true, force: true });
 	mkdirSync(frames, { recursive: true });
 	const settings = pathToFileURL(join(root, "ui", "settings.html")).href;
 	const theme = process.env.HALO_THEME ? "&theme=" + process.env.HALO_THEME : "";
 	await send("Emulation.setFocusEmulationEnabled", { enabled: true });
-	await open(settings + "?state=general" + theme + language, 1000, 720, Number(process.env.HALO_SCALE || 1));
+	await open(settings + "?state=" + (mode === "plugins-video" ? "plugins-update" : "general") + theme + language, 1000, 720, Number(process.env.HALO_SCALE || 1));
 	let index = 0;
 	const started = Date.now();
 	const film = async (duration) => {
@@ -688,32 +688,56 @@ if (mode === "stills") {
 			await film(70);
 		}
 	};
-	await film(900);
-	await press("f", "KeyF", 2, 70, 300);
-	await type(process.env.HALO_LANG === "en" ? "shortcut" : "raccourci");
-	await film(1400);
-	await press("Escape", "Escape", 0, 27, 600);
-	await clickOn("#n-appearance", 900);
-	for (const swatch of [1, 2, 4, 5]) {
-		await hover("#c-accent-" + swatch, 450);
+	const english = process.env.HALO_LANG === "en";
+	if (mode === "plugins-video") {
+		const id = (prefix, name) => "[id=\"" + prefix + name + "\"]";
+		await film(1400);
+		await clickOn(id("u-plugin-", "dev.example.builds"), 1300);
+		await clickOn(id("l-plugin-", "dev.example.builds"), 1600);
+		await clickOn(id("o-plugin-", "dev.example.builds"), 700);
+		await clickOn(id("o-plugin-", "dev.example.metrics"), 900);
+		await clickOn(id("x-plugin-", "dev.example.metrics"), 900);
+		await clickOn(id("x-plugin-", "dev.example.metrics"), 1200);
+		await clickOn(id("i-official-", "dev.example.deploy"), 1700);
+		await clickOn(id("ic-official-", "dev.example.deploy"), 1500);
+		await clickOn("#c-pluginUpdates", 1400);
+		await clickOn("#c-registryUrl", 200);
+		await type("https://plugins.example.org/index.json");
+		await clickOn("#c-registryKey", 200);
+		await type("RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3");
+		await clickOn("#c-registryAdd", 1400);
+		await clickOn("#c-pluginDeveloper", 900);
+		await clickOn("#c-pluginFolder", 200);
+		await type(english ? "C:\\code\\my-plugin" : "C:\\code\\mon-plugin");
+		await clickOn("#c-pluginFolderLoad", 1800);
+	} else {
+		await film(900);
+		await press("f", "KeyF", 2, 70, 300);
+		await type(english ? "shortcut" : "raccourci");
+		await film(1400);
+		await press("Escape", "Escape", 0, 27, 600);
+		await clickOn("#n-appearance", 900);
+		for (const swatch of [1, 2, 4, 5]) {
+			await hover("#c-accent-" + swatch, 450);
+		}
+		await clickOn("#c-accent-2", 700);
+		await clickOn("#c-theme-2", 900);
+		await clickOn("#c-barBackground-1", 900);
+		await clickOn("#c-compactMode-0", 900);
+		await clickOn("#n-shortcuts", 800);
+		await clickOn("#c-dictateShortcut", 600);
+		await press("Control", "ControlLeft", 2, 17, 150);
+		await press("l", "KeyL", 3, 76, 1500);
+		await clickOn("#c-dictateShortcut", 500);
+		await press("k", "KeyK", 3, 75, 1300);
+		await clickOn("#r-dictateShortcut", 900);
+		await clickOn("#n-voice", 600);
+		await clickOn("#c-voiceVocabulary", 200);
+		await type("Tauri");
+		await press("Enter", "Enter", 0, 13, 900);
+		await clickOn("#reset-all", 900);
+		await clickOn("#reset-all", 1600);
 	}
-	await clickOn("#c-accent-2", 700);
-	await clickOn("#c-theme-2", 900);
-	await clickOn("#c-barBackground-1", 900);
-	await clickOn("#c-compactMode-0", 900);
-	await clickOn("#n-shortcuts", 800);
-	await clickOn("#c-dictateShortcut", 600);
-	await press("Control", "ControlLeft", 2, 17, 150);
-	await press("l", "KeyL", 3, 76, 1500);
-	await clickOn("#c-dictateShortcut", 500);
-	await press("k", "KeyK", 3, 75, 1300);
-	await clickOn("#r-dictateShortcut", 900);
-	await clickOn("#n-voice", 600);
-	await clickOn("#c-voiceVocabulary", 200);
-	await type("Tauri");
-	await press("Enter", "Enter", 0, 13, 900);
-	await clickOn("#reset-all", 900);
-	await clickOn("#reset-all", 1600);
 	const seconds = (Date.now() - started) / 1000;
 	writeFileSync(join(output, "fps.txt"), String(Math.round(index / seconds)));
 	console.log("frames", index, "fps", Math.round(index / seconds));

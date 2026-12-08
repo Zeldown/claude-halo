@@ -73,7 +73,7 @@ mod imp {
 			(unsafe { WriteConsoleInputW(self.input, records.as_ptr(), records.len() as u32, &mut written) } != 0) && written == 2
 		}
 
-		pub fn type_line(&self, line: &str) -> bool {
+		pub fn type_text(&self, text: &str, enter: bool) -> bool {
 			let mut records: Vec<INPUT_RECORD> = Vec::new();
 			let mut key = |code: u16, character: u16| {
 				for down in [1, 0] {
@@ -83,10 +83,12 @@ mod imp {
 					records.push(record);
 				}
 			};
-			for unit in line.encode_utf16() {
+			for unit in text.encode_utf16() {
 				key(0, unit);
 			}
-			key(0x0D, 13);
+			if enter {
+				key(0x0D, 13);
+			}
 			let mut written = 0;
 			(unsafe { WriteConsoleInputW(self.input, records.as_ptr(), records.len() as u32, &mut written) } != 0) && written as usize == records.len()
 		}
@@ -132,9 +134,17 @@ pub fn probe(pid: u32) -> i32 {
 }
 
 #[cfg(windows)]
+pub fn insert(pid: u32, text: &str, enter: bool) -> i32 {
+	match imp::Attached::to(pid) {
+		Some(console) if console.type_text(text, enter) => SENT,
+		_ => UNREACHABLE,
+	}
+}
+
+#[cfg(windows)]
 pub fn enable(pid: u32) -> i32 {
 	match checked(pid) {
-		Ok(console) if console.type_line(REMOTE_CONTROL) => SENT,
+		Ok(console) if console.type_text(REMOTE_CONTROL, true) => SENT,
 		Ok(_) => UNREACHABLE,
 		Err(code) => code,
 	}
@@ -146,7 +156,7 @@ pub fn disable(pid: u32) -> i32 {
 		Ok(console) => console,
 		Err(code) => return code,
 	};
-	if !console.type_line(REMOTE_CONTROL) {
+	if !console.type_text(REMOTE_CONTROL, true) {
 		return UNREACHABLE;
 	}
 	for _ in 0..20 {
@@ -175,7 +185,10 @@ pub fn run(arguments: &[String]) -> i32 {
 	let Some(pid) = pid else {
 		return UNREACHABLE;
 	};
-	if arguments.iter().any(|argument| argument == "--probe") {
+	let text = arguments.iter().position(|argument| argument == "--text").and_then(|index| arguments.get(index + 1)).and_then(|encoded| base64::Engine::decode(&base64::engine::general_purpose::STANDARD, encoded).ok()).and_then(|bytes| String::from_utf8(bytes).ok());
+	if let Some(text) = text {
+		insert(pid, &text, arguments.iter().any(|argument| argument == "--enter"))
+	} else if arguments.iter().any(|argument| argument == "--probe") {
 		probe(pid)
 	} else if arguments.iter().any(|argument| argument == "--off") {
 		disable(pid)
@@ -186,6 +199,11 @@ pub fn run(arguments: &[String]) -> i32 {
 
 #[cfg(not(windows))]
 pub fn probe(_pid: u32) -> i32 {
+	UNREACHABLE
+}
+
+#[cfg(not(windows))]
+pub fn insert(_pid: u32, _text: &str, _enter: bool) -> i32 {
 	UNREACHABLE
 }
 
@@ -211,7 +229,7 @@ mod tests {
 	use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
 	use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
 
-	use super::{disable, enable, imp, DRAFT, SENT};
+	use super::{disable, enable, imp, insert, DRAFT, SENT};
 
 	struct Session {
 		host: Child,
@@ -307,14 +325,10 @@ mod tests {
 
 	#[test]
 	#[ignore = "starts a disposable Claude Code session without a window, set HALO_CLAUDE to claude.exe and HALO_TEST_DIR to an empty trusted folder"]
-	fn a_draft_blocks_sending_and_an_empty_prompt_is_toggled_with_proof() {
+	fn dictated_text_is_inserted_without_sending_and_blocks_remote_control() {
 		let claude = PathBuf::from(std::env::var("HALO_CLAUDE").expect("HALO_CLAUDE"));
 		let session = start(&claude);
-		let console = imp::Attached::to(session.pid).unwrap();
-		for unit in "hello draft".encode_utf16() {
-			assert!(console.press(0, unit));
-		}
-		drop(console);
+		assert_eq!(insert(session.pid, "hello draft", false), SENT);
 		thread::sleep(Duration::from_secs(1));
 		assert_eq!(enable(session.pid), DRAFT);
 		thread::sleep(Duration::from_secs(2));

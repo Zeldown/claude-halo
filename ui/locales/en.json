@@ -517,6 +517,10 @@
 		"silence": "Nothing heard",
 		"noModel": "Voice model not installed: Settings, Voice",
 		"noMicrophone": "No microphone available",
-		"noEngine": "Voice engine unavailable"
+		"noEngine": "Voice engine unavailable",
+		"inserted": "In the session",
+		"sent": "Sent",
+		"copied": "Copied: terminal unreachable",
+		"correcting": "Correcting…"
 	}
 }

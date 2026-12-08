@@ -21,6 +21,8 @@ const TAP: Duration = Duration::from_millis(300);
 const PARTIAL: Duration = Duration::from_millis(600);
 const LEVELS: usize = 28;
 
+static SEND: std::sync::LazyLock<regex_lite::Regex> = std::sync::LazyLock::new(|| regex_lite::Regex::new(r"(?i)[\s,]*(envoie|envoyer|send it|send)[.!]?\s*$").unwrap());
+
 #[derive(Default)]
 pub struct Voice {
 	recording: Mutex<Option<Recording>>,
@@ -147,14 +149,18 @@ fn correction_prompt(text: &str, hints: &[String]) -> String {
 
 #[tauri::command]
 pub async fn voice_correct(app: AppHandle, text: String) -> Correction {
+	correct(&app, text)
+}
+
+fn correct(app: &AppHandle, text: String) -> Correction {
 	if text.trim().is_empty() {
 		return Correction { text, rephrased: false, skipped: Some("empty") };
 	}
-	if near_limit(&app) {
+	if near_limit(app) {
 		return Correction { text, rephrased: false, skipped: Some("limit") };
 	}
 	let voice = app.state::<Arc<Voice>>().inner().clone();
-	let hints = vocabulary(&app);
+	let hints = vocabulary(app);
 	let child = voice.spare.lock().ok().and_then(|mut spare| spare.take()).or_else(spawn_corrector);
 	let Some(child) = child else {
 		return Correction { text, rephrased: false, skipped: Some("claude") };
@@ -385,7 +391,14 @@ pub fn pressed(app: &AppHandle) {
 	if voice.recording.lock().is_ok_and(|recording| recording.is_some()) {
 		return;
 	}
-	let target = if crate::launcher::is_open(app) { "bar" } else { "island" };
+	let session = foreground_session(app);
+	let target = if crate::launcher::is_open(app) {
+		"bar"
+	} else if session.is_some() {
+		"terminal"
+	} else {
+		"island"
+	};
 	let Some(model) = model_folder("parakeet-v3") else {
 		emit(app, target, "unavailable", Vec::new(), "", Some("model"));
 		return;
@@ -421,7 +434,40 @@ pub fn pressed(app: &AppHandle) {
 		}
 	});
 	let app = app.clone();
-	thread::spawn(move || run(app, target, voice, stop, samples, rate));
+	thread::spawn(move || run(app, target, session, voice, stop, samples, rate));
+}
+
+fn foreground_session(app: &AppHandle) -> Option<u32> {
+	let shared = app.state::<Arc<crate::gui::Shared>>();
+	let latest = shared.latest.lock().ok()?;
+	let sessions = &latest.as_ref()?.snapshot.sessions;
+	sessions.iter().filter(|session| !session.ended && session.wsl.is_none()).filter_map(|session| session.pid.map(|pid| (pid, session.since))).filter(|(pid, _)| native::in_foreground(*pid)).max_by_key(|(_, since)| *since).map(|(pid, _)| pid)
+}
+
+fn deliver(app: &AppHandle, session: Option<u32>, raw: String) {
+	emit(app, "terminal", "transcribing", Vec::new(), &raw, Some("correcting"));
+	let correction = correct(app, raw.clone());
+	let chosen = if correction.skipped.is_some() || correction.rephrased { raw } else { correction.text };
+	let send = SEND.is_match(&chosen);
+	let text = SEND.replace(&chosen, "").trim().to_owned();
+	let inserted = session.is_some_and(|pid| {
+		let Ok(exe) = std::env::current_exe() else {
+			return false;
+		};
+		let mut command = Command::new(exe);
+		command.args(["console-send", "--pid", &pid.to_string(), "--text", &base64::engine::general_purpose::STANDARD.encode(format!("{text} "))]);
+		if send {
+			command.arg("--enter");
+		}
+		hide(&mut command);
+		command.status().ok().and_then(|status| status.code()) == Some(crate::console::SENT)
+	});
+	if inserted {
+		emit(app, "terminal", "done", Vec::new(), &text, Some(if send { "sent" } else { "inserted" }));
+	} else {
+		native::set_clipboard(&text);
+		emit(app, "terminal", "done", Vec::new(), &text, Some("copied"));
+	}
 }
 
 fn transcribe(voice: &Voice, samples: &[f32], rate: u32) -> Option<String> {
@@ -432,7 +478,7 @@ fn transcribe(voice: &Voice, samples: &[f32], rate: u32) -> Option<String> {
 	reply.get("text").and_then(Value::as_str).map(str::to_owned)
 }
 
-fn run(app: AppHandle, target: &'static str, voice: Arc<Voice>, stop: Arc<AtomicBool>, samples: Arc<Mutex<Vec<f32>>>, rate: Arc<AtomicU64>) {
+fn run(app: AppHandle, target: &'static str, session: Option<u32>, voice: Arc<Voice>, stop: Arc<AtomicBool>, samples: Arc<Mutex<Vec<f32>>>, rate: Arc<AtomicU64>) {
 	let started = Instant::now();
 	let mut released = false;
 	let mut last_partial = Instant::now();
@@ -470,6 +516,7 @@ fn run(app: AppHandle, target: &'static str, voice: Arc<Voice>, stop: Arc<Atomic
 		thread::sleep(Duration::from_millis(100));
 	}
 	match transcribe(&voice, &all, current) {
+		Some(text) if !text.is_empty() && target == "terminal" => deliver(&app, session, text),
 		Some(text) if !text.is_empty() => emit(&app, target, "done", Vec::new(), &text, None),
 		Some(_) => emit(&app, target, "done", Vec::new(), "", Some("silence")),
 		None => emit(&app, target, "unavailable", Vec::new(), "", Some("engine")),

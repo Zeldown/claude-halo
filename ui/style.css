@@ -154,3 +154,6 @@ body.demo.light #caption { color: rgba(0, 0, 0, 0.6); }
 .voice-text { font-size: 13px; font-weight: 500; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .voice-text.dim { color: var(--text-tertiary); }
 .voice-text.warn { color: var(--amber); }
+.voice-label { flex: none; color: var(--green); }
+.voice-label.warn { color: var(--amber); }
+.pill.voice.transcribing .voice-label { color: var(--text-tertiary); }

@@ -359,7 +359,10 @@
 		const bars = (voice.levels && voice.levels.length ? voice.levels : new Array(28).fill(0)).map((level) => "<i style=\"transform: scaleY(" + Math.max(0.12, level).toFixed(3) + ");\"></i>").join("");
 		const tone = voice.state === "unavailable" ? " warn" : voice.state === "done" ? " done" : voice.text ? "" : " dim";
 		const text = voiceText(voice);
-		return "<div class=\"row pill voice " + voice.state + "\"><span class=\"mic\">" + ICONS.mic(live) + "</span>" + (voice.state === "done" || voice.state === "unavailable" ? "" : "<span class=\"wave\" aria-hidden=\"true\">" + bars + "</span>") + "<span class=\"voice-text grow" + tone + "\" title=\"" + escape(text) + "\">" + escape(text) + "</span></div>";
+		const labels = { inserted: "voice.inserted", sent: "voice.sent", copied: "voice.copied", correcting: "voice.correcting" };
+		const label = labels[voice.reason] ? "<span class=\"meta keep voice-label" + (voice.reason === "copied" ? " warn" : "") + "\">" + escape(t(labels[voice.reason])) + "</span>" : "";
+		const wave = voice.state === "done" || voice.state === "unavailable" || voice.reason === "correcting" ? "" : "<span class=\"wave\" aria-hidden=\"true\">" + bars + "</span>";
+		return "<div class=\"row pill voice " + voice.state + "\"><span class=\"mic\">" + ICONS.mic(live) + "</span>" + wave + "<span class=\"voice-text grow" + tone + "\" title=\"" + escape(text) + "\">" + escape(text) + "</span>" + label + "</div>";
 	}
 
 	function fitTail(element) {

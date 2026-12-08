@@ -15,6 +15,7 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 tauri = { version = "2", features = [] }
 cpal = "0.18"
 base64 = "0.22"
+regex-lite = "0.1"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

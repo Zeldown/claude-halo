@@ -517,6 +517,10 @@
 		"silence": "Rien entendu",
 		"noModel": "Modèle vocal non installé : Réglages, Voix",
 		"noMicrophone": "Aucun micro disponible",
-		"noEngine": "Moteur vocal indisponible"
+		"noEngine": "Moteur vocal indisponible",
+		"inserted": "Dans la session",
+		"sent": "Envoyé",
+		"copied": "Copié : terminal inaccessible",
+		"correcting": "Correction…"
 	}
 }

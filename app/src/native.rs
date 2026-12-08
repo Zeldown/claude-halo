@@ -446,6 +446,14 @@ mod imp {
 		}
 	}
 
+	pub fn in_foreground(pid: u32) -> bool {
+		let mut owner = 0;
+		unsafe {
+			GetWindowThreadProcessId(GetForegroundWindow(), &mut owner);
+		}
+		owner != 0 && ancestors(pid).contains(&owner)
+	}
+
 	pub fn focus_process(pid: u32) -> bool {
 		let mut windows: Vec<(HWND, u32)> = Vec::new();
 		unsafe {
@@ -567,6 +575,10 @@ mod imp {
 		false
 	}
 
+	pub fn in_foreground(_pid: u32) -> bool {
+		false
+	}
+
 	pub fn dictation_key_down() -> bool {
 		false
 	}
@@ -596,7 +608,7 @@ mod imp {
 	}
 }
 
-pub use imp::{activate, center_of, chime, clear_peek, dictation_key_down, set_dictation_hotkey, foreground_window, set_launcher_hotkey, focus_named, focus_process, fullscreen_on_primary, process_name, set_clipboard, open_url, parse_modifiers, parse_shortcut, prepare, set_answer_keys, set_hotkey, set_peek, set_keyboard, set_region, show, single_instance};
+pub use imp::{activate, center_of, chime, clear_peek, dictation_key_down, in_foreground, set_dictation_hotkey, foreground_window, set_launcher_hotkey, focus_named, focus_process, fullscreen_on_primary, process_name, set_clipboard, open_url, parse_modifiers, parse_shortcut, prepare, set_answer_keys, set_hotkey, set_peek, set_keyboard, set_region, show, single_instance};
 
 pub fn listen(sink: impl Fn(NativeEvent) + Send + Sync + 'static) {
 	let _ = SINK.set(Box::new(sink));

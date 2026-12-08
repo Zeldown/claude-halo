@@ -278,7 +278,13 @@ if (mode === "stills") {
 	for (let step = 0; step < 20; step++) {
 		await frame();
 	}
-	await evaluate("window.HaloIsland.voiceEvent(" + JSON.stringify({ state: "done", levels: [], text: "Ajoute un test pour le cas où la liste est vide, puis lance la suite.", reason: null }) + "); true");
+	if (process.env.HALO_VOICE_TARGET === "terminal") {
+		await evaluate("window.HaloIsland.voiceEvent(" + JSON.stringify({ state: "transcribing", target: "terminal", levels: [], text: words.join(" "), reason: "correcting" }) + "); true");
+		for (let step = 0; step < 35; step++) {
+			await frame();
+		}
+	}
+	await evaluate("window.HaloIsland.voiceEvent(" + JSON.stringify({ state: "done", levels: [], text: "Ajoute un test pour le cas où la liste est vide, puis lance la suite.", reason: process.env.HALO_VOICE_TARGET === "terminal" ? "inserted" : null }) + "); true");
 	for (let step = 0; step < 75; step++) {
 		await frame();
 	}

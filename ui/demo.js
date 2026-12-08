@@ -137,6 +137,11 @@
 		"ask-follow": { payload: { snapshot: snapshot([Object.assign({}, ASK, { blocking: Object.assign({}, ASK.blocking, { answerable: false }) }), WORKING]), surface: "island" }, caption: "demo.askFollow" },
 		"permission-follow": { payload: { snapshot: snapshot([Object.assign({}, PERMISSION, { blocking: Object.assign({}, PERMISSION.blocking, { answerable: false }) }), ASKING]), surface: "island" }, caption: "demo.permissionFollow" },
 		settings: { payload: { snapshot: snapshot([WORKING]), surface: "island" }, settings: true, caption: "demo.settings" },
+		"settings-remote": { payload: { snapshot: snapshot([WORKING]), surface: "island" }, settings: true, remoteAuto: true, caption: "demo.settings" },
+		"settings-remote-broken": { payload: { snapshot: snapshot([WORKING]), surface: "island" }, settings: true, remoteAuto: true, remoteHealth: "prompt", caption: "demo.settings" },
+		remote: { payload: { snapshot: snapshot([Object.assign({}, WORKING, { remote: true }), Object.assign({}, ASKING, { urgency: "idle" }), REFACTO, DONE]), surface: "island" }, hover: true, remote: [{ sessionId: "b", enabled: true, state: "waiting", reason: null }, { sessionId: "c", enabled: true, state: "fallback", reason: "unrecognised" }, { sessionId: "d", enabled: true, state: "done", reason: null }], caption: "demo.remote" },
+		"remote-flow": { payload: { snapshot: snapshot([WORKING, Object.assign({}, ASKING, { urgency: "idle" })]), surface: "island" }, hover: true, caption: "demo.remote" },
+		"remote-confirm": { payload: { snapshot: snapshot([WORKING, Object.assign({}, ASKING, { urgency: "idle" })]), surface: "island" }, hover: true, remoteConfirm: "b", caption: "demo.remote" },
 		"claude-missing": { payload: { snapshot: snapshot([IDLE]), surface: "island" }, caption: "demo.mini" },
 		"claude-signed-out": { payload: { snapshot: snapshot([IDLE]), surface: "island" }, caption: "demo.mini" },
 		"claude-outdated": { payload: { snapshot: snapshot([IDLE]), surface: "island" }, caption: "demo.mini" },
@@ -184,7 +189,13 @@
 		island.openSettings(Boolean(state.settings));
 		const blocking = state.payload.snapshot.blocking > 0;
 		const surface = fullscreen && state.payload.surface !== "hidden" ? (blocking ? "gameAlert" : "hidden") : state.payload.surface;
+		window.HaloDemo.settings.remoteAuto = Boolean(state.remoteAuto);
+		island.setRemoteHealth(state.remoteHealth || "recognised");
 		island.update(Object.assign({}, state.payload, { surface }));
+		(state.remote || []).forEach((update) => island.remoteEvent(update));
+		if (state.remoteConfirm) {
+			island.askRemote(state.remoteConfirm);
+		}
 		if (state.age && new URLSearchParams(location.search).has("state")) {
 			island.setVirtualClock(BASE + state.age);
 			island.refresh();

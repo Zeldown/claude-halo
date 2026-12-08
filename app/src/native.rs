@@ -376,6 +376,61 @@ mod imp {
 		processes.into_iter().any(focus_process)
 	}
 
+	pub fn process_name(pid: u32) -> Option<String> {
+		let mut name = None;
+		unsafe {
+			let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+			if snapshot == INVALID_HANDLE_VALUE {
+				return None;
+			}
+			let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+			entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+			if Process32FirstW(snapshot, &mut entry) != 0 {
+				loop {
+					if entry.th32ProcessID == pid {
+						let length = entry.szExeFile.iter().position(|unit| *unit == 0).unwrap_or(entry.szExeFile.len());
+						name = Some(String::from_utf16_lossy(&entry.szExeFile[..length]));
+						break;
+					}
+					if Process32NextW(snapshot, &mut entry) == 0 {
+						break;
+					}
+				}
+			}
+			CloseHandle(snapshot);
+		}
+		name
+	}
+
+	pub fn set_clipboard(text: &str) -> bool {
+		use windows_sys::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData};
+		use windows_sys::Win32::Foundation::GlobalFree;
+		use windows_sys::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+		const CF_UNICODETEXT: u32 = 13;
+		let units = wide(text);
+		unsafe {
+			if OpenClipboard(null_mut()) == 0 {
+				return false;
+			}
+			EmptyClipboard();
+			let memory = GlobalAlloc(GMEM_MOVEABLE, units.len() * 2);
+			let mut done = false;
+			if !memory.is_null() {
+				let target = GlobalLock(memory) as *mut u16;
+				if !target.is_null() {
+					std::ptr::copy_nonoverlapping(units.as_ptr(), target, units.len());
+					GlobalUnlock(memory);
+					done = !SetClipboardData(CF_UNICODETEXT, memory).is_null();
+				}
+				if !done {
+					GlobalFree(memory);
+				}
+			}
+			CloseClipboard();
+			done
+		}
+	}
+
 	pub fn focus_process(pid: u32) -> bool {
 		let mut windows: Vec<(HWND, u32)> = Vec::new();
 		unsafe {
@@ -508,9 +563,17 @@ mod imp {
 	pub fn focus_named(_executable: &str) -> bool {
 		false
 	}
+
+	pub fn process_name(_pid: u32) -> Option<String> {
+		None
+	}
+
+	pub fn set_clipboard(_text: &str) -> bool {
+		false
+	}
 }
 
-pub use imp::{activate, center_of, chime, clear_peek, foreground_window, set_launcher_hotkey, focus_named, focus_process, fullscreen_on_primary, open_url, parse_modifiers, parse_shortcut, prepare, set_answer_keys, set_hotkey, set_peek, set_keyboard, set_region, show, single_instance};
+pub use imp::{activate, center_of, chime, clear_peek, foreground_window, set_launcher_hotkey, focus_named, focus_process, fullscreen_on_primary, process_name, set_clipboard, open_url, parse_modifiers, parse_shortcut, prepare, set_answer_keys, set_hotkey, set_peek, set_keyboard, set_region, show, single_instance};
 
 pub fn listen(sink: impl Fn(NativeEvent) + Send + Sync + 'static) {
 	let _ = SINK.set(Box::new(sink));

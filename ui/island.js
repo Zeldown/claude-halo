@@ -45,7 +45,7 @@
 	const bubbleShow = new Spring(0, 0.38, 0.78);
 	const springs = [width, height, radius, presence, bubbleShow];
 
-	const ui = { surface: "hidden", hover: false, pinned: false, dismissed: [], dismissedAlerts: [], dismissedItems: [], selections: {} };
+	const ui = { surface: "hidden", hover: false, pinned: false, dismissed: [], dismissedAlerts: [], dismissedItems: [], selections: {}, remote: {}, remoteConfirm: null, remoteHealth: "unchecked" };
 	let snapshot = null;
 	let mode = { name: "hidden" };
 	let currentKey = "hidden";
@@ -89,6 +89,7 @@
 		chat: (small) => "<svg class=\"icon" + (small ? " small" : "") + "\" viewBox=\"0 0 16 16\"><path d=\"M3 3.5 H13 V10.5 H8.6 L5.6 13 V10.5 H3 Z\" fill=\"none\" stroke=\"#F2B84B\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/></svg>",
 		plan: (small) => "<svg class=\"icon" + (small ? " small" : "") + "\" viewBox=\"0 0 16 16\"><rect x=\"3\" y=\"2.75\" width=\"10\" height=\"11\" rx=\"2\" fill=\"none\" stroke=\"#F2B84B\" stroke-width=\"1.5\"/><path d=\"M5.75 6.5 H10.25 M5.75 9.5 H9\" stroke=\"#F2B84B\" stroke-width=\"1.5\" stroke-linecap=\"round\"/></svg>",
 		warn: (small) => "<svg class=\"icon" + (small ? " small" : "") + "\" viewBox=\"0 0 16 16\"><path d=\"M8 2 L14.5 13.5 H1.5 Z\" fill=\"none\" stroke=\"#EB5757\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/><path d=\"M8 6.4 V9.4\" stroke=\"#EB5757\" stroke-width=\"1.5\" stroke-linecap=\"round\"/><circle cx=\"8\" cy=\"11.5\" r=\"0.9\" fill=\"#EB5757\"/></svg>",
+		remote: () => "<svg class=\"icon\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"4.75\" y=\"1.75\" width=\"6.5\" height=\"12.5\" rx=\"1.6\"/><path d=\"M7.1 11.9 H8.9\"/></svg>",
 		pin: () => "<svg class=\"icon\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M10.2 2.2 L13.8 5.8 L12.6 6.6 L10.4 8.8 L10.6 11.4 L9.6 12.4 L3.6 6.4 L4.6 5.4 L7.2 5.6 L9.4 3.4 Z\"/><path d=\"M6.6 9.4 L2.6 13.4\"/></svg>",
 		gear: () => "<svg class=\"icon\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"8\" cy=\"8\" r=\"2.1\"/><path d=\"M8 1.8 V3.4 M8 12.6 V14.2 M1.8 8 H3.4 M12.6 8 H14.2 M3.6 3.6 L4.75 4.75 M11.25 11.25 L12.4 12.4 M3.6 12.4 L4.75 11.25 M11.25 4.75 L12.4 3.6\"/><circle cx=\"8\" cy=\"8\" r=\"4.6\"/></svg>",
 		back: () => "<svg class=\"icon\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M10 3.5 L5.5 8 L10 12.5\"/></svg>",
@@ -471,6 +472,92 @@
 		}).join("");
 	}
 
+	function remoteOn(session) {
+		const entry = ui.remote[session.id];
+		if (entry && entry.state === "done") {
+			if (entry.enabled === session.remote && nowMs() - entry.at > 15000) {
+				delete ui.remote[session.id];
+			}
+			return entry.enabled;
+		}
+		return Boolean(session.remote);
+	}
+
+	function remoteButton(session) {
+		if (session.ended || !session.pid) {
+			return "";
+		}
+		const on = remoteOn(session);
+		const entry = ui.remote[session.id];
+		const pending = entry && entry.state === "waiting";
+		const title = t(pending ? "remote.cancel" : on ? "remote.turnOff" : "remote.turnOn");
+		return "<button class=\"icon-btn remote" + (on ? " on" : "") + (pending ? " pending" : "") + "\" data-remote=\"" + escape(session.id) + "\" title=\"" + escape(title) + "\" aria-pressed=\"" + on + "\">" + ICONS.remote() + "</button>";
+	}
+
+	function remoteNote(session) {
+		if (ui.remoteConfirm === session.id) {
+			return { text: t("remote.confirm"), tone: "accent" };
+		}
+		const entry = ui.remote[session.id];
+		if (!entry || nowMs() - entry.at > (entry.state === "waiting" ? 3600000 : 8000)) {
+			return null;
+		}
+		if (entry.state === "waiting") {
+			return { text: t(entry.enabled ? "remote.waitingOn" : "remote.waitingOff"), tone: "accent" };
+		}
+		if (entry.state === "done") {
+			return { text: t(entry.enabled ? "remote.doneOn" : "remote.doneOff"), tone: "green" };
+		}
+		if (entry.state === "fallback") {
+			const reasons = { manual: "remote.fallback.manual", unrecognised: "remote.fallback.unrecognised", wsl: "remote.fallback.wsl", unreachable: "remote.fallback.unreachable", noProof: "remote.fallback.noProof", busy: "remote.fallback.busy", ended: "remote.fallback.ended" };
+			return { text: t(reasons[entry.reason] || reasons.unreachable), tone: "amber" };
+		}
+		return null;
+	}
+
+	function remoteEvent(update) {
+		ui.remote[update.sessionId] = Object.assign({}, update, { at: nowMs() });
+		if (update.state === "cancelled") {
+			delete ui.remote[update.sessionId];
+		}
+		refresh();
+	}
+
+	function toggleRemote(sessionId, element) {
+		const session = snapshot && snapshot.sessions.find((entry) => entry.id === sessionId);
+		if (!session) {
+			return;
+		}
+		const entry = ui.remote[sessionId];
+		if (entry && entry.state === "waiting") {
+			invoke("remote_cancel", { sessionId });
+			delete ui.remote[sessionId];
+			refresh();
+			return;
+		}
+		const enabled = !remoteOn(session);
+		if (enabled && !(settingsInfo && settingsInfo.remoteConfirmed) && ui.remoteConfirm !== sessionId) {
+			ui.remoteConfirm = sessionId;
+			window.HaloMotion.appear(element.closest(".line2"));
+			refresh();
+			return;
+		}
+		if (ui.remoteConfirm === sessionId) {
+			ui.remoteConfirm = null;
+			invoke("set_setting", { key: "remoteConfirmed", value: true }).then((info) => {
+				if (info) {
+					settingsInfo = info;
+				}
+			});
+			if (settingsInfo) {
+				settingsInfo.remoteConfirmed = true;
+			}
+		}
+		ui.remote[sessionId] = { sessionId, enabled, state: "waiting", reason: null, at: nowMs() };
+		invoke("remote_set", { sessionId, enabled });
+		refresh();
+	}
+
 	function renderExpanded() {
 		const accounts = snapshot.accounts;
 		const primary = accounts.find((account) => account.fiveHour || account.sevenDay) || accounts[0];
@@ -502,8 +589,10 @@
 			const time = "<span class=\"time\" data-since=\"" + session.since + "\" data-format=\"" + timeFormat + "\">" + escape(formatSince(session.since, timeFormat)) + "</span>";
 			const origin = ORIGINS[session.origin] ? t(ORIGINS[session.origin]) : session.origin;
 			const where = [session.project, session.branch, session.wsl ? t("origin.wsl", { distro: session.wsl }) : origin, session.account].filter(Boolean).join(" · ");
-			const second = session.urgency === "problem" && session.problem.message ? session.problem.message : where;
-			return "<div class=\"session" + (faded ? " faded" : "") + "\" data-row data-session=\"" + escape(session.id) + "\"><div class=\"row line1\">" + sessionIcon(session) + "<span class=\"title grow\" title=\"" + escape(titleOf(session)) + "\">" + escape(titleOf(session)) + "</span>" + statusMeta(session) + time + "</div><div class=\"row line2\"><span class=\"meta dim\" title=\"" + escape(second) + "\">" + escape(second) + "</span></div>" + renderAgents(session) + "</div>";
+			const note = remoteNote(session);
+			const second = note ? note.text : session.urgency === "problem" && session.problem.message ? session.problem.message : where;
+			const secondClass = note ? ["meta", "grow", "remote-note", note.tone].join(" ") : "meta dim grow";
+			return "<div class=\"session" + (faded ? " faded" : "") + "\" data-row data-session=\"" + escape(session.id) + "\"><div class=\"row line1\">" + sessionIcon(session) + "<span class=\"title grow\" title=\"" + escape(titleOf(session)) + "\">" + escape(titleOf(session)) + "</span>" + statusMeta(session) + time + "</div><div class=\"row line2\"><span class=\"" + secondClass + "\" title=\"" + escape(second) + "\">" + escape(second) + "</span>" + remoteButton(session) + "</div>" + renderAgents(session) + "</div>";
 		}).join("");
 		rows += renderPluginSection();
 		if (sessions.length > shown.length) {
@@ -841,6 +930,8 @@
 		html += property(t("preferences.quiet"), segmented("quiet", [["off", t("preferences.quietOff")], ["hour", t("preferences.quietHour")], ["tomorrow", t("preferences.quietTomorrow")], ["always", t("preferences.quietAlways")]], quiet), quiet === "off" || quiet === "always" ? t("preferences.quietHint") : t("preferences.quietUntil", { time: tr.moment(info.quietUntil, nowMs()) }));
 		html += property(t("preferences.game"), toggle("gameFollowOnly", !info.gameFollowOnly), t(info.gameFollowOnly ? "preferences.gameOff" : "preferences.gameOn"));
 		html += property(t("preferences.gameSound"), toggle("gameSound", info.gameSound), t("preferences.gameSoundHint"));
+		const remoteBroken = ui.remoteHealth === "registry" || ui.remoteHealth === "prompt";
+		html += property(t("preferences.remote"), toggle("remoteAuto", Boolean(info.remoteAuto) && !remoteBroken), t(remoteBroken ? "preferences.remoteBroken" : info.remoteAuto ? "preferences.remoteOn" : "preferences.remoteOff"), remoteBroken);
 		html += property(t("preferences.answerKeys"), segmented("answerModifiers", [["Ctrl+Alt", t("keys.ctrl") + " " + t("keys.alt")], ["Ctrl+Shift", t("keys.ctrl") + " " + t("keys.shift")], ["Alt+Shift", t("keys.alt") + " " + t("keys.shift")]], info.answerModifiers || "Ctrl+Alt"), t("preferences.answerKeysHint"));
 		html += property(t("preferences.compact"), segmented("compactMode", [["detailed", t("preferences.compactDetailed")], ["auto", t("preferences.compactAuto")], ["hidden", t("preferences.compactHidden")]], info.compactMode || "auto"), t({ detailed: "preferences.compactHint.detailed", auto: "preferences.compactHint.auto", hidden: "preferences.compactHint.hidden" }[info.compactMode || "auto"]));
 		const plugins = info.plugins.length ? info.plugins.map((plugin) => "<span class=\"row plugin\">" + toggle("plugin:" + plugin.id, plugin.enabled && !plugin.crashed) + "<span class=\"meta\" style=\"color: var(--text);\">" + escape(plugin.name) + "</span><span class=\"meta dim grow\">" + escape(plugin.crashed ? t("extensions.state.crashed") : plugin.version) + "</span></span>").join("") : "<span class=\"meta dim\">" + escape(t("preferences.noPlugins")) + "</span>";
@@ -1368,6 +1459,11 @@
 			handleAction(action.dataset.action);
 			return;
 		}
+		const remote = event.target.closest("[data-remote]");
+		if (remote) {
+			toggleRemote(remote.dataset.remote, remote);
+			return;
+		}
 		const row = event.target.closest("[data-session]");
 		if (row) {
 			focusSession(row.dataset.session, row);
@@ -1508,6 +1604,15 @@
 
 	window.HaloIsland = {
 		update,
+		remoteEvent,
+		askRemote(sessionId) {
+			ui.remoteConfirm = sessionId;
+			refresh();
+		},
+		setRemoteHealth(health) {
+			ui.remoteHealth = health;
+			refresh();
+		},
 		togglePin() {
 			ui.pinned = !ui.pinned;
 			refresh();
@@ -1597,6 +1702,17 @@
 				refresh();
 			});
 			tauri.event.listen("halo://open-settings", () => window.HaloIsland.openSettings(true));
+			tauri.event.listen("halo://remote", (event) => remoteEvent(event.payload));
+			tauri.event.listen("halo://remote-health", (event) => {
+				ui.remoteHealth = event.payload;
+				refresh();
+			});
+			invoke("remote_health").then((health) => {
+				if (health) {
+					ui.remoteHealth = health;
+					refresh();
+				}
+			});
 			invoke("claude_status").then((info) => {
 				if (info) {
 					claudeInfo = info;

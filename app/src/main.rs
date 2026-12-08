@@ -2,6 +2,7 @@
 
 mod ask;
 mod cli;
+mod console;
 mod engine;
 mod gui;
 mod launcher;
@@ -9,6 +10,7 @@ mod mcp;
 mod locale;
 mod native;
 mod platform;
+mod remote;
 mod plugins;
 mod sandbox;
 mod terminals;
@@ -27,6 +29,7 @@ fn main() {
 		Some("hook") => cli::hook(flag("--wait")),
 		Some("tap") => cli::tap(),
 		Some("pin") => cli::toggle_pin(),
+		Some("console-send") => console::run(&arguments[1..]),
 		Some("mcp") => mcp::serve(value("--question").and_then(|question| question.to_str().and_then(|text| text.parse().ok())).unwrap_or(0)),
 		Some(command @ ("install" | "uninstall")) => {
 			platform::attach_parent_console();

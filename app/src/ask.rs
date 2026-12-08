@@ -262,11 +262,14 @@ pub fn ask_send(app: AppHandle, questions: State<'_, Arc<Questions>>, id: u64, t
 
 const MODES: [&str; 4] = ["default", "acceptEdits", "plan", "auto"];
 
-pub fn promote_arguments(session: &str, mode: &str, choice: &Choice) -> Option<Vec<String>> {
+pub fn promote_arguments(session: &str, mode: &str, choice: &Choice, remote: bool) -> Option<Vec<String>> {
 	if !MODES.contains(&mode) || session.is_empty() || !session.chars().all(|character| character.is_ascii_hexdigit() || character == '-') {
 		return None;
 	}
 	let mut arguments = vec!["--resume".to_owned(), session.to_owned(), "--fork-session".to_owned(), "--permission-mode".to_owned(), mode.to_owned()];
+	if remote {
+		arguments.push("--remote-control".to_owned());
+	}
 	if let Some(model) = choice.model.as_ref().filter(|model| valid_token(model)) {
 		arguments.extend(["--model".to_owned(), model.clone()]);
 	}
@@ -277,22 +280,22 @@ pub fn promote_arguments(session: &str, mode: &str, choice: &Choice) -> Option<V
 }
 
 #[tauri::command]
-pub fn ask_promote_command(questions: State<'_, Arc<Questions>>, id: u64, folder: String, mode: String, terminal: String) -> Option<String> {
+pub fn ask_promote_command(questions: State<'_, Arc<Questions>>, id: u64, folder: String, mode: String, terminal: String, remote: bool) -> Option<String> {
 	let (session, choice) = questions.sessions.lock().ok().and_then(|sessions| sessions.get(&id).cloned())?;
-	let arguments = promote_arguments(&session, &mode, &choice)?;
+	let arguments = promote_arguments(&session, &mode, &choice, remote)?;
 	let terminals = crate::terminals::detect();
 	crate::terminals::copy_command(crate::terminals::chosen(&terminals, &terminal).as_ref(), &folder, &arguments)
 }
 
 #[tauri::command]
-pub fn ask_promote(app: AppHandle, questions: State<'_, Arc<Questions>>, id: u64, folder: String, mode: String, terminal: String) -> bool {
+pub fn ask_promote(app: AppHandle, questions: State<'_, Arc<Questions>>, id: u64, folder: String, mode: String, terminal: String, remote: bool) -> bool {
 	let Some((session, choice)) = questions.sessions.lock().ok().and_then(|sessions| sessions.get(&id).cloned()) else {
 		return false;
 	};
 	if !std::path::Path::new(&folder).is_dir() && !matches!(halo_core::terminal::place_of(&folder), halo_core::terminal::Place::Wsl { .. }) {
 		return false;
 	}
-	let Some(arguments) = promote_arguments(&session, &mode, &choice) else {
+	let Some(arguments) = promote_arguments(&session, &mode, &choice, remote) else {
 		return false;
 	};
 	if let Some(mut conversation) = questions.conversations.lock().ok().and_then(|mut conversations| conversations.remove(&id)) {
@@ -329,9 +332,10 @@ mod tests {
 	#[test]
 	fn a_promotion_forks_the_question_with_its_choice_and_a_safe_mode() {
 		let choice = Choice { model: Some("opus".to_owned()), effort: Some("high".to_owned()) };
-		assert_eq!(promote_arguments("9986c9e1-918a", "acceptEdits", &choice).unwrap(), ["--resume", "9986c9e1-918a", "--fork-session", "--permission-mode", "acceptEdits", "--model", "opus", "--effort", "high"]);
-		assert!(promote_arguments("9986c9e1", "bypassPermissions", &choice).is_none());
-		assert!(promote_arguments("x; rm", "default", &choice).is_none());
+		assert_eq!(promote_arguments("9986c9e1-918a", "acceptEdits", &choice, false).unwrap(), ["--resume", "9986c9e1-918a", "--fork-session", "--permission-mode", "acceptEdits", "--model", "opus", "--effort", "high"]);
+		assert!(promote_arguments("9986c9e1-918a", "default", &choice, true).unwrap().contains(&"--remote-control".to_owned()));
+		assert!(promote_arguments("9986c9e1", "bypassPermissions", &choice, false).is_none());
+		assert!(promote_arguments("x; rm", "default", &choice, false).is_none());
 	}
 
 	#[test]

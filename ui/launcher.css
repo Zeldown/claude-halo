@@ -150,7 +150,8 @@ input:focus-visible { box-shadow: none; }
 .terminal-row { display: flex; align-items: center; gap: 8px; margin: 2px 6px 6px; padding: 0 2px 0 6px; min-height: 32px; }
 .terminal-row .label { font-size: 12px; font-weight: 560; color: var(--text-tertiary); white-space: nowrap; }
 .terminal-row .grow { flex: 1; }
-.terminal-row .chip { border: none; font-family: inherit; cursor: pointer; color: var(--text); height: 28px; max-width: 220px; }
+.terminal-row .chip { border: none; font-family: inherit; cursor: pointer; color: var(--text); height: 28px; max-width: 200px; }
+.terminal-row .chip.icon-only { width: 28px; padding: 0; justify-content: center; }
 .terminal-row .chip span { overflow: hidden; text-overflow: ellipsis; }
 .terminal-row .chip .kbd { height: 18px; min-width: 18px; padding: 0 4px; font-size: 10.5px; }
 .promotion .empty-line { padding: 10px 12px; font-size: 13px; color: var(--text-secondary); }
@@ -183,3 +184,5 @@ input:focus-visible { box-shadow: none; }
 .motion-glide { position: absolute; left: 8px; right: 8px; top: 0; border-radius: 8px; background: var(--selected); pointer-events: none; z-index: 0; }
 .list > .row, .list > .section { position: relative; z-index: 1; }
 .list > .row.selected { background: transparent; }
+.terminal-row .chip.on { color: var(--accent); }
+.remote-confirm { margin: 0 8px 8px; padding: 8px 10px; border-radius: 8px; background: var(--surface); color: var(--text); font-size: 12px; line-height: 16px; }

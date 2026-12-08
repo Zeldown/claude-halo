@@ -32,6 +32,21 @@ Hovering the island expands it: account, 5-hour and 7-day usage, every session w
 - **Usage limits.** The 5-hour and weekly usage come from Claude Code's status line (Pro, Max and Ultra plans), shown as thin gauges with their reset time. An alert appears at 80% and at 95%, and when a limit is reached, with the time work resumes. Nothing is estimated: a value that is not known is not shown, and an old value says when it was measured. In full screen, only a reached limit is shown.
 - `Ctrl` `Alt` `Space` pins the expanded view.
 
+### Remote Control
+
+Each session shows whether [Remote Control](https://code.claude.com/docs/en/remote-control) is on, read from the documented `CLAUDE_CODE_BRIDGE_SESSION_ID` variable. Sessions opened from the launcher bar can start with `--remote-control`.
+
+For a session already open in a terminal, Claude Code only offers `/remote-control` from inside. By default, the phone button copies that command and brings the terminal back. With the **Remote Control** setting on, Halo types it for you, only when all of these hold:
+
+- the session has been idle for 5 seconds, with no question, permission or tool running;
+- the console input buffer is empty;
+- the prompt is read as empty, without ambiguity, from the terminal screen;
+- the target process is the `claude.exe` registered for that session.
+
+The change is proven by the session registry within 8 seconds, then confirmed by the documented variable. Otherwise, or at the slightest doubt, Halo copies the command instead. WSL sessions always fall back to copying.
+
+Two of these signals are not documented by Claude Code: the prompt line read from the screen and the `bridgeSessionId` field of the registry. They live in a single module (`crates/halo-core/src/undocumented.rs`). Halo checks them at start; if a Claude Code update changes them, automatic sending turns itself off and the settings say why. Risk: Halo reads the terminal screen and writes into another process's console (`WriteConsoleInput`), which corporate antivirus or EDR tools may flag.
+
 ## How it works
 
 ```

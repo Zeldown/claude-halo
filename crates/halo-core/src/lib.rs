@@ -11,6 +11,7 @@ pub mod registry;
 pub mod terminal;
 pub mod time;
 pub mod transcript;
+pub mod undocumented;
 pub mod usage;
 pub mod view;
 pub mod wire;

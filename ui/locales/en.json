@@ -155,7 +155,8 @@
 		"settings": "Settings: one grid, applied right away",
 		"mini": "Nothing new: the compact view shrinks to its indicator",
 		"askFollow": "Follow only: the options are a list, answer in the terminal",
-		"permissionFollow": "Follow only: the permission is answered in the terminal"
+		"permissionFollow": "Follow only: the permission is answered in the terminal",
+		"remote": "Remote Control per session: waiting for idle, proof, fallback to copying"
 	},
 	"cli": {
 		"usage": "usage: claude-halo setup [--dry-run] [--no-startup] | teardown [--dry-run] [--keep-data] | hook [--wait] | tap | install [--dry-run] [--exe <path>] [--settings <file>] [--answers] | uninstall [--dry-run] | replay <transcript> | collect | demo | pin | plugin install|update|enable|disable|remove|list",
@@ -285,7 +286,11 @@
 		"answerKeysHint": "With 1 to 9 to choose, Enter to confirm a multiple choice, Esc to answer in the terminal. Only active while a request is shown.",
 		"gameSound": "Sound in games",
 		"gameSoundHint": "A discreet sound when a request arrives in fullscreen. Useful in exclusive fullscreen, where the island cannot show: answer with the keys then.",
-		"claude": "Claude Code"
+		"claude": "Claude Code",
+		"remote": "Remote Control",
+		"remoteOn": "Halo sends /remote-control once the session has been idle for 5 s with an empty prompt. Risk: Halo reads the terminal screen and writes into its console, which corporate antivirus may flag.",
+		"remoteOff": "Halo copies /remote-control and brings the terminal back: you paste it yourself.",
+		"remoteBroken": "Automatic sending off: this Claude Code version is no longer recognised. Halo copies the command instead."
 	},
 	"handback": {
 		"agent": "An agent's request: answer in the terminal.",
@@ -421,7 +426,11 @@
 			"done": "Session opened in the terminal",
 			"terminal": "Terminal",
 			"noTerminal": "No terminal found",
-			"copy": "Copy the command"
+			"copy": "Copy the command",
+			"remote": "Remote Control",
+			"remoteConfirm": "The session will be controllable from claude.ai and your phone. Press again to confirm.",
+			"remoteOn": "On",
+			"remoteOff": "Off"
 		},
 		"mode": {
 			"manual": "Manual",
@@ -447,5 +456,24 @@
 		"installAction": "See how to install it",
 		"signInAction": "Sign in from a terminal",
 		"updateAction": "Update from a terminal"
+	},
+	"remote": {
+		"turnOn": "Turn on Remote Control",
+		"turnOff": "Turn off Remote Control",
+		"cancel": "Stop waiting",
+		"confirm": "Controllable from claude.ai and your phone. Click again to confirm.",
+		"waitingOn": "Turns on as soon as the session is idle",
+		"waitingOff": "Turns off as soon as the session is idle",
+		"doneOn": "Remote Control on",
+		"doneOff": "Remote Control off",
+		"fallback": {
+			"manual": "Command copied: paste /remote-control in the session.",
+			"unrecognised": "Automatic sending off: Claude Code version not recognised. Command copied.",
+			"wsl": "WSL session: command copied, paste it in the session.",
+			"unreachable": "Session unreachable: command copied, paste it in the session.",
+			"noProof": "Not confirmed: command copied, paste it in the session.",
+			"busy": "Session never idle: command copied, paste it in the session.",
+			"ended": "The session has ended."
+		}
 	}
 }

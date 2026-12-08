@@ -42,6 +42,7 @@
 		hash: () => svg("<path d=\"M6 2.5 L5 13.5 M11 2.5 L10 13.5 M2.75 6 H13.5 M2.5 10 H13.25\"/>"),
 		at: () => svg("<circle cx=\"8\" cy=\"8\" r=\"2.5\"/><path d=\"M10.5 8 V9 C10.5 10.1 11.15 10.75 12 10.75 C13.1 10.75 14 9.75 14 8 C14 4.69 11.31 2 8 2 C4.69 2 2 4.69 2 8 C2 11.31 4.69 14 8 14 C9.1 14 10.1 13.7 10.95 13.2\"/>"),
 		copy: () => svg("<rect x=\"5\" y=\"5\" width=\"8.5\" height=\"8.5\" rx=\"1.75\"/><path d=\"M11 5 V3.75 C11 3.06 10.44 2.5 9.75 2.5 H3.75 C3.06 2.5 2.5 3.06 2.5 3.75 V9.75 C2.5 10.44 3.06 11 3.75 11 H5\"/>"),
+		remote: () => svg("<rect x=\"4.75\" y=\"1.75\" width=\"6.5\" height=\"12.5\" rx=\"1.6\"/><path d=\"M7.1 11.9 H8.9\"/>"),
 		key: () => svg("<circle cx=\"5.5\" cy=\"10.5\" r=\"3\"/><path d=\"M7.6 8.4 L13.25 2.75 M11 5 L12.75 6.75 M9.5 6.5 L10.75 7.75\"/>"),
 		download: () => svg("<path d=\"M8 2.5 V10 M4.75 7 L8 10.25 L11.25 7 M3 13.25 H13\"/>"),
 		spinner: () => "<svg class=\"icon spin\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" style=\"color: var(--text)\" aria-hidden=\"true\"><path d=\"M8 4.8 L8 1.8\" stroke-opacity=\"1\"/><path d=\"M5.74 5.74 L3.62 3.62\" stroke-opacity=\"0.89\"/><path d=\"M4.8 8 L1.8 8\" stroke-opacity=\"0.78\"/><path d=\"M5.74 10.26 L3.62 12.38\" stroke-opacity=\"0.67\"/><path d=\"M8 11.2 L8 14.2\" stroke-opacity=\"0.56\"/><path d=\"M10.26 10.26 L12.38 12.38\" stroke-opacity=\"0.45\"/><path d=\"M11.2 8 L14.2 8\" stroke-opacity=\"0.34\"/><path d=\"M10.26 5.74 L12.38 3.62\" stroke-opacity=\"0.23\"/></svg>",
@@ -371,7 +372,7 @@
 			return;
 		}
 		const terminals = data.terminals || [];
-		state.promotion = { folder: 0, mode: 0, terminal: Math.max(0, terminals.findIndex((entry) => entry.id === data.terminal)) };
+		state.promotion = { folder: 0, mode: 0, terminal: Math.max(0, terminals.findIndex((entry) => entry.id === data.terminal)), remote: false, remoteAsk: false };
 		state.picker = false;
 		render();
 	}
@@ -381,7 +382,10 @@
 		let html = "<div class=\"overlay promotion\" role=\"dialog\"><div class=\"head\">" + escape(t("bar.promote.title")) + "</div><div class=\"list\">";
 		html += folders.length ? folders.slice(0, 6).map((path, index) => "<div class=\"row" + (index === state.promotion.folder ? " selected" : "") + "\" data-folder-index=\"" + index + "\"><span class=\"ricon\">" + ICONS.folder() + "</span><span class=\"rtitle\">" + escape(folderName(path)) + "</span><span class=\"rsub\" title=\"" + escape(path) + "\">" + escape(path) + "</span></div>").join("") : "<div class=\"empty-line\">" + escape(t("bar.promote.noFolder")) + "</div>";
 		const terminal = (data.terminals || [])[state.promotion.terminal];
-		html += "</div><div class=\"terminal-row\"><span class=\"label\">" + escape(t("bar.promote.terminal")) + "</span><button class=\"chip\" data-terminal>" + ICONS.terminal() + "<span>" + escape(terminal ? terminal.name : t("bar.promote.noTerminal")) + "</span>" + keys([t("bar.key.tab")]) + "</button><span class=\"grow\"></span><button class=\"chip\" data-copy-command>" + ICONS.copy() + "<span>" + escape(t("bar.promote.copy")) + "</span></button></div><div class=\"efforts\">" + MODES.map(([mode, label], index) => "<button class=\"" + (index === state.promotion.mode ? "on" : "") + "\" data-mode-index=\"" + index + "\">" + escape(t(label)) + "</button>").join("") + "</div>";
+		html += "</div><div class=\"terminal-row\"><button class=\"chip\" data-terminal title=\"" + escape(t("bar.promote.terminal")) + "\">" + ICONS.terminal() + "<span>" + escape(terminal ? terminal.name : t("bar.promote.noTerminal")) + "</span>" + keys([t("bar.key.tab")]) + "</button><button class=\"chip" + (state.promotion.remote ? " on" : "") + "\" data-remote-toggle aria-pressed=\"" + state.promotion.remote + "\" title=\"" + escape(t(state.promotion.remote ? "bar.promote.remoteOn" : "bar.promote.remoteOff")) + "\">" + ICONS.remote() + "<span>" + escape(t("bar.promote.remote")) + "</span>" + keys([t("bar.key.ctrl"), "R"]) + "</button><span class=\"grow\"></span><button class=\"chip icon-only\" data-copy-command title=\"" + escape(t("bar.promote.copy")) + "\" aria-label=\"" + escape(t("bar.promote.copy")) + "\">" + ICONS.copy() + "</button></div><div class=\"efforts\">" + MODES.map(([mode, label], index) => "<button class=\"" + (index === state.promotion.mode ? "on" : "") + "\" data-mode-index=\"" + index + "\">" + escape(t(label)) + "</button>").join("") + "</div>";
+		if (state.promotion.remoteAsk) {
+			html += "<div class=\"remote-confirm\">" + escape(t("bar.promote.remoteConfirm")) + "</div>";
+		}
 		return html + "<div class=\"hint\">" + keys(["↑", "↓"]) + "<span>" + escape(t("bar.promote.folder")) + "</span>" + keys(["←", "→"]) + "<span>" + escape(t("bar.promote.mode")) + "</span>" + keys(["↵"]) + "<span>" + escape(t("bar.promote.open")) + "</span></div></div>";
 	}
 
@@ -392,7 +396,7 @@
 			return;
 		}
 		const terminal = (data.terminals || [])[state.promotion.terminal];
-		invoke("ask_promote", { id: conversation.id, folder, mode: MODES[state.promotion.mode][0], terminal: terminal ? terminal.id : "" }).then((done) => {
+		invoke("ask_promote", { id: conversation.id, folder, mode: MODES[state.promotion.mode][0], terminal: terminal ? terminal.id : "", remote: state.promotion.remote }).then((done) => {
 			if (done) {
 				conversation.status = "promoted";
 				conversation.offer = null;
@@ -411,7 +415,7 @@
 			shake();
 			return;
 		}
-		invoke("ask_promote_command", { id: conversation.id, folder, mode: MODES[state.promotion.mode][0], terminal: terminal ? terminal.id : "" }).then((command) => command ? copy(command) : shake());
+		invoke("ask_promote_command", { id: conversation.id, folder, mode: MODES[state.promotion.mode][0], terminal: terminal ? terminal.id : "", remote: state.promotion.remote }).then((command) => command ? copy(command) : shake());
 	}
 
 	function cycleTerminal() {
@@ -422,8 +426,29 @@
 		}
 	}
 
+	function toggleRemote() {
+		const promotion = state.promotion;
+		if (!promotion.remote && !data.remoteConfirmed && !promotion.remoteAsk) {
+			promotion.remoteAsk = true;
+			render();
+			return;
+		}
+		if (promotion.remoteAsk) {
+			promotion.remoteAsk = false;
+			data.remoteConfirmed = true;
+			invoke("set_setting", { key: "remoteConfirmed", value: true });
+		}
+		promotion.remote = !promotion.remote;
+		render();
+	}
+
 	function promotionKey(event) {
 		const folders = Math.min(6, (data.projects || []).length);
+		if (event.ctrlKey && event.key.toLowerCase() === "r") {
+			event.preventDefault();
+			toggleRemote();
+			return true;
+		}
 		if (event.key === "Tab") {
 			event.preventDefault();
 			cycleTerminal();
@@ -867,6 +892,10 @@
 			cycleTerminal();
 			return;
 		}
+		if (event.target.closest("[data-remote-toggle]")) {
+			toggleRemote();
+			return;
+		}
 		if (event.target.closest("[data-copy-command]")) {
 			copyPromotion();
 			return;
@@ -942,6 +971,11 @@
 		state: () => ({ query: state.query, prefix: state.prefix, selected: state.selected, panel: state.panel, items: visibleItems(groups()).length }),
 		offer(reason) {
 			receiveOffer({ question: 1, reason });
+		},
+		toggleRemote() {
+			if (state.promotion) {
+				toggleRemote();
+			}
 		},
 		promote() {
 			openPromotion();

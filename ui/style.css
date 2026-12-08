@@ -136,3 +136,11 @@ body.demo.light #caption { color: rgba(0, 0, 0, 0.6); }
 .motion-chosen { position: relative; }
 .motion-mark { display: inline-flex; margin-left: 6px; color: var(--green); }
 .motion-mark .icon { width: 14px; height: 14px; }
+.line2 { gap: 8px; }
+.icon-btn.remote { width: 20px; height: 16px; border-radius: 5px; margin-right: 2px; }
+.icon-btn.remote .icon { width: 13px; height: 13px; }
+.icon-btn.remote.on { color: var(--accent); }
+.icon-btn.remote.pending { color: var(--accent); opacity: 0.6; }
+.remote-note.accent { color: var(--accent); }
+.remote-note.green { color: var(--green); }
+.remote-note.amber { color: var(--amber); }

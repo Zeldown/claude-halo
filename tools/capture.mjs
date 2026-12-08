@@ -210,6 +210,37 @@ if (mode === "stills") {
 		await film(1300);
 	}
 	console.log("frames", index);
+} else if (mode === "remote-video") {
+	const frames = join(output, "frames");
+	rmSync(frames, { recursive: true, force: true });
+	mkdirSync(frames, { recursive: true });
+	let index = 0;
+	const film = async (duration) => {
+		const end = Date.now() + duration;
+		while (Date.now() < end) {
+			await evaluate("window.HaloIsland.advance(" + (1 / 30) + ")");
+			await shot(join(frames, String(index++).padStart(5, "0") + ".png"));
+		}
+	};
+	const clickOn = async (selector) => {
+		const point = JSON.parse(await evaluate("(() => { const box = document.querySelector(" + JSON.stringify(selector) + ").getBoundingClientRect(); return JSON.stringify({ x: box.left + box.width / 2, y: box.top + box.height / 2 }); })()"));
+		await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: point.x, y: point.y });
+		await film(300);
+		await send("Input.dispatchMouseEvent", { type: "mousePressed", x: point.x, y: point.y, button: "left", clickCount: 1 });
+		await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: point.x, y: point.y, button: "left", clickCount: 1 });
+	};
+	await open(page + "?state=remote-flow&nocaption" + language, 900, 420, 1);
+	await evaluate("document.body.classList.add('demo'); true");
+	await film(700);
+	await clickOn("[data-remote=b]");
+	await film(1400);
+	await clickOn("[data-remote=b]");
+	await film(2200);
+	await evaluate("window.HaloIsland.remoteEvent({ sessionId: 'b', enabled: true, state: 'done', reason: null }); true");
+	await film(1600);
+	await evaluate("(() => { const payload = JSON.parse(JSON.stringify(window.HaloDemo.STATES['remote-flow'].payload)); payload.snapshot.sessions[1].remote = true; window.HaloIsland.update(payload); return true; })()");
+	await film(1600);
+	console.log("frames", index);
 } else if (mode === "calm") {
 	const frames = join(output, "frames");
 	rmSync(frames, { recursive: true, force: true });

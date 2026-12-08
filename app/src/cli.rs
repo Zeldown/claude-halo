@@ -28,6 +28,7 @@ const PIPE_BUSY: i32 = 231;
 const AGENTS_SCAN_MS: i64 = 3_000;
 const REGISTRY_ATTEMPTS: u32 = 4;
 const STDIN_LIMIT: u64 = 8 * 1024 * 1024;
+pub const INTERNAL: &str = "CLAUDE_HALO_INTERNAL";
 
 pub fn install_dir() -> PathBuf {
 	let local = std::env::var("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|_| wire::home_dir());
@@ -116,8 +117,15 @@ fn deliver_within(envelope: Envelope, timeout: Option<Duration>) -> Option<wire:
 	}
 }
 
+fn launched_by_halo(value: Option<std::ffi::OsString>) -> bool {
+	value.is_some_and(|value| value == "1")
+}
+
 pub fn hook(wait_flag: bool) -> i32 {
 	let input = read_stdin();
+	if launched_by_halo(std::env::var_os(INTERNAL)) {
+		return 0;
+	}
 	let Ok(payload) = serde_json::from_slice::<Value>(&input) else {
 		return 0;
 	};
@@ -683,6 +691,13 @@ pub fn teardown(dry_run: bool, keep_data: bool) -> i32 {
 #[cfg(test)]
 mod interactive_tests {
 	use serde_json::json;
+
+	#[test]
+	fn hooks_of_claude_processes_launched_by_halo_are_ignored() {
+		assert!(super::launched_by_halo(Some("1".into())));
+		assert!(!super::launched_by_halo(Some("0".into())));
+		assert!(!super::launched_by_halo(None));
+	}
 
 	#[test]
 	fn only_a_registered_interactive_top_level_session_waits() {

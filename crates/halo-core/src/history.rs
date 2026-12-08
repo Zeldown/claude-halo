@@ -73,6 +73,9 @@ fn read_entry(path: &Path, modified: i64) -> Option<HistoryEntry> {
 		let Ok(record) = serde_json::from_str::<Value>(&line) else {
 			continue;
 		};
+		if record.get("entrypoint").and_then(Value::as_str).is_some_and(|entrypoint| entrypoint.starts_with("sdk")) {
+			return None;
+		}
 		if cwd.is_none() {
 			cwd = record.get("cwd").and_then(Value::as_str).map(str::to_owned);
 		}
@@ -114,6 +117,7 @@ mod tests {
 		let now = crate::time::now_ms();
 		fs::write(project.join("a.jsonl"), "{\"type\":\"user\",\"cwd\":\"C:/repo\",\"message\":{\"content\":\"Fix the login form\"}}\n{\"type\":\"ai-title\",\"aiTitle\":\"Login form fix\"}\n").unwrap();
 		fs::write(project.join("b.jsonl"), "{\"type\":\"user\",\"cwd\":\"C:/repo\",\"message\":{\"content\":\"<command-name>/clear</command-name>\"}}\n").unwrap();
+		fs::write(project.join("c.jsonl"), "{\"type\":\"user\",\"entrypoint\":\"sdk-cli\",\"cwd\":\"C:/repo\",\"message\":{\"content\":\"Correct this transcription\"}}\n").unwrap();
 		let mut history = History::new();
 		let entries = history.refresh(directory.path(), now);
 		assert_eq!(entries.len(), 1);

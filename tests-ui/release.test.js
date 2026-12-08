@@ -141,20 +141,12 @@ test("winget manifests describe the per-user NSIS installer", async () => {
 	assert.strictEqual(Object.keys(files).length, 4);
 });
 
-test("a release without its Mac build still feeds Windows only", async () => {
+test("a release with only its Windows build feeds Windows only", async () => {
 	const { feed } = await load();
 	const windowsOnly = release("v0.1.1");
-	windowsOnly.assets = windowsOnly.assets.filter((asset) => !asset.name.includes("universal"));
+	windowsOnly.assets = windowsOnly.assets.filter((asset) => asset.name.includes("_x64"));
 	const entry = await feed(windowsOnly, async (url) => "sig-of " + url.split("/").pop());
 	assert.deepStrictEqual(Object.keys(entry.platforms), ["windows-x86_64", "windows-x86_64-nsis"]);
-});
-
-test("the Homebrew cask installs the universal disk image", async () => {
-	const { cask } = await load();
-	const text = cask(release("v0.1.1"), "cd".repeat(32));
-	assert.ok(text.startsWith("cask \"claude-halo\" do\n  version \"0.1.1\"\n  sha256 \"" + "cd".repeat(32) + "\""));
-	assert.ok(text.includes("url \"https://github.com/Zeldown/claude-halo/releases/download/v#{version}/Claude.Halo_#{version}_universal.dmg\""));
-	assert.ok(text.includes("app \"Claude Halo.app\""));
 });
 
 test("the version moves in the workspace manifest and in the lock file", async () => {

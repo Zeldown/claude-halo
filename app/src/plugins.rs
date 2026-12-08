@@ -3,15 +3,16 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use halo_core::model::Urgency;
 use halo_core::plugin::{
-	self, error, exec_allowed, host_allowed, notification, read_allowed, request, result, sanitize_all, Item, Manifest, Permissions, ERROR_DENIED, ERROR_FAILED, ERROR_INVALID,
-	ERROR_UNKNOWN_METHOD, MANIFEST_FILE,
+	self, confirmation_matches, error, exec_allowed, host_allowed, notification, params_valid, read_allowed, request, result, sanitize_all, sanitize_commands, sanitize_preview, sanitize_results, sanitize_suggestions, Activation, CommandDetail,
+	Contributes, Item, Manifest, Permissions, Preview, Risk, SourceResult, Suggestion, Text, ERROR_DENIED, ERROR_FAILED, ERROR_INVALID, ERROR_UNKNOWN_METHOD, MANIFEST_FILE, MIXED_RESULTS,
 };
 use halo_core::wire::{data_dir, home_dir};
 use serde::{Deserialize, Serialize};
@@ -28,6 +29,12 @@ const ANSWER_WITHIN: Duration = Duration::from_secs(5);
 const BACKOFF: [u64; 3] = [1, 5, 30];
 const CRASH_WINDOW: Duration = Duration::from_secs(600);
 const CPU_PERCENT: u32 = 10;
+const IDLE_STOP: Duration = Duration::from_secs(300);
+const READY_WITHIN: Duration = Duration::from_secs(3);
+const COMPLETE_WITHIN: Duration = Duration::from_millis(300);
+const QUERY_WITHIN: Duration = Duration::from_millis(500);
+const PREVIEW_WITHIN: Duration = Duration::from_secs(5);
+const TOKEN_LIFETIME: Duration = Duration::from_secs(600);
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -40,6 +47,8 @@ pub struct Record {
 	pub granted_urgency: Urgency,
 	#[serde(default)]
 	pub crashed: bool,
+	#[serde(default)]
+	pub granted_contributes: Contributes,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -223,10 +232,69 @@ fn http(params: &Value, url: &str) -> Result<Value, (i64, String)> {
 pub struct Handle {
 	writer: Arc<Mutex<Option<File>>>,
 	sessions: bool,
-	stopped: std::sync::atomic::AtomicBool,
+	stopped: AtomicBool,
+	next_id: AtomicU64,
+	replies: Mutex<HashMap<u64, Sender<Result<Value, String>>>>,
+	ready: (Mutex<bool>, Condvar),
+	commands: Mutex<Vec<CommandDetail>>,
+	used: Mutex<Instant>,
 }
 
 impl Handle {
+	fn new(sessions: bool) -> Handle {
+		Handle { writer: Arc::new(Mutex::new(None)), sessions, stopped: AtomicBool::new(false), next_id: AtomicU64::new(1), replies: Mutex::new(HashMap::new()), ready: (Mutex::new(false), Condvar::new()), commands: Mutex::new(Vec::new()), used: Mutex::new(Instant::now()) }
+	}
+
+	fn id(&self) -> u64 {
+		self.next_id.fetch_add(1, Ordering::SeqCst)
+	}
+
+	fn touch(&self) {
+		if let Ok(mut used) = self.used.lock() {
+			*used = Instant::now();
+		}
+	}
+
+	fn idle(&self) -> bool {
+		self.used.lock().map(|used| used.elapsed() > IDLE_STOP).unwrap_or(false)
+	}
+
+	fn set_ready(&self, ready: bool) {
+		if let Ok(mut flag) = self.ready.0.lock() {
+			*flag = ready;
+			self.ready.1.notify_all();
+		}
+	}
+
+	fn wait_ready(&self) -> bool {
+		let Ok(flag) = self.ready.0.lock() else {
+			return false;
+		};
+		self.ready.1.wait_timeout_while(flag, READY_WITHIN, |ready| !*ready).map(|(ready, _)| *ready).unwrap_or(false)
+	}
+
+	pub fn call(&self, method: &str, params: Value, within: Duration) -> Result<Value, String> {
+		self.touch();
+		if !self.wait_ready() {
+			return Err("not ready".to_owned());
+		}
+		let id = self.id();
+		let (sender, receiver) = mpsc::channel();
+		if let Ok(mut replies) = self.replies.lock() {
+			replies.insert(id, sender);
+		}
+		self.send(&request(id, method, params));
+		let answer = receiver.recv_timeout(within).unwrap_or_else(|_| Err("timeout".to_owned()));
+		if let Ok(mut replies) = self.replies.lock() {
+			replies.remove(&id);
+		}
+		answer
+	}
+
+	fn command(&self, id: &str) -> Option<CommandDetail> {
+		self.commands.lock().ok().and_then(|commands| commands.iter().find(|detail| detail.id == id).cloned())
+	}
+
 	pub fn send(&self, message: &Value) {
 		if let Ok(mut writer) = self.writer.lock() {
 			if let Some(stream) = writer.as_mut() {
@@ -240,27 +308,104 @@ impl Handle {
 	}
 }
 
+type Context = (Sender<Input>, String);
+
+struct Invocation {
+	plugin: String,
+	command: String,
+	params: Value,
+	risk: Risk,
+	confirm: String,
+	at: Instant,
+}
+
 #[derive(Default, Clone)]
 pub struct Plugins {
 	handles: Arc<Mutex<HashMap<String, Arc<Handle>>>>,
+	context: Arc<Mutex<Option<Context>>>,
 	sessions_sent: Arc<Mutex<Option<(Instant, Value)>>>,
+	invocations: Arc<Mutex<HashMap<String, Invocation>>>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogCommand {
+	id: String,
+	title: Text,
+	subtitle: Option<Text>,
+	risk: Risk,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogSource {
+	id: String,
+	title: Text,
+	keyword: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogPlugin {
+	id: String,
+	name: String,
+	commands: Vec<CatalogCommand>,
+	sources: Vec<CatalogSource>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceResults {
+	plugin: String,
+	source: String,
+	results: Vec<SourceResult>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreparedInvocation {
+	token: String,
+	risk: Risk,
+	preview: Option<Preview>,
+}
+
+fn enabled_plugins() -> Vec<(Record, Manifest)> {
+	Registry::load().plugins.into_iter().filter(|record| record.enabled && !record.crashed).filter_map(|record| load_manifest(&plugin_dir(&record.id)).ok().map(|manifest| (granted_manifest(&manifest, &record), record))).map(|(manifest, record)| (record, manifest)).collect()
 }
 
 impl Plugins {
 	pub fn start(&self, engine: Sender<Input>, language: String) {
-		let registry = Registry::load();
-		for record in registry.plugins.iter().filter(|record| record.enabled && !record.crashed) {
-			let Ok(manifest) = load_manifest(&plugin_dir(&record.id)) else {
-				continue;
-			};
-			let handle = Arc::new(Handle { writer: Arc::new(Mutex::new(None)), sessions: manifest.reads_sessions() && record.granted.sessions.as_deref() == Some("read"), stopped: std::sync::atomic::AtomicBool::new(false) });
-			if let Ok(mut handles) = self.handles.lock() {
-				handles.insert(record.id.clone(), handle.clone());
+		if let Ok(mut context) = self.context.lock() {
+			*context = Some((engine, language));
+		}
+		for (record, manifest) in enabled_plugins().into_iter().filter(|(_, manifest)| manifest.activation() == Activation::Startup) {
+			self.launch(record, manifest);
+		}
+	}
+
+	fn launch(&self, record: Record, manifest: Manifest) -> Option<Arc<Handle>> {
+		let (engine, language) = self.context.lock().ok()?.clone()?;
+		let handle = Arc::new(Handle::new(manifest.reads_sessions() && record.granted.sessions.as_deref() == Some("read")));
+		self.handles.lock().ok()?.insert(record.id.clone(), handle.clone());
+		let plugins = self.clone();
+		let running = handle.clone();
+		thread::Builder::new().name(format!("halo-plugin-{}", record.id)).spawn(move || supervise(manifest, running, engine, language, plugins)).ok()?;
+		Some(handle)
+	}
+
+	fn handle(&self, id: &str) -> Option<Arc<Handle>> {
+		if let Some(handle) = self.handles.lock().ok()?.get(id).cloned() {
+			return Some(handle);
+		}
+		let (record, manifest) = enabled_plugins().into_iter().find(|(record, _)| record.id == id)?;
+		self.launch(record, manifest)
+	}
+
+	fn forget(&self, id: &str, handle: &Arc<Handle>) {
+		if let Ok(mut handles) = self.handles.lock() {
+			if handles.get(id).is_some_and(|current| Arc::ptr_eq(current, handle)) {
+				handles.remove(id);
 			}
-			let engine = engine.clone();
-			let language = language.clone();
-			let granted = record.clone();
-			let _ = thread::Builder::new().name(format!("halo-plugin-{}", record.id)).spawn(move || supervise(manifest, granted, handle, engine, language));
 		}
 	}
 
@@ -269,7 +414,7 @@ impl Plugins {
 			return;
 		};
 		for handle in handles.values() {
-			handle.stopped.store(true, std::sync::atomic::Ordering::SeqCst);
+			handle.stopped.store(true, Ordering::SeqCst);
 			handle.send(&notification("shutdown", json!({})));
 		}
 		handles.clear();
@@ -314,6 +459,119 @@ impl Plugins {
 			handle.send(&notification("action.invoke", json!({ "itemId": item, "actionId": action })));
 		}
 	}
+
+	pub fn catalog(&self) -> Vec<CatalogPlugin> {
+		enabled_plugins()
+			.into_iter()
+			.filter(|(_, manifest)| !manifest.contributes.is_empty())
+			.map(|(record, manifest)| CatalogPlugin {
+				id: record.id,
+				name: manifest.name.clone(),
+				commands: manifest.contributes.commands.iter().map(|command| CatalogCommand { id: command.id.clone(), title: command.title.clone(), subtitle: command.subtitle.clone(), risk: command.risk }).collect(),
+				sources: manifest.contributes.sources.iter().map(|source| CatalogSource { id: source.id.clone(), title: source.title.clone(), keyword: source.keyword.clone() }).collect(),
+			})
+			.collect()
+	}
+
+	pub fn command_detail(&self, plugin: &str, command: &str) -> Result<CommandDetail, String> {
+		let handle = self.handle(plugin).ok_or("plugin")?;
+		handle.touch();
+		if !handle.wait_ready() {
+			return Err("not ready".to_owned());
+		}
+		Ok(handle.command(command).unwrap_or(CommandDetail { id: command.to_owned(), params: Vec::new() }))
+	}
+
+	pub fn complete(&self, plugin: &str, command: &str, param: &str, value: &str, params: Value) -> Result<Vec<Suggestion>, String> {
+		let handle = self.handle(plugin).ok_or("plugin")?;
+		let detail = handle.command(command).ok_or("command")?;
+		if !detail.params.iter().any(|entry| entry.name == param && entry.complete) {
+			return Err("param".to_owned());
+		}
+		let answer = handle.call("command.complete", json!({ "commandId": command, "param": param, "value": value, "params": params }), COMPLETE_WITHIN)?;
+		let list: Vec<Suggestion> = answer.get("suggestions").and_then(Value::as_array).map(|list| list.iter().filter_map(|entry| serde_json::from_value(entry.clone()).ok()).collect()).unwrap_or_default();
+		Ok(sanitize_suggestions(list))
+	}
+
+	pub fn prepare(&self, plugin: &str, command: &str, params: Value) -> Result<PreparedInvocation, String> {
+		let (_, manifest) = enabled_plugins().into_iter().find(|(record, _)| record.id == plugin).ok_or("plugin")?;
+		let spec = manifest.command(command).ok_or("command")?.clone();
+		let handle = self.handle(plugin).ok_or("plugin")?;
+		handle.touch();
+		if !handle.wait_ready() {
+			return Err("not ready".to_owned());
+		}
+		let detail = handle.command(command).unwrap_or(CommandDetail { id: command.to_owned(), params: Vec::new() });
+		let values = params.as_object().cloned().unwrap_or_default();
+		if !params_valid(&detail, &values) {
+			return Err("params".to_owned());
+		}
+		let preview = if spec.risk == Risk::Read {
+			None
+		} else {
+			let answer = handle.call("command.preview", json!({ "commandId": command, "params": values }), PREVIEW_WITHIN)?;
+			let preview: Preview = serde_json::from_value(answer).map_err(|error| error.to_string())?;
+			Some(sanitize_preview(preview, command).ok_or("preview")?)
+		};
+		let token = halo_core::wire::new_token();
+		let confirm = preview.as_ref().and_then(|preview| preview.confirm.clone()).unwrap_or_default();
+		if let Ok(mut invocations) = self.invocations.lock() {
+			invocations.retain(|_, invocation| invocation.at.elapsed() < TOKEN_LIFETIME);
+			invocations.insert(token.clone(), Invocation { plugin: plugin.to_owned(), command: command.to_owned(), params: Value::Object(values), risk: spec.risk, confirm, at: Instant::now() });
+		}
+		Ok(PreparedInvocation { token, risk: spec.risk, preview })
+	}
+
+	pub fn run(&self, token: &str, typed: Option<&str>) -> Result<(), String> {
+		let invocation = self.invocations.lock().map_err(|error| error.to_string())?.remove(token).ok_or("token")?;
+		if invocation.at.elapsed() > TOKEN_LIFETIME || !confirmation_matches(invocation.risk, &invocation.confirm, typed) {
+			return Err("confirmation".to_owned());
+		}
+		let handle = self.handle(&invocation.plugin).ok_or("plugin")?;
+		handle.touch();
+		let confirmation = match invocation.risk {
+			Risk::Read => Value::Null,
+			Risk::Medium => json!("enter"),
+			Risk::High => json!("phrase"),
+		};
+		handle.send(&notification("command.invoke", json!({ "commandId": invocation.command, "params": invocation.params, "confirmation": confirmation })));
+		Ok(())
+	}
+
+	pub fn query(&self, text: &str, only: Option<(&str, &str)>) -> Vec<SourceResults> {
+		if text.trim().is_empty() && only.is_none() {
+			return Vec::new();
+		}
+		let limit = if only.is_some() { halo_core::plugin::MAX_RESULTS } else { MIXED_RESULTS };
+		let targets: Vec<(String, String)> = enabled_plugins()
+			.into_iter()
+			.flat_map(|(record, manifest)| manifest.contributes.sources.iter().map(|source| (record.id.clone(), source.id.clone())).collect::<Vec<_>>())
+			.filter(|(plugin, source)| only.is_none_or(|(wanted, wanted_source)| wanted == plugin && wanted_source == source))
+			.collect();
+		let workers: Vec<_> = targets
+			.into_iter()
+			.filter_map(|(plugin, source)| {
+				let handle = self.handle(&plugin)?;
+				let query = text.to_owned();
+				Some(thread::spawn(move || {
+					let answer = handle.call("source.query", json!({ "sourceId": source, "query": query, "limit": limit }), QUERY_WITHIN).ok()?;
+					let list: Vec<SourceResult> = answer.get("results").and_then(Value::as_array).map(|list| list.iter().filter_map(|entry| serde_json::from_value(entry.clone()).ok()).collect()).unwrap_or_default();
+					let results = sanitize_results(list, limit);
+					(!results.is_empty()).then_some(SourceResults { plugin, source, results })
+				}))
+			})
+			.collect();
+		workers.into_iter().filter_map(|worker| worker.join().ok().flatten()).collect()
+	}
+
+	pub fn open(&self, plugin: &str, source: &str, result: &str) -> bool {
+		let Some(handle) = self.handle(plugin) else {
+			return false;
+		};
+		handle.touch();
+		handle.send(&notification("source.open", json!({ "sourceId": source, "resultId": result })));
+		true
+	}
 }
 
 enum Event {
@@ -332,17 +590,19 @@ fn granted_manifest(manifest: &Manifest, record: &Record) -> Manifest {
 	}
 	effective.permissions.memory_mb = Some(manifest.memory_mb().min(record.granted.memory_mb.unwrap_or(plugin::DEFAULT_MEMORY_MB)));
 	effective.max_urgency = manifest.max_urgency.max(record.granted_urgency);
+	effective.contributes.commands.retain(|command| record.granted_contributes.commands.iter().any(|granted| granted.id == command.id && granted.risk >= command.risk));
+	effective.contributes.sources.retain(|source| record.granted_contributes.sources.iter().any(|granted| granted.id == source.id));
 	effective
 }
 
-fn supervise(manifest: Manifest, record: Record, handle: Arc<Handle>, engine: Sender<Input>, language: String) {
-	let manifest = granted_manifest(&manifest, &record);
+fn supervise(manifest: Manifest, handle: Arc<Handle>, engine: Sender<Input>, language: String, plugins: Plugins) {
 	let mut crashes: VecDeque<Instant> = VecDeque::new();
 	loop {
 		let started = Instant::now();
-		run_once(&manifest, &handle, &engine, &language);
+		let idle = run_once(&manifest, &handle, &engine, &language);
 		let _ = engine.send(Input::PluginItems { plugin: manifest.id.clone(), name: manifest.name.clone(), priority: manifest.priority, items: Vec::new() });
-		if handle.stopped.load(std::sync::atomic::Ordering::SeqCst) {
+		if idle || handle.stopped.load(Ordering::SeqCst) {
+			plugins.forget(&manifest.id, &handle);
 			return;
 		}
 		crashes.push_back(Instant::now());
@@ -356,6 +616,7 @@ fn supervise(manifest: Manifest, record: Record, handle: Arc<Handle>, engine: Se
 				registry.upsert(stored);
 				let _ = registry.save();
 			}
+			plugins.forget(&manifest.id, &handle);
 			return;
 		}
 		let wait = if started.elapsed() > CRASH_WINDOW { BACKOFF[0] } else { BACKOFF[crashes.len() - 1] };
@@ -377,11 +638,11 @@ fn log_line(id: &str, text: &str) {
 	}
 }
 
-fn run_once(manifest: &Manifest, handle: &Handle, engine: &Sender<Input>, language: &str) {
+fn run_once(manifest: &Manifest, handle: &Handle, engine: &Sender<Input>, language: &str) -> bool {
 	let directory = plugin_dir(&manifest.id);
 	let data = plugin_data_dir(&manifest.id);
 	if fs::create_dir_all(&data).is_err() {
-		return;
+		return false;
 	}
 	let environment = vec![
 		("HALO_API".to_owned(), plugin::API_VERSION.to_string()),
@@ -400,12 +661,12 @@ fn run_once(manifest: &Manifest, handle: &Handle, engine: &Sender<Input>, langua
 		Ok(child) => child,
 		Err(error) => {
 			log_line(&manifest.id, &format!("spawn {error}"));
-			return;
+			return false;
 		}
 	};
 	let Ok(stdin) = child.stdin.try_clone() else {
 		child.kill();
-		return;
+		return false;
 	};
 	if let Ok(mut writer) = handle.writer.lock() {
 		*writer = Some(stdin);
@@ -413,7 +674,7 @@ fn run_once(manifest: &Manifest, handle: &Handle, engine: &Sender<Input>, langua
 	let (sender, receiver) = mpsc::channel();
 	let Ok(stdout) = child.stdout.try_clone() else {
 		child.kill();
-		return;
+		return false;
 	};
 	thread::spawn(move || {
 		let mut reader = BufReader::new(stdout);
@@ -441,10 +702,11 @@ fn run_once(manifest: &Manifest, handle: &Handle, engine: &Sender<Input>, langua
 	}
 	let store = data.join("store.json");
 	let home = home_dir();
-	let mut next_id = 1u64;
 	let mut pending: HashMap<u64, Instant> = HashMap::new();
-	handle.send(&request(next_id, "initialize", json!({ "api": plugin::API_VERSION, "haloVersion": env!("CARGO_PKG_VERSION"), "language": language, "granted": manifest.permissions })));
-	pending.insert(next_id, Instant::now());
+	let initialize = handle.id();
+	handle.send(&request(initialize, "initialize", json!({ "api": plugin::API_VERSION, "supported": plugin::SUPPORTED_APIS, "haloVersion": env!("CARGO_PKG_VERSION"), "language": language, "granted": manifest.permissions })));
+	pending.insert(initialize, Instant::now());
+	let mut idle = false;
 	let mut last_ping = Instant::now();
 	let mut window = Instant::now();
 	let mut count = 0usize;
@@ -459,12 +721,18 @@ fn run_once(manifest: &Manifest, handle: &Handle, engine: &Sender<Input>, langua
 			break;
 		}
 		if last_ping.elapsed() >= PING_EVERY {
-			next_id += 1;
-			handle.send(&request(next_id, "ping", json!({})));
-			pending.insert(next_id, Instant::now());
+			let ping = handle.id();
+			handle.send(&request(ping, "ping", json!({})));
+			pending.insert(ping, Instant::now());
 			last_ping = Instant::now();
 		}
-		if handle.stopped.load(std::sync::atomic::Ordering::SeqCst) {
+		if manifest.activation() == Activation::OnDemand && handle.idle() {
+			idle = true;
+			handle.send(&notification("shutdown", json!({})));
+			thread::sleep(Duration::from_millis(500));
+			break;
+		}
+		if handle.stopped.load(Ordering::SeqCst) {
 			thread::sleep(Duration::from_millis(500));
 			break;
 		}
@@ -493,8 +761,24 @@ fn run_once(manifest: &Manifest, handle: &Handle, engine: &Sender<Input>, langua
 		let params = message.get("params").cloned().unwrap_or(Value::Null);
 		match (method, message.get("id")) {
 			("", Some(id)) => {
-				if let Some(id) = id.as_u64() {
-					pending.remove(&id);
+				let Some(id) = id.as_u64() else {
+					continue;
+				};
+				if pending.remove(&id).is_some() && id == initialize {
+					handle.set_ready(true);
+				}
+				if let Some(sender) = handle.replies.lock().ok().and_then(|mut replies| replies.remove(&id)) {
+					let answer = match message.get("error") {
+						Some(failure) => Err(failure.get("message").and_then(Value::as_str).unwrap_or("error").chars().take(200).collect()),
+						None => Ok(message.get("result").cloned().unwrap_or(Value::Null)),
+					};
+					let _ = sender.send(answer);
+				}
+			}
+			("commands.set", _) => {
+				let list: Vec<CommandDetail> = params.get("commands").and_then(Value::as_array).map(|list| list.iter().filter_map(|value| serde_json::from_value(value.clone()).ok()).collect()).unwrap_or_default();
+				if let Ok(mut commands) = handle.commands.lock() {
+					*commands = sanitize_commands(manifest, list);
 				}
 			}
 			("items.set", _) => {
@@ -522,11 +806,16 @@ fn run_once(manifest: &Manifest, handle: &Handle, engine: &Sender<Input>, langua
 			_ => {}
 		}
 	}
+	handle.set_ready(false);
+	if let Ok(mut replies) = handle.replies.lock() {
+		replies.clear();
+	}
 	if let Ok(mut writer) = handle.writer.lock() {
 		*writer = None;
 	}
 	child.kill();
 	child.wait();
+	idle
 }
 
 pub fn locales() -> Value {
@@ -683,6 +972,7 @@ pub fn commit(prepared: &Prepared, source: &str) -> io::Result<()> {
 		granted: prepared.manifest.permissions.clone(),
 		granted_urgency: prepared.manifest.max_urgency,
 		crashed: false,
+		granted_contributes: prepared.manifest.contributes.clone(),
 	});
 	registry.save()
 }
@@ -715,6 +1005,51 @@ pub fn set_enabled(id: &str, enabled: bool) -> io::Result<bool> {
 	Ok(true)
 }
 
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+	tauri::async_runtime::spawn_blocking(work).await.map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn plugin_catalog(shared: tauri::State<'_, Arc<crate::gui::Shared>>) -> Result<Vec<CatalogPlugin>, String> {
+	let plugins = shared.plugins.clone();
+	blocking(move || Ok(plugins.catalog())).await
+}
+
+#[tauri::command]
+pub async fn plugin_command(shared: tauri::State<'_, Arc<crate::gui::Shared>>, plugin: String, command: String) -> Result<CommandDetail, String> {
+	let plugins = shared.plugins.clone();
+	blocking(move || plugins.command_detail(&plugin, &command)).await
+}
+
+#[tauri::command]
+pub async fn plugin_complete(shared: tauri::State<'_, Arc<crate::gui::Shared>>, plugin: String, command: String, param: String, value: String, params: Value) -> Result<Vec<Suggestion>, String> {
+	let plugins = shared.plugins.clone();
+	blocking(move || plugins.complete(&plugin, &command, &param, &value, params)).await
+}
+
+#[tauri::command]
+pub async fn plugin_prepare(shared: tauri::State<'_, Arc<crate::gui::Shared>>, plugin: String, command: String, params: Value) -> Result<PreparedInvocation, String> {
+	let plugins = shared.plugins.clone();
+	blocking(move || plugins.prepare(&plugin, &command, params)).await
+}
+
+#[tauri::command]
+pub async fn plugin_run(shared: tauri::State<'_, Arc<crate::gui::Shared>>, token: String, confirmation: Option<String>) -> Result<bool, String> {
+	let plugins = shared.plugins.clone();
+	blocking(move || plugins.run(&token, confirmation.as_deref()).map(|_| true)).await
+}
+
+#[tauri::command]
+pub async fn plugin_query(shared: tauri::State<'_, Arc<crate::gui::Shared>>, query: String, plugin: Option<String>, source: Option<String>) -> Result<Vec<SourceResults>, String> {
+	let plugins = shared.plugins.clone();
+	blocking(move || Ok(plugins.query(&query, plugin.as_deref().zip(source.as_deref())))).await
+}
+
+#[tauri::command]
+pub async fn plugin_open(shared: tauri::State<'_, Arc<crate::gui::Shared>>, plugin: String, source: String, result: String) -> Result<bool, String> {
+	let plugins = shared.plugins.clone();
+	blocking(move || Ok(plugins.open(&plugin, &source, &result))).await
+}
 
 #[cfg(all(test, windows))]
 mod tests {
@@ -724,7 +1059,7 @@ mod tests {
 	use std::sync::mpsc;
 	use std::time::Duration;
 
-	use halo_core::plugin::{Manifest, ERROR_DENIED};
+	use halo_core::plugin::{Manifest, Risk, ERROR_DENIED};
 	use serde_json::json;
 
 	use super::{commit, host_call, plugin_dir, prepare, remove, Plugins, Registry};
@@ -794,6 +1129,27 @@ mod tests {
 			}
 		}
 		assert!(noticed && counted);
+		let catalog = plugins.catalog();
+		assert_eq!(catalog[0].commands.len(), 3);
+		assert_eq!(catalog[0].sources[0].keyword, "hello");
+		assert_eq!(plugins.command_detail("dev.claudehalo.hello", "greet").unwrap().params[0].name, "name");
+		let suggestions = plugins.complete("dev.claudehalo.hello", "greet", "name", "gr", json!({})).unwrap();
+		assert_eq!(suggestions[0].value, "Grace");
+		assert!(plugins.prepare("dev.claudehalo.hello", "greet", json!({})).is_err());
+		let greet = plugins.prepare("dev.claudehalo.hello", "greet", json!({ "name": "Ada" })).unwrap();
+		assert_eq!(greet.risk, Risk::Medium);
+		assert_eq!(serde_json::to_value(&greet.preview.as_ref().unwrap().summary).unwrap()["params"]["name"], "Ada");
+		plugins.run(&greet.token, None).unwrap();
+		assert!(plugins.run(&greet.token, None).is_err());
+		let greeted = (0..4).any(|_| matches!(receiver.recv_timeout(Duration::from_secs(10)), Ok(Input::PluginNotice { notice, .. }) if notice["title"]["params"]["name"] == "Ada"));
+		assert!(greeted);
+		let forget = plugins.prepare("dev.claudehalo.hello", "forget", json!({})).unwrap();
+		assert_eq!(forget.preview.as_ref().unwrap().confirm.as_deref(), Some("forget"));
+		assert!(plugins.run(&forget.token, Some("yes")).is_err());
+		let results = plugins.query("bon", None);
+		assert_eq!(results[0].results[0].id, "bonjour");
+		assert_eq!(plugins.query("o", Some(("dev.claudehalo.hello", "greetings")))[0].results.len(), 7);
+		assert!(plugins.query("o", None)[0].results.len() <= 3);
 		plugins.broadcast("shutdown", json!({}));
 		std::thread::sleep(Duration::from_millis(500));
 		assert!(remove("dev.claudehalo.hello").unwrap());

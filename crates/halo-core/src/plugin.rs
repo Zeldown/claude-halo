@@ -6,7 +6,8 @@ use serde_json::{json, Value};
 
 use crate::model::Urgency;
 
-pub const API_VERSION: u32 = 1;
+pub const API_VERSION: u32 = 2;
+pub const SUPPORTED_APIS: [u32; 2] = [1, 2];
 pub const MANIFEST_FILE: &str = "halo-plugin.json";
 pub const DEFAULT_MEMORY_MB: u32 = 64;
 pub const MAX_MEMORY_MB: u32 = 256;
@@ -14,6 +15,14 @@ pub const MAX_ITEMS: usize = 16;
 pub const MAX_ROWS: usize = 8;
 pub const MAX_ACTIONS: usize = 3;
 pub const MAX_TEXT: usize = 160;
+pub const MAX_COMMANDS: usize = 32;
+pub const MAX_SOURCES: usize = 8;
+pub const MAX_PARAMS: usize = 8;
+pub const MAX_CHOICES: usize = 50;
+pub const MAX_SUGGESTIONS: usize = 20;
+pub const MAX_RESULTS: usize = 50;
+pub const MIXED_RESULTS: usize = 3;
+pub const MAX_VALUE: usize = 1000;
 
 pub const ICONS: [&str; 11] = ["spinner", "check", "question", "warn", "shield", "chat", "plan", "pause", "dot", "download", "clock"];
 pub const TONES: [&str; 5] = ["neutral", "accent", "success", "warning", "danger"];
@@ -54,6 +63,58 @@ pub struct Manifest {
 	pub priority: i32,
 	#[serde(default)]
 	pub locales: BTreeMap<String, String>,
+	#[serde(default)]
+	pub activation: Option<Activation>,
+	#[serde(default)]
+	pub contributes: Contributes,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Activation {
+	Startup,
+	OnDemand,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Risk {
+	Read,
+	#[default]
+	Medium,
+	High,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Contributes {
+	pub commands: Vec<CommandSpec>,
+	pub sources: Vec<SourceSpec>,
+}
+
+impl Contributes {
+	pub fn is_empty(&self) -> bool {
+		self.commands.is_empty() && self.sources.is_empty()
+	}
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommandSpec {
+	pub id: String,
+	pub title: Text,
+	#[serde(default)]
+	pub subtitle: Option<Text>,
+	#[serde(default)]
+	pub risk: Risk,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceSpec {
+	pub id: String,
+	pub title: Text,
+	pub keyword: String,
 }
 
 fn default_urgency() -> Urgency {
@@ -76,6 +137,7 @@ pub enum ManifestError {
 	InvalidCommand(String),
 	MemoryTooHigh(u32),
 	InvalidLocale(String),
+	InvalidContribution(String),
 }
 
 impl Manifest {
@@ -86,7 +148,7 @@ impl Manifest {
 	}
 
 	pub fn validate(&self) -> Result<(), ManifestError> {
-		if self.api != API_VERSION {
+		if !SUPPORTED_APIS.contains(&self.api) {
 			return Err(ManifestError::UnsupportedApi(self.api));
 		}
 		let segments: Vec<&str> = self.id.split('.').collect();
@@ -127,7 +189,53 @@ impl Manifest {
 				return Err(ManifestError::InvalidLocale(language.clone()));
 			}
 		}
+		self.validate_contributes()
+	}
+
+	fn validate_contributes(&self) -> Result<(), ManifestError> {
+		let contributes = &self.contributes;
+		let invalid = |name: &str| Err(ManifestError::InvalidContribution(name.to_owned()));
+		if self.api < 2 && (!contributes.is_empty() || self.activation.is_some()) {
+			return invalid("api");
+		}
+		if contributes.commands.len() > MAX_COMMANDS || contributes.sources.len() > MAX_SOURCES {
+			return invalid("count");
+		}
+		let mut ids: Vec<&str> = Vec::new();
+		for command in &contributes.commands {
+			if !is_name(&command.id, 32) || ids.contains(&command.id.as_str()) || command.title.clone().clipped(MAX_TEXT).is_none() {
+				return invalid(&command.id);
+			}
+			ids.push(&command.id);
+		}
+		let mut keywords: Vec<&str> = Vec::new();
+		ids.clear();
+		for source in &contributes.sources {
+			let keyword_valid = (1..=16).contains(&source.keyword.len()) && source.keyword.chars().all(|character| character.is_ascii_lowercase() || character.is_ascii_digit());
+			if !is_name(&source.id, 32) || ids.contains(&source.id.as_str()) || !keyword_valid || keywords.contains(&source.keyword.as_str()) {
+				return invalid(&source.id);
+			}
+			ids.push(&source.id);
+			keywords.push(&source.keyword);
+		}
 		Ok(())
+	}
+
+	pub fn activation(&self) -> Activation {
+		self.activation.unwrap_or(if self.api < 2 { Activation::Startup } else { Activation::OnDemand })
+	}
+
+	pub fn command(&self, id: &str) -> Option<&CommandSpec> {
+		self.contributes.commands.iter().find(|command| command.id == id)
+	}
+
+	pub fn source(&self, id: &str) -> Option<&SourceSpec> {
+		self.contributes.sources.iter().find(|source| source.id == id)
+	}
+
+	pub fn contributes_more(&self, previous: &Contributes) -> bool {
+		self.contributes.commands.iter().any(|command| previous.commands.iter().find(|before| before.id == command.id).is_none_or(|before| command.risk > before.risk))
+			|| self.contributes.sources.iter().any(|source| !previous.sources.iter().any(|before| before.id == source.id))
 	}
 
 	pub fn memory_mb(&self) -> u32 {
@@ -374,6 +482,171 @@ pub fn sanitize_all(manifest: &Manifest, items: Vec<Item>) -> Vec<Item> {
 		.collect()
 }
 
+fn is_name(value: &str, max: usize) -> bool {
+	(1..=max).contains(&value.len()) && value.chars().all(|character| character.is_ascii_alphanumeric() || character == '-' || character == '_')
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ParamKind {
+	#[default]
+	Text,
+	Choice,
+	Number,
+	Toggle,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Choice {
+	pub value: String,
+	pub title: Text,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Param {
+	pub name: String,
+	pub title: Text,
+	#[serde(default, rename = "type")]
+	pub kind: ParamKind,
+	#[serde(default)]
+	pub required: bool,
+	#[serde(default)]
+	pub complete: bool,
+	#[serde(default)]
+	pub placeholder: Option<Text>,
+	#[serde(default)]
+	pub choices: Vec<Choice>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommandDetail {
+	pub id: String,
+	#[serde(default)]
+	pub params: Vec<Param>,
+}
+
+pub fn sanitize_commands(manifest: &Manifest, details: Vec<CommandDetail>) -> Vec<CommandDetail> {
+	let mut seen: Vec<String> = Vec::new();
+	details
+		.into_iter()
+		.filter(|detail| {
+			let fresh = manifest.command(&detail.id).is_some() && !seen.contains(&detail.id);
+			seen.push(detail.id.clone());
+			fresh
+		})
+		.map(|detail| {
+			let mut names: Vec<String> = Vec::new();
+			let params = detail
+				.params
+				.into_iter()
+				.filter(|param| {
+					let fresh = is_name(&param.name, 32) && !names.contains(&param.name);
+					names.push(param.name.clone());
+					fresh
+				})
+				.take(MAX_PARAMS)
+				.filter_map(|param| {
+					let choices: Vec<Choice> = param.choices.into_iter().take(MAX_CHOICES).filter_map(|choice| Some(Choice { title: choice.title.clipped(MAX_TEXT)?, value: crate::question::ellipsis(&choice.value, MAX_VALUE) })).collect();
+					if param.kind == ParamKind::Choice && choices.is_empty() {
+						return None;
+					}
+					Some(Param { title: param.title.clipped(48)?, placeholder: param.placeholder.and_then(|text| text.clipped(MAX_TEXT)), complete: param.complete && param.kind == ParamKind::Text, choices, ..param })
+				})
+				.collect();
+			CommandDetail { id: detail.id, params }
+		})
+		.collect()
+}
+
+pub fn params_valid(detail: &CommandDetail, values: &serde_json::Map<String, Value>) -> bool {
+	if values.keys().any(|name| !detail.params.iter().any(|param| &param.name == name)) {
+		return false;
+	}
+	detail.params.iter().all(|param| match values.get(&param.name) {
+		None | Some(Value::Null) => !param.required,
+		Some(Value::String(text)) if text.trim().is_empty() => !param.required && param.kind != ParamKind::Number,
+		Some(Value::String(text)) => text.chars().count() <= MAX_VALUE && match param.kind {
+			ParamKind::Text => true,
+			ParamKind::Choice => param.choices.iter().any(|choice| &choice.value == text),
+			ParamKind::Number => text.trim().parse::<f64>().is_ok_and(f64::is_finite),
+			ParamKind::Toggle => false,
+		},
+		Some(Value::Number(_)) => param.kind == ParamKind::Number,
+		Some(Value::Bool(_)) => param.kind == ParamKind::Toggle,
+		Some(_) => false,
+	})
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Suggestion {
+	pub value: String,
+	pub title: Text,
+	#[serde(default)]
+	pub subtitle: Option<Text>,
+	#[serde(default)]
+	pub icon: Option<String>,
+}
+
+pub fn sanitize_suggestions(list: Vec<Suggestion>) -> Vec<Suggestion> {
+	list.into_iter()
+		.filter(|suggestion| !suggestion.value.is_empty() && suggestion.value.chars().count() <= MAX_VALUE)
+		.take(MAX_SUGGESTIONS)
+		.filter_map(|suggestion| Some(Suggestion { title: suggestion.title.clipped(MAX_TEXT)?, subtitle: suggestion.subtitle.and_then(|text| text.clipped(MAX_TEXT)), icon: known(suggestion.icon, &ICONS), value: suggestion.value }))
+		.collect()
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceResult {
+	pub id: String,
+	pub title: Text,
+	#[serde(default)]
+	pub snippet: Option<Text>,
+	#[serde(default)]
+	pub meta: Option<Text>,
+	#[serde(default)]
+	pub icon: Option<String>,
+}
+
+pub fn sanitize_results(list: Vec<SourceResult>, limit: usize) -> Vec<SourceResult> {
+	let mut seen: Vec<String> = Vec::new();
+	list.into_iter()
+		.filter(|result| {
+			let fresh = (1..=256).contains(&result.id.len()) && !seen.contains(&result.id);
+			seen.push(result.id.clone());
+			fresh
+		})
+		.take(limit.min(MAX_RESULTS))
+		.filter_map(|result| Some(SourceResult { title: result.title.clipped(MAX_TEXT)?, snippet: result.snippet.and_then(|text| text.clipped(MAX_TEXT * 2)), meta: result.meta.and_then(|text| text.clipped(48)), icon: known(result.icon, &ICONS), id: result.id }))
+		.collect()
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Preview {
+	pub summary: Text,
+	#[serde(default)]
+	pub effect: Option<String>,
+	#[serde(default)]
+	pub confirm: Option<String>,
+}
+
+pub fn sanitize_preview(preview: Preview, fallback_confirm: &str) -> Option<Preview> {
+	let confirm = preview.confirm.map(|phrase| phrase.trim().to_owned()).filter(|phrase| (1..=40).contains(&phrase.chars().count()) && !phrase.contains('\n')).unwrap_or_else(|| fallback_confirm.to_owned());
+	Some(Preview { summary: preview.summary.clipped(MAX_TEXT * 3)?, effect: preview.effect.map(|effect| crate::question::ellipsis(&effect, 400)).filter(|effect| !effect.is_empty()), confirm: Some(confirm) })
+}
+
+pub fn confirmation_matches(risk: Risk, phrase: &str, typed: Option<&str>) -> bool {
+	match risk {
+		Risk::Read | Risk::Medium => true,
+		Risk::High => typed.is_some_and(|typed| typed.trim() == phrase),
+	}
+}
+
 pub fn request(id: u64, method: &str, params: Value) -> Value {
 	json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })
 }
@@ -401,7 +674,10 @@ pub fn plugins_dir(data: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
-	use super::{exec_allowed, glob_match, host_allowed, read_allowed, sanitize, sanitize_all, Item, Manifest, ManifestError, Permissions, MAX_ITEMS};
+	use super::{
+		confirmation_matches, exec_allowed, glob_match, host_allowed, params_valid, read_allowed, sanitize, sanitize_all, sanitize_commands, sanitize_preview, sanitize_results, sanitize_suggestions, Activation, CommandDetail, Item, Manifest, ManifestError, Permissions, Preview, Risk,
+		SourceResult, Suggestion, MAX_ITEMS,
+	};
 	use crate::model::Urgency;
 	use serde_json::json;
 	use std::path::Path;
@@ -448,7 +724,8 @@ mod tests {
 			}
 			Manifest::parse(&value.to_string())
 		};
-		assert_eq!(base(json!({ "api": 2 })), Err(ManifestError::UnsupportedApi(2)));
+		assert_eq!(base(json!({ "api": 3 })), Err(ManifestError::UnsupportedApi(3)));
+		assert!(matches!(base(json!({ "contributes": { "commands": [{ "id": "run", "title": "Run" }] } })), Err(ManifestError::InvalidContribution(_))));
 		assert!(matches!(base(json!({ "id": "Tasks" })), Err(ManifestError::InvalidId(_))));
 		assert!(matches!(base(json!({ "version": "one" })), Err(ManifestError::InvalidVersion(_))));
 		assert!(matches!(base(json!({ "entry": { "command": "../evil.exe" } })), Err(ManifestError::EntryOutsidePlugin(_))));
@@ -530,5 +807,107 @@ mod tests {
 		assert!(!manifest.widens(&manifest.permissions, manifest.max_urgency));
 		assert!(manifest.widens(&Permissions::default(), manifest.max_urgency));
 		assert!(manifest.widens(&manifest.permissions, Urgency::Working));
+	}
+
+	const V2: &str = r#"{
+		"api": 2,
+		"id": "dev.example.deploy",
+		"name": "Deploy",
+		"version": "2.0.0",
+		"entry": { "command": "deploy.exe" },
+		"contributes": {
+			"commands": [{ "id": "restart", "title": { "key": "command.restart" }, "risk": "high" }, { "id": "status", "title": "Status", "risk": "read" }, { "id": "scale", "title": "Scale" }],
+			"sources": [{ "id": "docs", "title": "Docs", "keyword": "doc" }]
+		}
+	}"#;
+
+	fn v2() -> Manifest {
+		Manifest::parse(V2).unwrap()
+	}
+
+	#[test]
+	fn api_two_declares_commands_and_sources() {
+		let manifest = v2();
+		assert_eq!(manifest.activation(), Activation::OnDemand);
+		assert_eq!(manifest.command("restart").unwrap().risk, Risk::High);
+		assert_eq!(manifest.command("scale").unwrap().risk, Risk::Medium);
+		assert_eq!(manifest.source("docs").unwrap().keyword, "doc");
+		assert_eq!(Manifest::parse(MANIFEST).unwrap().activation(), Activation::Startup);
+	}
+
+	#[test]
+	fn invalid_contributions_are_rejected() {
+		let with = |contributes: serde_json::Value| {
+			let mut value: serde_json::Value = serde_json::from_str(V2).unwrap();
+			value["contributes"] = contributes;
+			Manifest::parse(&value.to_string())
+		};
+		assert!(matches!(with(json!({ "commands": [{ "id": "a b", "title": "A" }] })), Err(ManifestError::InvalidContribution(_))));
+		assert!(matches!(with(json!({ "commands": [{ "id": "a", "title": "A" }, { "id": "a", "title": "B" }] })), Err(ManifestError::InvalidContribution(_))));
+		assert!(matches!(with(json!({ "sources": [{ "id": "s", "title": "S", "keyword": "Doc" }] })), Err(ManifestError::InvalidContribution(_))));
+		assert!(matches!(with(json!({ "sources": [{ "id": "s", "title": "S", "keyword": "d" }, { "id": "t", "title": "T", "keyword": "d" }] })), Err(ManifestError::InvalidContribution(_))));
+	}
+
+	#[test]
+	fn new_or_riskier_contributions_need_a_new_consent() {
+		let manifest = v2();
+		assert!(!manifest.contributes_more(&manifest.contributes));
+		let mut before = manifest.contributes.clone();
+		before.commands[2].risk = Risk::Read;
+		assert!(manifest.contributes_more(&before));
+		before = manifest.contributes.clone();
+		before.sources.clear();
+		assert!(manifest.contributes_more(&before));
+		before = manifest.contributes.clone();
+		before.commands.push(serde_json::from_value(json!({ "id": "gone", "title": "Gone" })).unwrap());
+		assert!(!manifest.contributes_more(&before));
+	}
+
+	#[test]
+	fn command_details_keep_only_declared_commands_and_clean_params() {
+		let details: Vec<CommandDetail> = serde_json::from_value(json!([
+			{ "id": "unknown", "params": [] },
+			{ "id": "scale", "params": [
+				{ "name": "service", "title": "Service", "required": true, "complete": true },
+				{ "name": "service", "title": "Twice" },
+				{ "name": "size", "title": "Size", "type": "choice", "choices": [{ "value": "s", "title": "Small" }] },
+				{ "name": "empty", "title": "Empty", "type": "choice" },
+				{ "name": "count", "title": "Count", "type": "number", "complete": true }
+			] }
+		]))
+		.unwrap();
+		let clean = sanitize_commands(&v2(), details);
+		assert_eq!(clean.len(), 1);
+		let names: Vec<&str> = clean[0].params.iter().map(|param| param.name.as_str()).collect();
+		assert_eq!(names, ["service", "size", "count"]);
+		assert!(!clean[0].params[2].complete);
+		let values = |value: serde_json::Value| value.as_object().unwrap().clone();
+		assert!(params_valid(&clean[0], &values(json!({ "service": "api", "size": "s", "count": "3" }))));
+		assert!(!params_valid(&clean[0], &values(json!({ "size": "s" }))));
+		assert!(!params_valid(&clean[0], &values(json!({ "service": "api", "size": "xl" }))));
+		assert!(!params_valid(&clean[0], &values(json!({ "service": "api", "count": "many" }))));
+		assert!(!params_valid(&clean[0], &values(json!({ "service": "api", "other": "x" }))));
+	}
+
+	#[test]
+	fn suggestions_results_and_previews_are_clamped() {
+		let suggestions: Vec<Suggestion> = (0..40).map(|index| serde_json::from_value(json!({ "value": format!("v{index}"), "title": "x".repeat(400), "icon": "rocket" })).unwrap()).collect();
+		let clean = sanitize_suggestions(suggestions);
+		assert_eq!(clean.len(), 20);
+		assert_eq!(clean[0].icon, None);
+		let results: Vec<SourceResult> = (0..10).map(|index| serde_json::from_value(json!({ "id": format!("r{}", index % 5), "title": "T", "icon": "check" })).unwrap()).collect();
+		assert_eq!(sanitize_results(results, 3).len(), 3);
+		let preview: Preview = serde_json::from_value(json!({ "summary": "Restart api", "effect": "systemctl restart api", "confirm": "  api  " })).unwrap();
+		assert_eq!(sanitize_preview(preview, "restart").unwrap().confirm.as_deref(), Some("api"));
+		let bare: Preview = serde_json::from_value(json!({ "summary": "Restart" })).unwrap();
+		assert_eq!(sanitize_preview(bare, "restart").unwrap().confirm.as_deref(), Some("restart"));
+	}
+
+	#[test]
+	fn high_risk_needs_the_typed_phrase() {
+		assert!(confirmation_matches(Risk::Medium, "api", None));
+		assert!(confirmation_matches(Risk::High, "api", Some(" api ")));
+		assert!(!confirmation_matches(Risk::High, "api", Some("API")));
+		assert!(!confirmation_matches(Risk::High, "api", None));
 	}
 }

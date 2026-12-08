@@ -4,14 +4,15 @@ What changes in each version of Claude Halo, for the people who use it. Versions
 
 ## 0.2.2 - 2026-12-08
 
-### Added
+### Improved
 
-- Plugin host.open & background host calls.
+- Plugins stay responsive while they wait for a slow command-line tool, and can run the many tools installed as .cmd or .bat scripts on Windows.
+- After you click a plugin command, action or result, the plugin can open a web page in your browser. It can never open one on its own.
 
 ### Fixed
 
-- Tooltips on cut plugin texts.
-- Bar row meta never shrinks to nothing.
+- In the launch bar, the details on the right of a row no longer disappear next to a long title.
+- Plugin titles and rows cut short in the island and the bar show their full text when you hover them.
 
 ## 0.2.1 - 2026-12-08
 

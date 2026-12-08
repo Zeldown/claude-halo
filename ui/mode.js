@@ -17,7 +17,8 @@
 		mini: { w: 0, h: 38, r: 19 },
 		claude: { w: 0, h: 38, r: 19 },
 		settings: { w: 600, h: 0, r: 28 },
-		voice: { w: 460, h: 38, r: 19 }
+		voice: { w: 460, h: 38, r: 19 },
+		voiceConfirm: { w: 540, h: 0, r: 28, bounce: true }
 	};
 
 	const RANK = ["blocking", "problem", "question", "working", "done", "idle"];

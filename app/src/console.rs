@@ -74,6 +74,10 @@ mod imp {
 		}
 
 		pub fn type_text(&self, text: &str, enter: bool) -> bool {
+			self.edit(0, text, enter)
+		}
+
+		pub fn edit(&self, erase: usize, text: &str, enter: bool) -> bool {
 			let mut records: Vec<INPUT_RECORD> = Vec::new();
 			let mut key = |code: u16, character: u16| {
 				for down in [1, 0] {
@@ -83,6 +87,9 @@ mod imp {
 					records.push(record);
 				}
 			};
+			for _ in 0..erase {
+				key(0x08, 8);
+			}
 			for unit in text.encode_utf16() {
 				key(0, unit);
 			}
@@ -134,9 +141,9 @@ pub fn probe(pid: u32) -> i32 {
 }
 
 #[cfg(windows)]
-pub fn insert(pid: u32, text: &str, enter: bool) -> i32 {
+pub fn insert(pid: u32, erase: usize, text: &str, enter: bool) -> i32 {
 	match imp::Attached::to(pid) {
-		Some(console) if console.type_text(text, enter) => SENT,
+		Some(console) if console.edit(erase, text, enter) => SENT,
 		_ => UNREACHABLE,
 	}
 }
@@ -187,7 +194,8 @@ pub fn run(arguments: &[String]) -> i32 {
 	};
 	let text = arguments.iter().position(|argument| argument == "--text").and_then(|index| arguments.get(index + 1)).and_then(|encoded| base64::Engine::decode(&base64::engine::general_purpose::STANDARD, encoded).ok()).and_then(|bytes| String::from_utf8(bytes).ok());
 	if let Some(text) = text {
-		insert(pid, &text, arguments.iter().any(|argument| argument == "--enter"))
+		let erase = arguments.iter().position(|argument| argument == "--erase").and_then(|index| arguments.get(index + 1)).and_then(|count| count.parse().ok()).unwrap_or(0);
+		insert(pid, erase, &text, arguments.iter().any(|argument| argument == "--enter"))
 	} else if arguments.iter().any(|argument| argument == "--probe") {
 		probe(pid)
 	} else if arguments.iter().any(|argument| argument == "--off") {
@@ -203,7 +211,7 @@ pub fn probe(_pid: u32) -> i32 {
 }
 
 #[cfg(not(windows))]
-pub fn insert(_pid: u32, _text: &str, _enter: bool) -> i32 {
+pub fn insert(_pid: u32, _erase: usize, _text: &str, _enter: bool) -> i32 {
 	UNREACHABLE
 }
 
@@ -328,7 +336,7 @@ mod tests {
 	fn dictated_text_is_inserted_without_sending_and_blocks_remote_control() {
 		let claude = PathBuf::from(std::env::var("HALO_CLAUDE").expect("HALO_CLAUDE"));
 		let session = start(&claude);
-		assert_eq!(insert(session.pid, "hello draft", false), SENT);
+		assert_eq!(insert(session.pid, 0, "hello draft", false), SENT);
 		thread::sleep(Duration::from_secs(1));
 		assert_eq!(enable(session.pid), DRAFT);
 		thread::sleep(Duration::from_secs(2));
@@ -336,11 +344,7 @@ mod tests {
 		assert!(screen.contains("hello draft"));
 		assert!(!screen.contains("/remote-control"));
 		assert_eq!(bridge(session.pid), Some(false));
-		let console = imp::Attached::to(session.pid).unwrap();
-		for _ in 0.."hello draft".len() {
-			console.press(0x08, 8);
-		}
-		drop(console);
+		assert_eq!(insert(session.pid, "hello draft".len(), "", false), SENT);
 		thread::sleep(Duration::from_secs(6));
 		assert_eq!(enable(session.pid), SENT);
 		assert!(wait_bridge(session.pid, true));

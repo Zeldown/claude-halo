@@ -28,7 +28,14 @@ pub struct Voice {
 	recording: Mutex<Option<Recording>>,
 	engine: Mutex<Option<Engine>>,
 	spare: Mutex<Option<Child>>,
+	pending: Mutex<Option<Pending>>,
 	next: AtomicU64,
+}
+
+struct Pending {
+	pid: u32,
+	inserted: String,
+	raw: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -195,6 +202,7 @@ struct Engine {
 struct Update {
 	state: &'static str,
 	target: &'static str,
+	raw: String,
 	levels: Vec<f32>,
 	text: String,
 	reason: Option<&'static str>,
@@ -284,7 +292,7 @@ fn hide(command: &mut Command) {
 fn hide(_command: &mut Command) {}
 
 fn emit(app: &AppHandle, target: &'static str, state: &'static str, levels: Vec<f32>, text: &str, reason: Option<&'static str>) {
-	let _ = app.emit(EVENT, Update { state, target, levels, text: text.to_owned(), reason });
+	let _ = app.emit(EVENT, Update { state, target, raw: String::new(), levels, text: text.to_owned(), reason });
 }
 
 fn levels(samples: &[f32], rate: u32) -> Vec<f32> {
@@ -440,34 +448,74 @@ pub fn pressed(app: &AppHandle) {
 fn foreground_session(app: &AppHandle) -> Option<u32> {
 	let shared = app.state::<Arc<crate::gui::Shared>>();
 	let latest = shared.latest.lock().ok()?;
-	let sessions = &latest.as_ref()?.snapshot.sessions;
-	sessions.iter().filter(|session| !session.ended && session.wsl.is_none()).filter_map(|session| session.pid.map(|pid| (pid, session.since))).filter(|(pid, _)| native::in_foreground(*pid)).max_by_key(|(_, since)| *since).map(|(pid, _)| pid)
+	let sessions: Vec<_> = latest.as_ref()?.snapshot.sessions.iter().filter(|session| !session.ended).collect();
+	let windows = sessions.iter().filter(|session| session.wsl.is_none()).filter_map(|session| session.pid.map(|pid| (pid, session.since))).filter(|(pid, _)| native::in_foreground(*pid)).max_by_key(|(_, since)| *since).map(|(pid, _)| pid);
+	if windows.is_some() {
+		return windows;
+	}
+	let linux = sessions.iter().filter(|session| session.wsl.is_some()).count();
+	let hosts = native::foreground_processes_named("wsl.exe");
+	(linux == 1 && hosts.len() == 1).then(|| hosts[0])
+}
+
+fn send_keys(pid: u32, erase: usize, text: &str, enter: bool) -> bool {
+	let Ok(exe) = std::env::current_exe() else {
+		return false;
+	};
+	let mut command = Command::new(exe);
+	command.args(["console-send", "--pid", &pid.to_string(), "--erase", &erase.to_string(), "--text", &base64::engine::general_purpose::STANDARD.encode(text)]);
+	if enter {
+		command.arg("--enter");
+	}
+	hide(&mut command);
+	command.status().ok().and_then(|status| status.code()) == Some(crate::console::SENT)
 }
 
 fn deliver(app: &AppHandle, session: Option<u32>, raw: String) {
 	emit(app, "terminal", "transcribing", Vec::new(), &raw, Some("correcting"));
+	let send = SEND.is_match(&raw);
+	let raw = SEND.replace(&raw, "").trim().to_owned();
 	let correction = correct(app, raw.clone());
-	let chosen = if correction.skipped.is_some() || correction.rephrased { raw } else { correction.text };
-	let send = SEND.is_match(&chosen);
-	let text = SEND.replace(&chosen, "").trim().to_owned();
-	let inserted = session.is_some_and(|pid| {
-		let Ok(exe) = std::env::current_exe() else {
-			return false;
-		};
-		let mut command = Command::new(exe);
-		command.args(["console-send", "--pid", &pid.to_string(), "--text", &base64::engine::general_purpose::STANDARD.encode(format!("{text} "))]);
-		if send {
-			command.arg("--enter");
-		}
-		hide(&mut command);
-		command.status().ok().and_then(|status| status.code()) == Some(crate::console::SENT)
-	});
-	if inserted {
-		emit(app, "terminal", "done", Vec::new(), &text, Some(if send { "sent" } else { "inserted" }));
-	} else {
-		native::set_clipboard(&text);
-		emit(app, "terminal", "done", Vec::new(), &text, Some("copied"));
+	let corrected = SEND.replace(&correction.text, "").trim().to_owned();
+	let chosen = if correction.skipped.is_some() || correction.rephrased || corrected.is_empty() { raw.clone() } else { corrected };
+	let inserted = format!("{chosen} ");
+	let Some(pid) = session.filter(|pid| send_keys(*pid, 0, &inserted, false)) else {
+		native::set_clipboard(&chosen);
+		emit(app, "terminal", "done", Vec::new(), &chosen, Some("copied"));
+		return;
+	};
+	if !send {
+		emit(app, "terminal", "done", Vec::new(), &chosen, Some("inserted"));
+		return;
 	}
+	let voice = app.state::<Arc<Voice>>();
+	if let Ok(mut pending) = voice.pending.lock() {
+		*pending = Some(Pending { pid, inserted, raw: raw.clone() });
+	}
+	let _ = app.emit(EVENT, Update { state: "confirm", target: "terminal", raw, levels: Vec::new(), text: chosen, reason: None });
+}
+
+#[tauri::command]
+pub fn voice_send(app: AppHandle, choice: String) -> bool {
+	let voice = app.state::<Arc<Voice>>();
+	let Some(pending) = voice.pending.lock().ok().and_then(|mut pending| pending.take()) else {
+		return false;
+	};
+	let sent = match choice.as_str() {
+		"corrected" => send_keys(pending.pid, 0, "", true),
+		"raw" => send_keys(pending.pid, pending.inserted.encode_utf16().count(), &pending.raw, true),
+		_ => true,
+	};
+	if !sent {
+		native::set_clipboard(if choice == "raw" { &pending.raw } else { pending.inserted.trim_end() });
+	}
+	let reason = match (choice.as_str(), sent) {
+		("cancel", _) => "kept",
+		(_, true) => "sent",
+		(_, false) => "copied",
+	};
+	emit(&app, "terminal", "done", Vec::new(), if choice == "raw" { &pending.raw } else { pending.inserted.trim_end() }, Some(reason));
+	sent
 }
 
 fn transcribe(voice: &Voice, samples: &[f32], rate: u32) -> Option<String> {

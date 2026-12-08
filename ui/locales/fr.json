@@ -521,6 +521,12 @@
 		"inserted": "Dans la session",
 		"sent": "Envoyé",
 		"copied": "Copié : terminal inaccessible",
-		"correcting": "Correction…"
+		"correcting": "Correction…",
+		"confirmTitle": "Envoyer ce message ?",
+		"corrected": "corrigé par Claude",
+		"keep": "Garder sans envoyer",
+		"sendRaw": "Envoyer le texte dicté",
+		"send": "Envoyer",
+		"kept": "Gardé dans l'invite"
 	}
 }

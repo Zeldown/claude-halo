@@ -340,7 +340,7 @@
 		if (!voice) {
 			return false;
 		}
-		return voice.state === "listening" || voice.state === "transcribing" || nowMs() - voice.at < 5000;
+		return voice.state === "listening" || voice.state === "transcribing" || voice.state === "confirm" || nowMs() - voice.at < 5000;
 	}
 
 	function voiceText(voice) {
@@ -359,10 +359,48 @@
 		const bars = (voice.levels && voice.levels.length ? voice.levels : new Array(28).fill(0)).map((level) => "<i style=\"transform: scaleY(" + Math.max(0.12, level).toFixed(3) + ");\"></i>").join("");
 		const tone = voice.state === "unavailable" ? " warn" : voice.state === "done" ? " done" : voice.text ? "" : " dim";
 		const text = voiceText(voice);
-		const labels = { inserted: "voice.inserted", sent: "voice.sent", copied: "voice.copied", correcting: "voice.correcting" };
+		const labels = { inserted: "voice.inserted", sent: "voice.sent", copied: "voice.copied", correcting: "voice.correcting", kept: "voice.kept" };
 		const label = labels[voice.reason] ? "<span class=\"meta keep voice-label" + (voice.reason === "copied" ? " warn" : "") + "\">" + escape(t(labels[voice.reason])) + "</span>" : "";
 		const wave = voice.state === "done" || voice.state === "unavailable" || voice.reason === "correcting" ? "" : "<span class=\"wave\" aria-hidden=\"true\">" + bars + "</span>";
 		return "<div class=\"row pill voice " + voice.state + "\"><span class=\"mic\">" + ICONS.mic(live) + "</span>" + wave + "<span class=\"voice-text grow" + tone + "\" title=\"" + escape(text) + "\">" + escape(text) + "</span>" + label + "</div>";
+	}
+
+	function diffWords(before, after) {
+		const left = before.split(/\s+/).filter(Boolean);
+		const right = after.split(/\s+/).filter(Boolean);
+		const key = (word) => word.toLowerCase().replace(/[.,!?;:]+$/, "");
+		const table = Array.from({ length: left.length + 1 }, () => new Array(right.length + 1).fill(0));
+		for (let row = left.length - 1; row >= 0; row--) {
+			for (let column = right.length - 1; column >= 0; column--) {
+				table[row][column] = key(left[row]) === key(right[column]) ? table[row + 1][column + 1] + 1 : Math.max(table[row + 1][column], table[row][column + 1]);
+			}
+		}
+		const parts = [];
+		let row = 0;
+		let column = 0;
+		while (row < left.length || column < right.length) {
+			if (row < left.length && column < right.length && key(left[row]) === key(right[column])) {
+				parts.push({ kind: "same", word: right[column] });
+				row++;
+				column++;
+			} else if (row < left.length && (column >= right.length || table[row + 1][column] >= table[row][column + 1])) {
+				parts.push({ kind: "removed", word: left[row++] });
+			} else {
+				parts.push({ kind: "added", word: right[column++] });
+			}
+		}
+		return parts;
+	}
+
+	function renderVoiceConfirm() {
+		const voice = ui.voice;
+		const changed = voice.raw && voice.raw.trim() !== voice.text.trim();
+		const diff = changed ? diffWords(voice.raw, voice.text).map((part) => "<span class=\"" + part.kind + "\">" + escape(part.word) + "</span>").join(" ") : escape(voice.text);
+		let html = "<div class=\"alert voice-confirm\"><div class=\"row head\"><span class=\"mic\">" + ICONS.mic(false) + "</span><span class=\"label\">" + escape(t("voice.confirmTitle")) + "</span>" + (changed ? "<span class=\"meta dim\">· " + escape(t("voice.corrected")) + "</span>" : "") + "</div><div class=\"question diff\" title=\"" + escape(voice.text) + "\">" + diff + "</div><div class=\"row actions\"><button class=\"btn ghost\" data-voice-send=\"cancel\">" + escape(t("voice.keep")) + "</button><span class=\"grow\"></span>";
+		if (changed) {
+			html += "<button class=\"btn\" data-voice-send=\"raw\" title=\"" + escape(voice.raw) + "\">" + escape(t("voice.sendRaw")) + "</button>";
+		}
+		return html + "<button class=\"btn primary\" data-voice-send=\"corrected\">" + escape(t("voice.send")) + "</button></div></div>";
 	}
 
 	function fitTail(element) {
@@ -1026,7 +1064,7 @@
 		return html + "</div></div>";
 	}
 
-	const RENDERERS = { compact: renderCompact, multi: renderMulti, done: renderDone, expanded: renderExpanded, permission: renderPermission, ask: renderAsk, notice: renderNotice, problem: renderProblem, game: renderGame, pluginAlert: renderPluginAlert, pluginNotice: renderPluginNotice, settings: renderSettings, voice: renderVoice, mini: renderMini, gamePrompt: renderGamePrompt, claude: renderClaude };
+	const RENDERERS = { compact: renderCompact, multi: renderMulti, done: renderDone, expanded: renderExpanded, permission: renderPermission, ask: renderAsk, notice: renderNotice, problem: renderProblem, game: renderGame, pluginAlert: renderPluginAlert, pluginNotice: renderPluginNotice, settings: renderSettings, voice: renderVoice, voiceConfirm: renderVoiceConfirm, mini: renderMini, gamePrompt: renderGamePrompt, claude: renderClaude };
 
 	function createLayer(current) {
 		const element = document.createElement("div");
@@ -1420,7 +1458,7 @@
 
 	function derive() {
 		if (voiceActive() && ui.surface !== "gameAlert") {
-			return { name: "voice" };
+			return { name: ui.voice.state === "confirm" ? "voiceConfirm" : "voice" };
 		}
 		if (ui.settings && snapshot && ui.surface === "island") {
 			return { name: "settings" };
@@ -1577,6 +1615,14 @@
 		const action = event.target.closest("[data-action]");
 		if (action) {
 			handleAction(action.dataset.action);
+			return;
+		}
+		const voiceSend = event.target.closest("[data-voice-send]");
+		if (voiceSend) {
+			const scope = voiceSend.closest(".voice-confirm");
+			const others = scope ? [...scope.querySelectorAll("[data-voice-send]")].filter((element) => element !== voiceSend) : [];
+			invoke("voice_send", { choice: voiceSend.dataset.voiceSend });
+			window.HaloMotion.confirm(voiceSend, others);
 			return;
 		}
 		const remote = event.target.closest("[data-remote]");

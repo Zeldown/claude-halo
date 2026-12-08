@@ -521,6 +521,12 @@
 		"inserted": "In the session",
 		"sent": "Sent",
 		"copied": "Copied: terminal unreachable",
-		"correcting": "Correcting…"
+		"correcting": "Correcting…",
+		"confirmTitle": "Send this message?",
+		"corrected": "corrected by Claude",
+		"keep": "Keep without sending",
+		"sendRaw": "Send the dictated text",
+		"send": "Send",
+		"kept": "Kept in the prompt"
 	}
 }

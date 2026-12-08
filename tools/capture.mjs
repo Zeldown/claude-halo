@@ -284,7 +284,23 @@ if (mode === "stills") {
 			await frame();
 		}
 	}
-	await evaluate("window.HaloIsland.voiceEvent(" + JSON.stringify({ state: "done", levels: [], text: "Ajoute un test pour le cas où la liste est vide, puis lance la suite.", reason: process.env.HALO_VOICE_TARGET === "terminal" ? "inserted" : null }) + "); true");
+	if (process.env.HALO_VOICE_SEND) {
+		await evaluate("window.HaloIsland.voiceEvent(" + JSON.stringify({ state: "confirm", target: "terminal", levels: [], raw: "ajoute un test pour le cas où la liste est vide puis lance la suite", text: "Ajoute un test pour le cas où la liste est vide, puis lance la suite.", reason: null }) + "); true");
+		for (let step = 0; step < 50; step++) {
+			await frame();
+		}
+		const point = JSON.parse(await evaluate("(() => { const box = document.querySelector('[data-voice-send=corrected]').getBoundingClientRect(); return JSON.stringify({ x: box.left + box.width / 2, y: box.top + box.height / 2 }); })()"));
+		await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: point.x, y: point.y });
+		for (let step = 0; step < 8; step++) {
+			await frame();
+		}
+		await send("Input.dispatchMouseEvent", { type: "mousePressed", x: point.x, y: point.y, button: "left", clickCount: 1 });
+		await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: point.x, y: point.y, button: "left", clickCount: 1 });
+		for (let step = 0; step < 12; step++) {
+			await frame();
+		}
+	}
+	await evaluate("window.HaloIsland.voiceEvent(" + JSON.stringify({ state: "done", levels: [], text: "Ajoute un test pour le cas où la liste est vide, puis lance la suite.", reason: process.env.HALO_VOICE_SEND ? "sent" : process.env.HALO_VOICE_TARGET === "terminal" ? "inserted" : null }) + "); true");
 	for (let step = 0; step < 75; step++) {
 		await frame();
 	}

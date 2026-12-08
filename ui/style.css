@@ -157,3 +157,6 @@ body.demo.light #caption { color: rgba(0, 0, 0, 0.6); }
 .voice-label { flex: none; color: var(--green); }
 .voice-label.warn { color: var(--amber); }
 .pill.voice.transcribing .voice-label { color: var(--text-tertiary); }
+.voice-confirm .mic { display: inline-flex; color: var(--text-tertiary); }
+.voice-confirm .diff .added { color: var(--accent); text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 3px; }
+.voice-confirm .diff .removed { color: var(--text-tertiary); text-decoration: line-through; }

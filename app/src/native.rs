@@ -446,6 +446,38 @@ mod imp {
 		}
 	}
 
+	pub fn foreground_processes_named(executable: &str) -> Vec<u32> {
+		let mut owner = 0;
+		unsafe {
+			GetWindowThreadProcessId(GetForegroundWindow(), &mut owner);
+		}
+		if owner == 0 {
+			return Vec::new();
+		}
+		let mut matches = Vec::new();
+		unsafe {
+			let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+			if snapshot == INVALID_HANDLE_VALUE {
+				return Vec::new();
+			}
+			let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+			entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+			if Process32FirstW(snapshot, &mut entry) != 0 {
+				loop {
+					let length = entry.szExeFile.iter().position(|unit| *unit == 0).unwrap_or(entry.szExeFile.len());
+					if String::from_utf16_lossy(&entry.szExeFile[..length]).eq_ignore_ascii_case(executable) {
+						matches.push(entry.th32ProcessID);
+					}
+					if Process32NextW(snapshot, &mut entry) == 0 {
+						break;
+					}
+				}
+			}
+			CloseHandle(snapshot);
+		}
+		matches.into_iter().filter(|pid| ancestors(*pid).contains(&owner)).collect()
+	}
+
 	pub fn in_foreground(pid: u32) -> bool {
 		let mut owner = 0;
 		unsafe {
@@ -579,6 +611,10 @@ mod imp {
 		false
 	}
 
+	pub fn foreground_processes_named(_executable: &str) -> Vec<u32> {
+		Vec::new()
+	}
+
 	pub fn dictation_key_down() -> bool {
 		false
 	}
@@ -608,7 +644,7 @@ mod imp {
 	}
 }
 
-pub use imp::{activate, center_of, chime, clear_peek, dictation_key_down, in_foreground, set_dictation_hotkey, foreground_window, set_launcher_hotkey, focus_named, focus_process, fullscreen_on_primary, process_name, set_clipboard, open_url, parse_modifiers, parse_shortcut, prepare, set_answer_keys, set_hotkey, set_peek, set_keyboard, set_region, show, single_instance};
+pub use imp::{activate, center_of, chime, clear_peek, dictation_key_down, foreground_processes_named, in_foreground, set_dictation_hotkey, foreground_window, set_launcher_hotkey, focus_named, focus_process, fullscreen_on_primary, process_name, set_clipboard, open_url, parse_modifiers, parse_shortcut, prepare, set_answer_keys, set_hotkey, set_peek, set_keyboard, set_region, show, single_instance};
 
 pub fn listen(sink: impl Fn(NativeEvent) + Send + Sync + 'static) {
 	let _ = SINK.set(Box::new(sink));

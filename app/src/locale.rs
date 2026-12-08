@@ -25,6 +25,8 @@ pub struct Settings {
 	pub remote_auto: bool,
 	pub sounds: bool,
 	pub voice_vocabulary: Vec<String>,
+	pub voice_engine: String,
+	pub voice_correction: String,
 	pub remote_confirmed: bool,
 	pub wsl: Vec<WslInstall>,
 }
@@ -34,6 +36,22 @@ pub const DEFAULT_LAUNCHER_SHORTCUT: &str = "Alt+Space";
 pub const DEFAULT_ANSWER_MODIFIERS: &str = "Ctrl+Alt";
 
 impl Settings {
+	pub fn voice_engine(&self) -> &str {
+		if self.voice_engine == "whisper" {
+			"whisper"
+		} else {
+			"parakeet"
+		}
+	}
+
+	pub fn voice_correction(&self) -> &str {
+		match self.voice_correction.as_str() {
+			"auto" => "auto",
+			"off" => "off",
+			_ => "preview",
+		}
+	}
+
 	pub fn answer_modifiers(&self) -> &str {
 		if self.answer_modifiers.is_empty() {
 			DEFAULT_ANSWER_MODIFIERS

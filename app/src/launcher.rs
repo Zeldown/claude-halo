@@ -71,6 +71,7 @@ pub struct LauncherData {
 	shortcut: String,
 	remote_confirmed: bool,
 	sounds: bool,
+	voice_correction: String,
 	now: i64,
 }
 
@@ -290,7 +291,7 @@ pub fn launcher_data(launcher: State<'_, Arc<Launcher>>, shared: State<'_, Arc<S
 	}
 	let terminals = crate::terminals::detect();
 	let terminal = crate::terminals::chosen(&terminals, &locale::settings().terminal).map(|terminal| terminal.id).unwrap_or_default();
-	LauncherData { sessions, history, projects, claude: launcher.claude_info(), terminals, terminal, models: crate::ask::models(&questions), limit: tightest.map(|limit| limit.percent), limit_resets: tightest.and_then(|limit| limit.resets_at), shortcut: launcher.shortcut.lock().map(|shortcut| shortcut.clone()).unwrap_or_default(), remote_confirmed: locale::settings().remote_confirmed, sounds: locale::settings().sounds, now }
+	LauncherData { sessions, history, projects, claude: launcher.claude_info(), terminals, terminal, models: crate::ask::models(&questions), limit: tightest.map(|limit| limit.percent), limit_resets: tightest.and_then(|limit| limit.resets_at), shortcut: launcher.shortcut.lock().map(|shortcut| shortcut.clone()).unwrap_or_default(), remote_confirmed: locale::settings().remote_confirmed, sounds: locale::settings().sounds, voice_correction: locale::settings().voice_correction().to_owned(), now }
 }
 
 #[tauri::command]

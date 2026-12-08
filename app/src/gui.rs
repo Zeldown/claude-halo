@@ -220,6 +220,9 @@ struct SettingsInfo {
 	remote_auto: bool,
 	remote_confirmed: bool,
 	sounds: bool,
+	voice_engine: String,
+	voice_correction: String,
+	voice_vocabulary: Vec<String>,
 	terminal: String,
 	terminals: Vec<crate::terminals::TerminalInfo>,
 	plugins: Vec<PluginInfo>,
@@ -250,6 +253,9 @@ fn settings_report(shortcut_error: bool) -> SettingsInfo {
 		remote_auto: settings.remote_auto,
 		remote_confirmed: settings.remote_confirmed,
 		sounds: settings.sounds,
+		voice_engine: settings.voice_engine().to_owned(),
+		voice_correction: settings.voice_correction().to_owned(),
+		voice_vocabulary: settings.voice_vocabulary.clone(),
 		terminal: crate::terminals::chosen(&terminals, &settings.terminal).map(|terminal| terminal.id).unwrap_or_default(),
 		terminals,
 		plugins: plugins::Registry::load()
@@ -324,6 +330,19 @@ fn set_setting(app: AppHandle, shared: State<'_, Arc<Shared>>, key: String, valu
 		"gameSound" => settings.game_sound = flag,
 		"remoteAuto" => settings.remote_auto = flag,
 		"remoteConfirmed" => settings.remote_confirmed = flag,
+		"voiceEngine" => {
+			if let Some(engine) = value.as_str().filter(|engine| ["parakeet", "whisper"].contains(engine)) {
+				settings.voice_engine = engine.to_owned();
+			}
+		}
+		"voiceCorrection" => {
+			if let Some(mode) = value.as_str().filter(|mode| ["preview", "auto", "off"].contains(mode)) {
+				settings.voice_correction = mode.to_owned();
+			}
+		}
+		"voiceVocabulary" => {
+			settings.voice_vocabulary = value.as_str().unwrap_or_default().split([',', '\n']).map(str::trim).filter(|term| !term.is_empty()).take(200).map(str::to_owned).collect();
+		}
 		"sounds" => {
 			settings.sounds = flag;
 			let _ = app.emit("halo://sounds", flag);
@@ -455,7 +474,7 @@ pub fn run(demo: bool) -> i32 {
 	shared.game_follow_only.store(locale::settings().game_follow_only, Ordering::SeqCst);
 	let result = tauri::Builder::default()
 		.manage(shared.clone())
-		.invoke_handler(tauri::generate_handler![ready, shape, focus_session, answer, keyboard, locale_info, set_language, settings_info, set_setting, open_repository, answer_keys, peek_zone, plugin_action, plugin_locales, crate::launcher::launcher_data, crate::launcher::launcher_close, crate::launcher::launcher_run, crate::launcher::claude_status, crate::launcher::claude_help, crate::ask::ask_start, crate::ask::ask_send, crate::ask::ask_stop, crate::ask::ask_promote, crate::ask::ask_promote_command, crate::ask::ask_task, crate::ask::ask_task_command, crate::ask::ask_task_terminal, crate::voice::voice_correct, crate::voice::voice_send, crate::read::voice_read, crate::read::voice_read_choice, crate::read::voice_read_stop, crate::remote::remote_set, crate::remote::remote_cancel, crate::remote::remote_health])
+		.invoke_handler(tauri::generate_handler![ready, shape, focus_session, answer, keyboard, locale_info, set_language, settings_info, set_setting, open_repository, answer_keys, peek_zone, plugin_action, plugin_locales, crate::launcher::launcher_data, crate::launcher::launcher_close, crate::launcher::launcher_run, crate::launcher::claude_status, crate::launcher::claude_help, crate::ask::ask_start, crate::ask::ask_send, crate::ask::ask_stop, crate::ask::ask_promote, crate::ask::ask_promote_command, crate::ask::ask_task, crate::ask::ask_task_command, crate::ask::ask_task_terminal, crate::voice::voice_correct, crate::voice::voice_send, crate::read::voice_read, crate::read::voice_read_choice, crate::read::voice_read_stop, crate::models::voice_status, crate::models::voice_install, crate::remote::remote_set, crate::remote::remote_cancel, crate::remote::remote_health])
 		.setup(move |app| {
 			let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(if demo { "index.html?live-demo".into() } else { "index.html".into() }))
 				.title("Claude Halo")
@@ -481,6 +500,7 @@ pub fn run(demo: bool) -> i32 {
 			crate::remote::setup(app);
 			crate::voice::setup(app);
 			crate::read::setup(app);
+			crate::models::setup(app);
 			if let Some(handle) = hwnd(&window) {
 				crate::launcher::register_shortcut(app.handle(), handle);
 			}

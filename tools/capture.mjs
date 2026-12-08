@@ -420,6 +420,60 @@ if (mode === "stills") {
 		await frame();
 	}
 	console.log("frames", index);
+} else if (mode === "settings-voice") {
+	mkdirSync(output, { recursive: true });
+	for (const [name, components] of [["installed", null], ["missing", [{ id: "runtime", installed: false, size: 20494724, installing: false }, { id: "parakeet-v3", installed: false, size: 487211443, installing: false }, { id: "piper-fr", installed: false, size: 20914888, installing: false }, { id: "kokoro-en", installed: false, size: 103248205, installing: false }, { id: "whisper-turbo", installed: false, size: 1036613791, installing: false }]], ["downloading", [{ id: "runtime", installed: true, size: 20494724, installing: false }, { id: "parakeet-v3", installed: false, size: 487211443, installing: true }, { id: "piper-fr", installed: false, size: 20914888, installing: true }, { id: "kokoro-en", installed: false, size: 103248205, installing: true }, { id: "whisper-turbo", installed: false, size: 1036613791, installing: false }]]]) {
+		await open(page + "?state=settings&nocaption" + language, 900, 640, 2);
+		if (components) {
+			await evaluate("window.HaloIsland.setVoiceStatus(" + JSON.stringify(components) + "); true");
+		}
+		if (name === "downloading") {
+			await evaluate("window.HaloIsland.installEvent({ id: 'parakeet-v3', received: 213000000, total: 487211443, state: 'downloading' }); true");
+		}
+		await evaluate("new Promise((done) => setTimeout(done, 600))");
+		await evaluate("(() => { const body = document.querySelector('.settings-body'); const rows = [...body.querySelectorAll('.prop')]; const engine = rows.findIndex((entry) => entry.querySelector('[data-setting=voiceEngine]')); body.scrollTop += rows[engine - 1].getBoundingClientRect().top - body.getBoundingClientRect().top - 8; return true; })()");
+		await evaluate("new Promise((done) => setTimeout(done, 300))");
+		await shot(join(output, name + ".png"));
+	}
+} else if (mode === "install-video") {
+	const frames = join(output, "frames");
+	rmSync(frames, { recursive: true, force: true });
+	mkdirSync(frames, { recursive: true });
+	let index = 0;
+	const missing = [{ id: "runtime", installed: false, size: 20494724, installing: false }, { id: "parakeet-v3", installed: false, size: 487211443, installing: false }, { id: "piper-fr", installed: false, size: 20914888, installing: false }, { id: "kokoro-en", installed: false, size: 103248205, installing: false }, { id: "whisper-turbo", installed: false, size: 1036613791, installing: false }];
+	await open(page + "?state=settings&nocaption" + language, 900, 640, 1);
+	await evaluate("window.HaloIsland.setVoiceStatus(" + JSON.stringify(missing) + "); true");
+	await evaluate("new Promise((done) => setTimeout(done, 700))");
+	await evaluate("(() => { const body = document.querySelector('.settings-body'); const rows = [...body.querySelectorAll('.prop')]; const engine = rows.findIndex((entry) => entry.querySelector('[data-setting=voiceEngine]')); body.scrollTop += rows[engine - 1].getBoundingClientRect().top - body.getBoundingClientRect().top - 8; return true; })()");
+	const frame = async () => {
+		await evaluate("window.HaloIsland.advance(" + (1 / 30) + ")");
+		await shot(join(frames, String(index++).padStart(5, "0") + ".png"));
+	};
+	for (let step = 0; step < 20; step++) {
+		await frame();
+	}
+	const point = JSON.parse(await evaluate("(() => { const box = document.querySelector('[data-voice-install]').getBoundingClientRect(); return JSON.stringify({ x: box.left + box.width / 2, y: box.top + box.height / 2 }); })()"));
+	await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: point.x, y: point.y });
+	for (let step = 0; step < 10; step++) {
+		await frame();
+	}
+	await send("Input.dispatchMouseEvent", { type: "mousePressed", x: point.x, y: point.y, button: "left", clickCount: 1 });
+	await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: point.x, y: point.y, button: "left", clickCount: 1 });
+	await evaluate("window.HaloIsland.setVoiceStatus(" + JSON.stringify(missing.map((component) => Object.assign({}, component, { installing: component.id !== "whisper-turbo" }))) + "); true");
+	const total = 631869260;
+	for (let step = 0; step <= 60; step++) {
+		await evaluate("window.HaloIsland.installEvent(" + JSON.stringify({ id: "parakeet-v3", received: Math.round(total * step / 60), total, state: "downloading" }) + "); true");
+		await frame();
+	}
+	await evaluate("window.HaloIsland.installEvent({ id: 'kokoro-en', received: 1, total: 1, state: 'extracting' }); true");
+	for (let step = 0; step < 20; step++) {
+		await frame();
+	}
+	await evaluate("window.HaloIsland.setVoiceStatus(" + JSON.stringify(missing.map((component) => Object.assign({}, component, { installed: component.id !== "whisper-turbo" }))) + "); true");
+	for (let step = 0; step < 45; step++) {
+		await frame();
+	}
+	console.log("frames", index);
 } else if (mode === "calm") {
 	const frames = join(output, "frames");
 	rmSync(frames, { recursive: true, force: true });

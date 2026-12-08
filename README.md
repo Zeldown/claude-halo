@@ -32,6 +32,15 @@ Hovering the island expands it: account, 5-hour and 7-day usage, every session w
 - **Usage limits.** The 5-hour and weekly usage come from Claude Code's status line (Pro, Max and Ultra plans), shown as thin gauges with their reset time. An alert appears at 80% and at 95%, and when a limit is reached, with the time work resumes. Nothing is estimated: a value that is not known is not shown, and an old value says when it was measured. In full screen, only a reached limit is shown.
 - `Ctrl` `Alt` `Space` pins the expanded view.
 
+### Voice
+
+Dictation and reading run on your PC; nothing is sent online except the optional correction, which goes through your own `claude` command. Install the voice once from Settings (about 600 MB, downloaded from the official sherpa-onnx releases and checked against pinned SHA-256 digests).
+
+- `Ctrl` `Alt` `D` dictates: hold to talk, or tap to start and tap again to stop. With the launcher bar open, text goes into its field and you can keep typing; otherwise it goes into the Claude Code session of the terminal in front, at the prompt, without sending. End with "send" (or "envoie") to send, after a preview of the correction.
+- Recognition uses Parakeet TDT 0.6B v3 by default; Whisper large-v3 turbo is an option. Claude (Haiku) then fixes misheard technical terms using the session's own vocabulary (repository and file names, terms from its CLAUDE.md) plus your personal dictionary, and shows the change as a word diff.
+- `Ctrl` `Alt` `L` reads the last answer aloud (Piper in French, Kokoro in English); code blocks are announced, not read, and answers longer than two minutes offer a spoken summary.
+- The choice of engines and defaults comes from [a reproducible benchmark](docs/voice-benchmark.md) on public multi-speaker data and synthetic technical phrases.
+
 ### Remote Control
 
 Each session shows whether [Remote Control](https://code.claude.com/docs/en/remote-control) is on, read from the documented `CLAUDE_CODE_BRIDGE_SESSION_ID` variable. Sessions opened from the launcher bar can start with `--remote-control`.

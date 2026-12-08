@@ -441,13 +441,17 @@
 			return;
 		}
 		if (!result || result.skipped || !result.text || result.text.trim() === asked.raw) {
-			if (result && result.skipped && result.skipped !== "empty") {
+			if (result && result.skipped && result.skipped !== "empty" && result.skipped !== "off") {
 				toast(t({ limit: "bar.voice.skippedLimit", claude: "bar.voice.skippedClaude" }[result.skipped] || "bar.voice.skippedFailed"), "error");
 			}
 			finishCorrection(false);
 			return;
 		}
 		correction = Object.assign({}, asked, { state: "ready", text: result.text.trim(), rephrased: Boolean(result.rephrased) });
+		if (data.voiceCorrection === "auto" && !correction.rephrased) {
+			finishCorrection(true);
+			return;
+		}
 		render();
 	}
 

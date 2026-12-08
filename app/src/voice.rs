@@ -160,6 +160,9 @@ pub async fn voice_correct(app: AppHandle, text: String) -> Correction {
 }
 
 fn correct(app: &AppHandle, text: String) -> Correction {
+	if crate::locale::settings().voice_correction() == "off" {
+		return Correction { text, rephrased: false, skipped: Some("off") };
+	}
 	if text.trim().is_empty() {
 		return Correction { text, rephrased: false, skipped: Some("empty") };
 	}
@@ -250,7 +253,8 @@ impl Engine {
 	fn start(model: &Path) -> Option<Engine> {
 		let mut engine = Engine::spawn()?;
 		let threads = thread::available_parallelism().map(|count| count.get().clamp(2, 8)).unwrap_or(4);
-		let ready = engine.ask(json!({ "op": "asr", "kind": "parakeet", "model": model.display().to_string(), "threads": threads }), Duration::from_secs(60))?;
+		let kind = if model.ends_with("whisper-turbo") { "whisper" } else { "parakeet" };
+		let ready = engine.ask(json!({ "op": "asr", "kind": kind, "model": model.display().to_string(), "threads": threads }), Duration::from_secs(60))?;
 		ready.get("ready").and_then(Value::as_bool).unwrap_or(false).then_some(engine)
 	}
 
@@ -411,7 +415,8 @@ pub fn pressed(app: &AppHandle) {
 	} else {
 		"island"
 	};
-	let Some(model) = model_folder("parakeet-v3") else {
+	let whisper = crate::locale::settings().voice_engine() == "whisper" && crate::models::installed("whisper-turbo");
+	let Some(model) = (if whisper { Some(model_dir("whisper-turbo")) } else { model_folder("parakeet-v3") }) else {
 		emit(app, target, "unavailable", Vec::new(), "", Some("model"));
 		return;
 	};
@@ -490,6 +495,11 @@ fn deliver(app: &AppHandle, session: Option<u32>, raw: String) {
 	};
 	if !send {
 		emit(app, "terminal", "done", Vec::new(), &chosen, Some("inserted"));
+		return;
+	}
+	if crate::locale::settings().voice_correction() != "preview" || correction.skipped.is_some() {
+		let sent = send_keys(pid, 0, "", true);
+		emit(app, "terminal", "done", Vec::new(), &chosen, Some(if sent { "sent" } else { "copied" }));
 		return;
 	}
 	let voice = app.state::<Arc<Voice>>();

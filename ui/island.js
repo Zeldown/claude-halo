@@ -345,6 +345,50 @@
 		return voice.state === "listening" || voice.state === "transcribing" || voice.state === "confirm" || nowMs() - voice.at < 5000;
 	}
 
+	let voiceComponents = null;
+	let voiceProgress = null;
+	let voiceBatch = [];
+	let voiceError = false;
+
+	function loadVoiceStatus() {
+		const pending = tauri ? invoke("voice_status") : Promise.resolve(window.HaloDemo && window.HaloDemo.voiceStatus);
+		pending.then((components) => {
+			if (components) {
+				voiceComponents = components;
+				if (mode.name === "settings") {
+					refresh();
+				}
+			}
+		});
+	}
+
+	function batchPercent(progress) {
+		const position = voiceBatch.findIndex((entry) => entry.id === progress.id);
+		if (position < 0) {
+			return Math.min(100, Math.floor(progress.received / Math.max(1, progress.total) * 100));
+		}
+		const total = voiceBatch.reduce((sum, entry) => sum + entry.size, 0);
+		const done = voiceBatch.slice(0, position).reduce((sum, entry) => sum + entry.size, 0);
+		return Math.min(100, Math.floor((done + Math.min(progress.received, voiceBatch[position].size)) / Math.max(1, total) * 100));
+	}
+
+	function installEvent(progress) {
+		voiceProgress = progress;
+		voiceError = !["downloading", "extracting", "installed"].includes(progress.state);
+		if (progress.state === "downloading" || progress.state === "extracting") {
+			const layer = layers.find((entry) => entry.opacity.target === 1);
+			const status = layer && mode.name === "settings" ? layer.element.querySelector("[data-voice-status]") : null;
+			if (status) {
+				const percent = batchPercent(progress);
+				status.textContent = t(progress.state === "extracting" ? "preferences.voiceExtracting" : "preferences.voiceDownloading", { percent });
+			} else {
+				refresh();
+			}
+			return;
+		}
+		loadVoiceStatus();
+	}
+
 	function readActive() {
 		const read = ui.read;
 		if (!read) {
@@ -1093,6 +1137,18 @@
 		const terminal = terminals.find((entry) => entry.id === info.terminal) || terminals[0];
 		const next = terminals.length > 1 ? terminals[(terminals.indexOf(terminal) + 1) % terminals.length] : null;
 		html += property(t("preferences.terminal"), terminal ? "<button class=\"shortcut\" data-setting=\"terminal\" data-value=\"" + escape(JSON.stringify(next ? next.id : terminal.id)) + "\" title=\"" + escape(t("preferences.terminalNext")) + "\"><span class=\"meta\" style=\"color: var(--text);\">" + escape(terminal.name) + "</span></button>" : "<span class=\"meta dim\">" + escape(t("preferences.terminalNone")) + "</span>", t("preferences.terminalHint"));
+		const components = voiceComponents || [];
+		const base = components.filter((component) => ["runtime", "parakeet-v3", "piper-fr", "kokoro-en"].includes(component.id));
+		const baseInstalled = base.length > 0 && base.every((component) => component.installed);
+		const baseSize = base.filter((component) => !component.installed).reduce((total, component) => total + component.size, 0);
+		const installing = components.some((component) => component.installing);
+		const progress = voiceProgress && voiceProgress.state === "downloading" ? batchPercent(voiceProgress) : null;
+		const status = installing ? "<span class=\"meta\" data-voice-status style=\"color: var(--text);\">" + escape(t(voiceProgress && voiceProgress.state === "extracting" ? "preferences.voiceExtracting" : "preferences.voiceDownloading", { percent: progress === null ? 0 : progress })) + "</span>" : baseInstalled ? "<span class=\"meta\" style=\"color: var(--green);\">" + escape(t("preferences.voiceInstalled")) + "</span>" : "<button class=\"btn\" data-voice-install=\"base\">" + escape(t("preferences.voiceInstall", { size: Math.round(baseSize / 1048576) })) + "</button>";
+		html += property(t("preferences.voice"), status, t(voiceError ? "preferences.voiceError" : "preferences.voiceHint"));
+		const whisper = components.find((component) => component.id === "whisper-turbo");
+		html += property(t("preferences.voiceEngine"), segmented("voiceEngine", [["parakeet", t("preferences.voiceParakeet")], ["whisper", t("preferences.voiceWhisper")]], info.voiceEngine || "parakeet"), t(info.voiceEngine === "whisper" && whisper && !whisper.installed ? "preferences.voiceWhisperMissing" : "preferences.voiceEngineHint", { size: whisper ? Math.round(whisper.size / 1048576) : 0 }));
+		html += property(t("preferences.voiceCorrection"), segmented("voiceCorrection", [["preview", t("preferences.voicePreview")], ["auto", t("preferences.voiceAuto")], ["off", t("preferences.voiceOff")]], info.voiceCorrection || "preview"), t("preferences.voiceCorrectionHint"));
+		html += property(t("preferences.voiceVocabulary"), "<input class=\"field\" data-vocabulary type=\"text\" spellcheck=\"false\" placeholder=\"" + escape(t("preferences.voiceVocabularyPlaceholder")) + "\" value=\"" + escape((info.voiceVocabulary || []).join(", ")) + "\">", t("preferences.voiceVocabularyHint"));
 		const remoteBroken = ui.remoteHealth === "registry" || ui.remoteHealth === "prompt";
 		html += property(t("preferences.remote"), toggle("remoteAuto", Boolean(info.remoteAuto) && !remoteBroken), t(remoteBroken ? "preferences.remoteBroken" : info.remoteAuto ? "preferences.remoteOn" : "preferences.remoteOff"), remoteBroken);
 		html += property(t("preferences.answerKeys"), segmented("answerModifiers", [["Ctrl+Alt", t("keys.ctrl") + " " + t("keys.alt")], ["Ctrl+Shift", t("keys.ctrl") + " " + t("keys.shift")], ["Alt+Shift", t("keys.alt") + " " + t("keys.shift")]], info.answerModifiers || "Ctrl+Alt"), t("preferences.answerKeysHint"));
@@ -1220,7 +1276,13 @@
 			}
 			active.html = html;
 			const before = measureMotion(active.element);
+			const scroller = active.element.querySelector(".settings-body");
+			const scrolled = scroller ? scroller.scrollTop : 0;
 			active.element.innerHTML = html;
+			const restored = active.element.querySelector(".settings-body");
+			if (restored) {
+				restored.scrollTop = scrolled;
+			}
 			playMotion(active.element, before);
 			animateTrees(active.element);
 			lockPhases(active.element);
@@ -1673,6 +1735,12 @@
 			invoke("voice_read_choice", { choice: readChoice.dataset.readChoice });
 			return;
 		}
+		if (event.target.closest("[data-voice-install]")) {
+			voiceError = false;
+			voiceBatch = (voiceComponents || []).filter((component) => ["runtime", "parakeet-v3", "piper-fr", "kokoro-en"].includes(component.id) && !component.installed).map((component) => ({ id: component.id, size: component.size }));
+			invoke("voice_install", { ids: voiceBatch.map((entry) => entry.id) }).then(loadVoiceStatus);
+			return;
+		}
 		const voiceSend = event.target.closest("[data-voice-send]");
 		if (voiceSend) {
 			const scope = voiceSend.closest(".voice-confirm");
@@ -1710,6 +1778,7 @@
 	}
 
 	function loadSettings() {
+		loadVoiceStatus();
 		invoke("settings_info").then((info) => {
 			if (info) {
 				settingsInfo = info;
@@ -1721,10 +1790,24 @@
 		});
 	}
 
+	island.addEventListener("change", (event) => {
+		const field = event.target.closest("[data-vocabulary]");
+		if (field) {
+			invoke("set_setting", { key: "voiceVocabulary", value: field.value }).then((info) => {
+				if (info) {
+					settingsInfo = info;
+				}
+			});
+		}
+	});
+
 	function changeSetting(element) {
 		const key = element.dataset.setting === "quiet" ? "quietUntil" : element.dataset.setting;
 		const parsed = JSON.parse(element.dataset.value);
 		const value = element.dataset.setting === "quiet" ? quietUntil(parsed) : element.dataset.setting === "gameFollowOnly" ? !parsed : parsed;
+		if (key === "voiceEngine" && value === "whisper" && voiceComponents && voiceComponents.some((component) => component.id === "whisper-turbo" && !component.installed)) {
+			invoke("voice_install", { ids: ["whisper-turbo"] }).then(loadVoiceStatus);
+		}
 		const call = key === "language" ? invoke("set_language", { language: value }).then((info) => info && applyLocale(info).then(() => invoke("settings_info"))) : invoke("set_setting", { key, value });
 		call.then((info) => {
 			if (info) {
@@ -1829,6 +1912,11 @@
 		update,
 		remoteEvent,
 		voiceEvent,
+		installEvent,
+		setVoiceStatus(components) {
+			voiceComponents = components;
+			refresh();
+		},
 		readEvent,
 		askRemote(sessionId) {
 			ui.remoteConfirm = sessionId;
@@ -1908,6 +1996,7 @@
 			loadSettings();
 			tauri.event.listen("halo://plugins", async () => applyLocale(await invoke("locale_info")));
 		} else {
+			loadVoiceStatus();
 			tr = await loadTranslator([params.get("lang"), navigator.language]);
 			settingsInfo = (window.HaloDemo && window.HaloDemo.settings) || null;
 			for (const [plugin, catalogs] of Object.entries((window.HaloDemo && window.HaloDemo.pluginLocales) || {})) {
@@ -1932,6 +2021,7 @@
 			tauri.event.listen("halo://remote", (event) => remoteEvent(event.payload));
 			tauri.event.listen("halo://voice", (event) => voiceEvent(event.payload));
 			tauri.event.listen("halo://read", (event) => readEvent(event.payload));
+			tauri.event.listen("halo://voice-install", (event) => installEvent(event.payload));
 			tauri.event.listen("halo://remote-health", (event) => {
 				ui.remoteHealth = event.payload;
 				refresh();

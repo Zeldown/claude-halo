@@ -11,7 +11,7 @@ What changes in each version of Claude Halo, for the people who use it. Versions
 - Every shortcut can be changed, with a warning when a combination is already taken.
 - An icon in the notification area to open the bar, pause notifications, reach plugins, settings and updates, or quit.
 - You can choose which claude command Halo uses.
-- Plugins can add commands and results to the launch bar. A command that changes something always asks for your confirmation first.
+- Plugins can add commands and results to the launch bar. Their views show tables, lists, forms and logs right in the bar. A command or action that changes something always asks for your confirmation first.
 
 ### Improved
 

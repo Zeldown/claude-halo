@@ -63,6 +63,8 @@ pub struct LauncherData {
 	history: Vec<HistoryEntry>,
 	projects: Vec<String>,
 	claude: ClaudeInfo,
+	terminals: Vec<crate::terminals::TerminalInfo>,
+	terminal: String,
 	models: Vec<crate::ask::ModelInfo>,
 	limit: Option<f64>,
 	limit_resets: Option<i64>,
@@ -279,7 +281,9 @@ pub fn launcher_data(launcher: State<'_, Arc<Launcher>>, shared: State<'_, Arc<S
 			projects.push(cwd);
 		}
 	}
-	LauncherData { sessions, history, projects, claude: launcher.claude_info(), models: crate::ask::models(&questions), limit: tightest.map(|limit| limit.percent), limit_resets: tightest.and_then(|limit| limit.resets_at), shortcut: launcher.shortcut.lock().map(|shortcut| shortcut.clone()).unwrap_or_default(), now }
+	let terminals = crate::terminals::detect();
+	let terminal = crate::terminals::chosen(&terminals, &locale::settings().terminal).map(|terminal| terminal.id).unwrap_or_default();
+	LauncherData { sessions, history, projects, claude: launcher.claude_info(), terminals, terminal, models: crate::ask::models(&questions), limit: tightest.map(|limit| limit.percent), limit_resets: tightest.and_then(|limit| limit.resets_at), shortcut: launcher.shortcut.lock().map(|shortcut| shortcut.clone()).unwrap_or_default(), now }
 }
 
 #[tauri::command]
@@ -294,8 +298,8 @@ pub fn claude_help(launcher: State<'_, Arc<Launcher>>) -> bool {
 			native::open_url(INSTALL_DOCS);
 			true
 		}
-		"signedOut" => open_terminal_with(None, &[]),
-		"outdated" => open_terminal_with(None, &["update"]),
+		"signedOut" => open_in_terminal(None, &[]),
+		"outdated" => open_in_terminal(None, &["update"]),
 		_ => false,
 	}
 }
@@ -314,7 +318,7 @@ pub fn launcher_run(app: AppHandle, shared: State<'_, Arc<Shared>>, action: Stri
 			(Some(id), Some(folder)) => resume_in_terminal(&id, &folder),
 			_ => false,
 		},
-		"signIn" => open_terminal_with(None, &[]),
+		"signIn" => open_in_terminal(None, &[]),
 		"islandSettings" => app.emit_to(gui::LABEL, "halo://open-settings", ()).is_ok(),
 		"pinIsland" => app.emit_to(gui::LABEL, "halo://pin", ()).is_ok(),
 		"pauseHour" => gui::pause_notifications(&app, now_ms() + 3_600_000),
@@ -333,24 +337,14 @@ fn open_folder(folder: &str) -> bool {
 	Path::new(folder).is_dir() && Command::new("explorer.exe").arg(folder).spawn().is_ok()
 }
 
-fn terminal() -> Option<PathBuf> {
-	let windows_terminal = PathBuf::from(std::env::var("LOCALAPPDATA").ok()?).join("Microsoft").join("WindowsApps").join("wt.exe");
-	windows_terminal.is_file().then_some(windows_terminal)
-}
-
-pub fn open_terminal_with(folder: Option<&str>, claude_arguments: &[&str]) -> bool {
-	let Some(claude) = claude_path() else {
-		return false;
-	};
-	let directory = folder.map(PathBuf::from).filter(|path| path.is_dir()).unwrap_or_else(halo_core::wire::home_dir);
-	match terminal() {
-		Some(terminal) => Command::new(terminal).arg("-d").arg(&directory).arg(&claude).args(claude_arguments).spawn().is_ok(),
-		None => Command::new("conhost.exe").arg(&claude).args(claude_arguments).current_dir(&directory).spawn().is_ok(),
-	}
+fn open_in_terminal(folder: Option<&str>, claude_arguments: &[&str]) -> bool {
+	let home = halo_core::wire::home_dir().display().to_string();
+	let owned: Vec<String> = claude_arguments.iter().map(|argument| (*argument).to_owned()).collect();
+	crate::terminals::open(&locale::settings().terminal, folder.unwrap_or(&home), &owned)
 }
 
 fn resume_in_terminal(session_id: &str, folder: &str) -> bool {
-	session_id.chars().all(|character| character.is_ascii_hexdigit() || character == '-') && open_terminal_with(Some(folder), &["--resume", session_id])
+	session_id.chars().all(|character| character.is_ascii_hexdigit() || character == '-') && open_in_terminal(Some(folder), &["--resume", session_id])
 }
 
 #[cfg(test)]

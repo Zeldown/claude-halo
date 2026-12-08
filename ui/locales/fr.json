@@ -353,7 +353,8 @@
 		},
 		"key": {
 			"ctrl": "Ctrl",
-			"esc": "Échap"
+			"esc": "Échap",
+			"tab": "Tab"
 		},
 		"claude": {
 			"missing": "Claude Code n'est pas installé : installe-le pour reprendre tes sessions.",
@@ -417,7 +418,10 @@
 			"mode": "permissions",
 			"open": "ouvrir dans le terminal",
 			"noFolder": "Aucun projet connu : ouvre d'abord une session Claude Code dans ton dossier.",
-			"done": "Session ouverte dans le terminal"
+			"done": "Session ouverte dans le terminal",
+			"terminal": "Terminal",
+			"noTerminal": "Aucun terminal trouvé",
+			"copy": "Copier la commande"
 		},
 		"mode": {
 			"manual": "Manuel",

@@ -277,11 +277,19 @@ pub fn promote_arguments(session: &str, mode: &str, choice: &Choice) -> Option<V
 }
 
 #[tauri::command]
-pub fn ask_promote(app: AppHandle, questions: State<'_, Arc<Questions>>, id: u64, folder: String, mode: String) -> bool {
+pub fn ask_promote_command(questions: State<'_, Arc<Questions>>, id: u64, folder: String, mode: String, terminal: String) -> Option<String> {
+	let (session, choice) = questions.sessions.lock().ok().and_then(|sessions| sessions.get(&id).cloned())?;
+	let arguments = promote_arguments(&session, &mode, &choice)?;
+	let terminals = crate::terminals::detect();
+	crate::terminals::copy_command(crate::terminals::chosen(&terminals, &terminal).as_ref(), &folder, &arguments)
+}
+
+#[tauri::command]
+pub fn ask_promote(app: AppHandle, questions: State<'_, Arc<Questions>>, id: u64, folder: String, mode: String, terminal: String) -> bool {
 	let Some((session, choice)) = questions.sessions.lock().ok().and_then(|sessions| sessions.get(&id).cloned()) else {
 		return false;
 	};
-	if !std::path::Path::new(&folder).is_dir() {
+	if !std::path::Path::new(&folder).is_dir() && !matches!(halo_core::terminal::place_of(&folder), halo_core::terminal::Place::Wsl { .. }) {
 		return false;
 	}
 	let Some(arguments) = promote_arguments(&session, &mode, &choice) else {
@@ -290,9 +298,13 @@ pub fn ask_promote(app: AppHandle, questions: State<'_, Arc<Questions>>, id: u64
 	if let Some(mut conversation) = questions.conversations.lock().ok().and_then(|mut conversations| conversations.remove(&id)) {
 		let _ = conversation.child.kill();
 	}
-	let borrowed: Vec<&str> = arguments.iter().map(String::as_str).collect();
-	let opened = launcher::open_terminal_with(Some(&folder), &borrowed);
+	let opened = crate::terminals::open(&terminal, &folder, &arguments);
 	if opened {
+		let mut settings = crate::locale::settings();
+		if settings.terminal != terminal {
+			settings.terminal = terminal;
+			let _ = crate::locale::save(&settings);
+		}
 		launcher::hide(&app, false);
 	}
 	opened

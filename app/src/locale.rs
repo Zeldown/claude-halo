@@ -21,6 +21,7 @@ pub struct Settings {
 	pub hold_seconds: u32,
 	pub pin_shortcut: String,
 	pub launcher_shortcut: String,
+	pub terminal: String,
 	pub wsl: Vec<WslInstall>,
 }
 

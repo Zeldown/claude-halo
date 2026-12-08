@@ -11,6 +11,7 @@ mod native;
 mod platform;
 mod plugins;
 mod sandbox;
+mod terminals;
 
 use std::path::PathBuf;
 

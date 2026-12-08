@@ -8,6 +8,7 @@ pub mod plugin;
 pub mod presence;
 pub mod question;
 pub mod registry;
+pub mod terminal;
 pub mod time;
 pub mod transcript;
 pub mod usage;

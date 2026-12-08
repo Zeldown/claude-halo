@@ -28,6 +28,8 @@
 			{ value: "sonnet", displayName: "Sonnet 5.5", description: "Most efficient for simpler tasks", efforts: ["low", "medium", "high", "xhigh", "max"] },
 			{ value: "haiku", displayName: "Haiku 5.5", description: "Fastest for quick answers", efforts: ["low", "medium", "high"] }
 		],
+		terminals: [{ id: "wt", name: "Windows Terminal", shell: "powerShell" }, { id: "wt:Ubuntu", name: "Windows Terminal · Ubuntu", shell: "bash" }, { id: "pwsh", name: "PowerShell 7", shell: "powerShell" }, { id: "cmd", name: "cmd", shell: "cmd" }, { id: "gitbash", name: "Git Bash", shell: "bash" }],
+		terminal: "wt",
 		limit: 42,
 		limitResets: NOW + 7200000,
 		shortcut: "Alt+Space",

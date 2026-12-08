@@ -369,7 +369,8 @@
 		if (!conversation || !conversation.id) {
 			return;
 		}
-		state.promotion = { folder: 0, mode: 0 };
+		const terminals = data.terminals || [];
+		state.promotion = { folder: 0, mode: 0, terminal: Math.max(0, terminals.findIndex((entry) => entry.id === data.terminal)) };
 		state.picker = false;
 		render();
 	}
@@ -378,7 +379,8 @@
 		const folders = data.projects || [];
 		let html = "<div class=\"overlay promotion\" role=\"dialog\"><div class=\"head\">" + escape(t("bar.promote.title")) + "</div><div class=\"list\">";
 		html += folders.length ? folders.slice(0, 6).map((path, index) => "<div class=\"row" + (index === state.promotion.folder ? " selected" : "") + "\" data-folder-index=\"" + index + "\"><span class=\"ricon\">" + ICONS.folder() + "</span><span class=\"rtitle\">" + escape(folderName(path)) + "</span><span class=\"rsub\">" + escape(path) + "</span></div>").join("") : "<div class=\"empty-line\">" + escape(t("bar.promote.noFolder")) + "</div>";
-		html += "</div><div class=\"efforts\">" + MODES.map(([mode, label], index) => "<button class=\"" + (index === state.promotion.mode ? "on" : "") + "\" data-mode-index=\"" + index + "\">" + escape(t(label)) + "</button>").join("") + "</div>";
+		const terminal = (data.terminals || [])[state.promotion.terminal];
+		html += "</div><div class=\"terminal-row\"><span class=\"label\">" + escape(t("bar.promote.terminal")) + "</span><button class=\"chip\" data-terminal>" + ICONS.terminal() + "<span>" + escape(terminal ? terminal.name : t("bar.promote.noTerminal")) + "</span>" + keys([t("bar.key.tab")]) + "</button><span class=\"grow\"></span><button class=\"chip\" data-copy-command>" + ICONS.copy() + "<span>" + escape(t("bar.promote.copy")) + "</span></button></div><div class=\"efforts\">" + MODES.map(([mode, label], index) => "<button class=\"" + (index === state.promotion.mode ? "on" : "") + "\" data-mode-index=\"" + index + "\">" + escape(t(label)) + "</button>").join("") + "</div>";
 		return html + "<div class=\"hint\">" + keys(["↑", "↓"]) + "<span>" + escape(t("bar.promote.folder")) + "</span>" + keys(["←", "→"]) + "<span>" + escape(t("bar.promote.mode")) + "</span>" + keys(["↵"]) + "<span>" + escape(t("bar.promote.open")) + "</span></div></div>";
 	}
 
@@ -388,7 +390,8 @@
 			shake();
 			return;
 		}
-		invoke("ask_promote", { id: conversation.id, folder, mode: MODES[state.promotion.mode][0] }).then((done) => {
+		const terminal = (data.terminals || [])[state.promotion.terminal];
+		invoke("ask_promote", { id: conversation.id, folder, mode: MODES[state.promotion.mode][0], terminal: terminal ? terminal.id : "" }).then((done) => {
 			if (done) {
 				conversation.status = "promoted";
 				conversation.offer = null;
@@ -400,8 +403,31 @@
 		});
 	}
 
+	function copyPromotion() {
+		const folder = (data.projects || [])[state.promotion.folder];
+		const terminal = (data.terminals || [])[state.promotion.terminal];
+		if (!folder) {
+			shake();
+			return;
+		}
+		invoke("ask_promote_command", { id: conversation.id, folder, mode: MODES[state.promotion.mode][0], terminal: terminal ? terminal.id : "" }).then((command) => command ? copy(command) : shake());
+	}
+
+	function cycleTerminal() {
+		const count = (data.terminals || []).length;
+		if (count) {
+			state.promotion.terminal = (state.promotion.terminal + 1) % count;
+			render();
+		}
+	}
+
 	function promotionKey(event) {
 		const folders = Math.min(6, (data.projects || []).length);
+		if (event.key === "Tab") {
+			event.preventDefault();
+			cycleTerminal();
+			return true;
+		}
 		if ((event.key === "ArrowDown" || event.key === "ArrowUp") && folders) {
 			state.promotion.folder = (state.promotion.folder + (event.key === "ArrowDown" ? 1 : -1) + folders) % folders;
 		} else if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
@@ -775,6 +801,14 @@
 		}
 		if (event.target.closest("[data-promote]")) {
 			openPromotion();
+			return;
+		}
+		if (event.target.closest("[data-terminal]")) {
+			cycleTerminal();
+			return;
+		}
+		if (event.target.closest("[data-copy-command]")) {
+			copyPromotion();
 			return;
 		}
 		const folderRow = event.target.closest("[data-folder-index]");

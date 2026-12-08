@@ -1062,6 +1062,17 @@
 
 	let answerKeysOn = false;
 	let claudeInfo = (window.HaloDemo && window.HaloDemo.claude) || null;
+	let updateStatus = (window.HaloDemo && window.HaloDemo.updateStatus) || null;
+	const UPDATE_STATES = { idle: "preferences.updateState.idle", checking: "preferences.updateState.checking", upToDate: "preferences.updateState.upToDate", downloading: "preferences.updateState.downloading", ready: "preferences.updateState.ready", available: "preferences.updateState.available", error: "preferences.updateState.error" };
+
+	function updateRows(info) {
+		const status = updateStatus || { state: "idle", managed: false };
+		const busy = status.state === "checking" || status.state === "downloading";
+		const action = !status.managed ? "" : status.state === "ready" ? "<button class=\"btn\" data-action=\"updateInstall\">" + escape(t("preferences.updateRestart")) + "</button>" : status.state === "available" ? "<button class=\"btn\" data-action=\"updateInstall\">" + escape(t("preferences.updateInstall")) + "</button>" : "<button class=\"btn\" data-action=\"updateCheck\"" + (busy ? " disabled" : "") + ">" + escape(t("preferences.updateCheck")) + "</button>";
+		const hint = status.restored ? t("preferences.restored", { from: status.restored.from, to: status.restored.to }) : status.managed ? t(UPDATE_STATES[status.state] || "preferences.updateState.idle", { version: status.version || "" }) : t("preferences.updateState.unmanaged");
+		let html = property(t("preferences.updates"), segmented("updateMode", [["auto", t("preferences.updatesAuto")], ["manual", t("preferences.updatesManual")]], info.updateMode || "auto") + action, hint);
+		return html + property(t("preferences.channel"), segmented("updateChannel", [["stable", t("preferences.channelStable")], ["beta", t("preferences.channelBeta")]], info.updateChannel || "stable"), t("preferences.channelHint"));
+	}
 
 	function syncAnswerKeys(next) {
 		const wanted = Boolean(next.session && next.session.blocking && next.session.blocking.answerable && ["permission", "ask", "gamePrompt"].includes(next.name));
@@ -1127,6 +1138,7 @@
 		html += claudeRow();
 		html += property(t("preferences.language"), segmented("language", languageOptions, info.locale.setting || null), t("preferences.languageHint"));
 		html += property(t("preferences.startup"), toggle("startup", info.startup), t("preferences.startupHint"));
+		html += updateRows(info);
 		html += property(t("preferences.answers"), toggle("answers", info.answers), t(info.answers ? "preferences.answersOn" : "preferences.answersOff"));
 		html += property(t("preferences.hold"), info.answers ? segmented("holdSeconds", [30, 90, 180].map((seconds) => [seconds, duration(seconds * 1000)]), info.holdSeconds || 90) : "<span class=\"meta dim\">" + escape(duration((info.holdSeconds || 90) * 1000)) + "</span>", t(info.answers ? "preferences.holdHint" : "preferences.holdDisabled"), !info.answers);
 		html += property(t("preferences.quiet"), segmented("quiet", [["off", t("preferences.quietOff")], ["hour", t("preferences.quietHour")], ["tomorrow", t("preferences.quietTomorrow")], ["always", t("preferences.quietAlways")]], quiet), quiet === "off" || quiet === "always" ? t("preferences.quietHint") : t("preferences.quietUntil", { time: tr.moment(info.quietUntil, nowMs()) }));
@@ -1158,7 +1170,7 @@
 		const capturing = ui.capturingShortcut;
 		const combo = capturing ? "<span class=\"kbd capture\">" + escape(t("preferences.shortcutPress")) + "</span>" : shortcutKeys(info.pinShortcut || "Ctrl+Alt+Space");
 		html += property(t("preferences.shortcuts"), "<span class=\"meta\">" + escape(t("preferences.pinShortcut")) + "</span><button class=\"shortcut\" data-action=\"shortcut\" title=\"" + escape(t("preferences.shortcutChange")) + "\">" + combo + "</button>", t(info.shortcutError ? "preferences.shortcutTaken" : capturing ? "preferences.shortcutCapture" : "preferences.shortcutHint"));
-		html += property(t("preferences.about"), "<span class=\"meta\">" + escape(t("preferences.version", { version: info.version })) + "</span><span class=\"meta dim\">" + escape(t("preferences.license")) + "</span><button class=\"link\" data-action=\"repository\">" + escape(t("preferences.repository")) + "</button>");
+		html += property(t("preferences.about"), "<span class=\"meta\">" + escape(t("preferences.version", { version: info.version })) + "</span><span class=\"meta dim\">" + escape(t("preferences.license")) + "</span><button class=\"link\" data-action=\"repository\">" + escape(t("preferences.repository")) + "</button><button class=\"link\" data-action=\"welcome\">" + escape(t("preferences.welcome")) + "</button>");
 		return html + "</div></div>";
 	}
 
@@ -1844,6 +1856,14 @@
 			invoke("open_repository");
 			return;
 		}
+		if (action === "welcome") {
+			invoke("welcome_open");
+			return;
+		}
+		if (action === "updateCheck" || action === "updateInstall") {
+			invoke(action === "updateCheck" ? "update_check" : "update_install");
+			return;
+		}
 		if (action === "shortcut") {
 			ui.capturingShortcut = !ui.capturingShortcut;
 			setKeyboard(ui.capturingShortcut);
@@ -1994,6 +2014,14 @@
 				refresh();
 			});
 			loadSettings();
+			invoke("update_status").then((status) => {
+				updateStatus = status;
+				refresh();
+			});
+			tauri.event.listen("halo://update", (event) => {
+				updateStatus = event.payload;
+				refresh();
+			});
 			tauri.event.listen("halo://plugins", async () => applyLocale(await invoke("locale_info")));
 		} else {
 			loadVoiceStatus();

@@ -3,7 +3,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Map, Value};
-use similar::TextDiff;
+use serde::Serialize;
+use similar::{ChangeTag, TextDiff};
 
 use crate::hook::HookEvent;
 
@@ -14,6 +15,14 @@ pub struct Change {
 	pub path: PathBuf,
 	pub before: String,
 	pub after: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiffLine {
+	pub kind: &'static str,
+	pub number: Option<usize>,
+	pub text: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,6 +43,41 @@ impl Change {
 			.context_radius(3)
 			.header(&format!("{label} ({before})"), &format!("{label} ({after})"))
 			.to_string()
+	}
+
+	pub fn counts(&self) -> (usize, usize) {
+		let before = self.before.replace("\r\n", "\n");
+		let after = self.after.replace("\r\n", "\n");
+		let diff = TextDiff::from_lines(&before, &after);
+		diff.iter_all_changes().fold((0, 0), |(added, removed), change| match change.tag() {
+			ChangeTag::Insert => (added + 1, removed),
+			ChangeTag::Delete => (added, removed + 1),
+			ChangeTag::Equal => (added, removed),
+		})
+	}
+
+	pub fn lines(&self, context: usize) -> Vec<DiffLine> {
+		let before = self.before.replace("\r\n", "\n");
+		let after = self.after.replace("\r\n", "\n");
+		let diff = TextDiff::from_lines(&before, &after);
+		let mut lines = Vec::new();
+		for (index, group) in diff.grouped_ops(context).iter().enumerate() {
+			if index > 0 {
+				lines.push(DiffLine { kind: "gap", number: None, text: String::new() });
+			}
+			for operation in group {
+				for change in diff.iter_changes(operation) {
+					let kind = match change.tag() {
+						ChangeTag::Insert => "add",
+						ChangeTag::Delete => "del",
+						ChangeTag::Equal => "ctx",
+					};
+					let number = change.new_index().or(change.old_index()).map(|index| index + 1);
+					lines.push(DiffLine { kind, number, text: change.value().trim_end_matches('\n').to_owned() });
+				}
+			}
+		}
+		lines
 	}
 
 	pub fn apply(&self, stamp: &str) -> io::Result<Option<PathBuf>> {
@@ -252,7 +296,7 @@ pub fn is_installed(text: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-	use super::{hooks_disabled, is_installed, plan_install, plan_uninstall, wsl_config_dir, wsl_distro, wsl_path, Launcher};
+	use super::{hooks_disabled, Change, is_installed, plan_install, plan_uninstall, wsl_config_dir, wsl_distro, wsl_path, Launcher};
 	use serde_json::Value;
 	use std::path::Path;
 
@@ -374,5 +418,16 @@ mod tests {
 		let installed = plan_install(&path, &baseline, &Launcher::windows(Path::new(EXE)), true).unwrap();
 		let removed = plan_uninstall(&path, &installed.after).unwrap();
 		assert_eq!(removed.after, baseline);
+	}
+	#[test]
+	fn a_planned_change_counts_and_numbers_its_lines() {
+		let change = plan_install(Path::new("settings.json"), EXISTING, &Launcher::windows(Path::new(EXE)), true).unwrap();
+		let (added, removed) = change.counts();
+		assert!(added > 10);
+		assert_eq!(removed, change.lines(2).iter().filter(|line| line.kind == "del").count());
+		assert!(change.lines(2).iter().filter(|line| line.kind == "add").all(|line| line.number.is_some()));
+		let same = Change { path: "settings.json".into(), before: "{}".into(), after: "{}".into() };
+		assert_eq!(same.counts(), (0, 0));
+		assert!(same.lines(2).is_empty());
 	}
 }

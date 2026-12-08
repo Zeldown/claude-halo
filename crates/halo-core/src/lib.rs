@@ -12,6 +12,7 @@ pub mod terminal;
 pub mod time;
 pub mod transcript;
 pub mod undocumented;
+pub mod update;
 pub mod speech;
 pub mod usage;
 pub mod vocabulary;

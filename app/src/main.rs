@@ -17,6 +17,8 @@ mod voice;
 mod plugins;
 mod sandbox;
 mod terminals;
+mod updates;
+mod welcome;
 
 use std::path::PathBuf;
 
@@ -32,6 +34,7 @@ fn main() {
 		Some("hook") => cli::hook(flag("--wait")),
 		Some("tap") => cli::tap(),
 		Some("pin") => cli::toggle_pin(),
+		Some("ping") => cli::ping(),
 		Some("console-send") => console::run(&arguments[1..]),
 		Some("mcp") => {
 			let number = |name: &str| value(name).and_then(|number| number.to_str().and_then(|text| text.parse().ok()));
@@ -65,8 +68,9 @@ fn main() {
 			platform::attach_parent_console();
 			cli::collect()
 		}
-		None => gui::run(false),
-		Some("demo") => gui::run(true),
+		None => gui::run(false, false),
+		Some("welcome") => gui::run(false, true),
+		Some("demo") => gui::run(true, false),
 		_ => {
 			platform::attach_parent_console();
 			locale::warn("cli.usage", &[]);

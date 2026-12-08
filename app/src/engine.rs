@@ -191,6 +191,12 @@ impl Engine {
 		match envelope.kind {
 			EnvelopeKind::Statusline => self.model.apply_statusline(envelope.at, &config_dir, &envelope.payload),
 			EnvelopeKind::Control => {
+				if envelope.payload.get("ping").is_some() {
+					if let Some(responder) = responder {
+						let _ = responder.reply(&Reply { token: self.token.clone(), output: None });
+					}
+					return false;
+				}
 				if envelope.payload.get("reload").and_then(Value::as_str) == Some("plugins") {
 					self.reload_plugins.set(true);
 				}

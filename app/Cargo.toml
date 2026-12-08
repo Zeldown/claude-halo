@@ -13,6 +13,7 @@ sha2 = "0.10"
 ureq = { version = "2", default-features = false, features = ["tls"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }
 tauri = { version = "2", features = [] }
+tauri-plugin-updater = "2"
 cpal = "0.18"
 base64 = "0.22"
 regex-lite = "0.1"

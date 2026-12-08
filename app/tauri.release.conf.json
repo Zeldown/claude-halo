@@ -1,0 +1,12 @@
+{
+	"build": {
+		"beforeBuildCommand": {
+			"script": "node tools/sidecar.mjs",
+			"cwd": ".."
+		}
+	},
+	"bundle": {
+		"createUpdaterArtifacts": true,
+		"externalBin": ["binaries/claude-halo-voice"]
+	}
+}

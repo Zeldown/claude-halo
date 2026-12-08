@@ -7,7 +7,7 @@ const { Translator, flatten, isPlural, parameters, resolveLanguage } = require("
 const ROOT = path.join(__dirname, "..");
 const LOCALES = path.join(ROOT, "ui", "locales");
 const SOURCES = [
-	...["island.js", "demo.js", "mode.js", "i18n.js", "launcher.js", "launcher-demo.js"].map((name) => path.join(ROOT, "ui", name)),
+	...["island.js", "demo.js", "mode.js", "i18n.js", "launcher.js", "launcher-demo.js", "onboarding.js", "onboarding-demo.js"].map((name) => path.join(ROOT, "ui", name)),
 	...fs.readdirSync(path.join(ROOT, "app", "src")).map((name) => path.join(ROOT, "app", "src", name)),
 	...fs.readdirSync(path.join(ROOT, "crates", "halo-core", "src")).map((name) => path.join(ROOT, "crates", "halo-core", "src", name))
 ];

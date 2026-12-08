@@ -134,6 +134,10 @@ pub fn register_shortcut(app: &AppHandle, island: *mut c_void) {
 	};
 }
 
+pub fn active_shortcut(app: &AppHandle) -> String {
+	app.try_state::<Arc<Launcher>>().and_then(|launcher| launcher.shortcut.lock().ok().map(|shortcut| shortcut.clone())).unwrap_or_default()
+}
+
 pub fn toggle(app: &AppHandle, shared: &Shared) {
 	let launcher = app.state::<Arc<Launcher>>();
 	if launcher.open.load(Ordering::SeqCst) {
@@ -241,7 +245,7 @@ fn parse_version(text: &str) -> Option<(u32, u32, u32)> {
 	Some((parts.next()??, parts.next()??, parts.next()??))
 }
 
-fn detect_claude() -> ClaudeInfo {
+pub(crate) fn detect_claude() -> ClaudeInfo {
 	let Some(path) = claude_path() else {
 		return ClaudeInfo { state: "missing", version: None, path: None };
 	};
@@ -345,7 +349,7 @@ fn open_folder(folder: &str) -> bool {
 	Path::new(folder).is_dir() && Command::new("explorer.exe").arg(folder).spawn().is_ok()
 }
 
-fn open_in_terminal(folder: Option<&str>, claude_arguments: &[&str]) -> bool {
+pub(crate) fn open_in_terminal(folder: Option<&str>, claude_arguments: &[&str]) -> bool {
 	let home = halo_core::wire::home_dir().display().to_string();
 	let owned: Vec<String> = claude_arguments.iter().map(|argument| (*argument).to_owned()).collect();
 	crate::terminals::open(&locale::settings().terminal, folder.unwrap_or(&home), &owned)

@@ -223,6 +223,8 @@ struct SettingsInfo {
 	voice_engine: String,
 	voice_correction: String,
 	voice_vocabulary: Vec<String>,
+	update_mode: String,
+	update_channel: String,
 	terminal: String,
 	terminals: Vec<crate::terminals::TerminalInfo>,
 	plugins: Vec<PluginInfo>,
@@ -256,6 +258,8 @@ fn settings_report(shortcut_error: bool) -> SettingsInfo {
 		voice_engine: settings.voice_engine().to_owned(),
 		voice_correction: settings.voice_correction().to_owned(),
 		voice_vocabulary: settings.voice_vocabulary.clone(),
+		update_mode: if settings.update_mode == "manual" { "manual".to_owned() } else { "auto".to_owned() },
+		update_channel: halo_core::update::Channel::parse(&settings.update_channel).name().to_owned(),
 		terminal: crate::terminals::chosen(&terminals, &settings.terminal).map(|terminal| terminal.id).unwrap_or_default(),
 		terminals,
 		plugins: plugins::Registry::load()
@@ -328,6 +332,16 @@ fn set_setting(app: AppHandle, shared: State<'_, Arc<Shared>>, key: String, valu
 			wake_engine(&shared);
 		}
 		"gameSound" => settings.game_sound = flag,
+		"updateMode" => {
+			if let Some(mode) = value.as_str().filter(|mode| ["auto", "manual"].contains(mode)) {
+				settings.update_mode = if mode == "manual" { mode.to_owned() } else { String::new() };
+			}
+		}
+		"updateChannel" => {
+			if let Some(channel) = value.as_str().filter(|channel| ["stable", "beta"].contains(channel)) {
+				settings.update_channel = if channel == "beta" { channel.to_owned() } else { String::new() };
+			}
+		}
 		"remoteAuto" => settings.remote_auto = flag,
 		"remoteConfirmed" => settings.remote_confirmed = flag,
 		"voiceEngine" => {
@@ -466,15 +480,48 @@ fn send_engine(shared: &Shared, input: Input) {
 	}
 }
 
-pub fn run(demo: bool) -> i32 {
-	if !native::single_instance() {
+fn alone() -> bool {
+	if native::single_instance() {
+		return true;
+	}
+	if std::env::var_os("CLAUDE_HALO_RESTARTED").is_none() {
+		return false;
+	}
+	for _ in 0..50 {
+		thread::sleep(Duration::from_millis(100));
+		if native::single_instance() {
+			return true;
+		}
+	}
+	false
+}
+
+pub(crate) fn apply_choices(app: &AppHandle, shared: &Shared, answers: bool, game_follow_only: bool) {
+	shared.game_follow_only.store(game_follow_only, Ordering::SeqCst);
+	send_engine(shared, Input::SetAnswers(answers));
+	let _ = app.emit("halo://settings", &settings_report(false));
+	let _ = app.emit("halo://language", &locale_info());
+}
+
+#[tauri::command]
+async fn welcome_open(app: AppHandle) -> bool {
+	crate::welcome::open(&app).is_ok()
+}
+
+pub fn run(demo: bool, welcome: bool) -> i32 {
+	if !alone() {
 		return 0;
 	}
+	if !demo && !crate::updates::before_start() {
+		return 0;
+	}
+	let first_launch = !demo && (welcome || locale::first_launch());
 	let shared = Arc::new(Shared::default());
 	shared.game_follow_only.store(locale::settings().game_follow_only, Ordering::SeqCst);
 	let result = tauri::Builder::default()
 		.manage(shared.clone())
-		.invoke_handler(tauri::generate_handler![ready, shape, focus_session, answer, keyboard, locale_info, set_language, settings_info, set_setting, open_repository, answer_keys, peek_zone, plugin_action, plugin_locales, crate::launcher::launcher_data, crate::launcher::launcher_close, crate::launcher::launcher_run, crate::launcher::claude_status, crate::launcher::claude_help, crate::ask::ask_start, crate::ask::ask_send, crate::ask::ask_stop, crate::ask::ask_promote, crate::ask::ask_promote_command, crate::ask::ask_task, crate::ask::ask_task_command, crate::ask::ask_task_terminal, crate::voice::voice_correct, crate::voice::voice_send, crate::read::voice_read, crate::read::voice_read_choice, crate::read::voice_read_stop, crate::models::voice_status, crate::models::voice_install, crate::remote::remote_set, crate::remote::remote_cancel, crate::remote::remote_health])
+		.plugin(tauri_plugin_updater::Builder::new().build())
+		.invoke_handler(tauri::generate_handler![ready, shape, focus_session, answer, keyboard, locale_info, set_language, settings_info, set_setting, open_repository, answer_keys, peek_zone, plugin_action, plugin_locales, crate::launcher::launcher_data, crate::launcher::launcher_close, crate::launcher::launcher_run, crate::launcher::claude_status, crate::launcher::claude_help, crate::ask::ask_start, crate::ask::ask_send, crate::ask::ask_stop, crate::ask::ask_promote, crate::ask::ask_promote_command, crate::ask::ask_task, crate::ask::ask_task_command, crate::ask::ask_task_terminal, crate::voice::voice_correct, crate::voice::voice_send, crate::read::voice_read, crate::read::voice_read_choice, crate::read::voice_read_stop, crate::models::voice_status, crate::models::voice_install, crate::remote::remote_set, crate::remote::remote_cancel, crate::remote::remote_health, welcome_open, crate::welcome::welcome_state, crate::welcome::welcome_plan, crate::welcome::welcome_apply, crate::welcome::welcome_claude, crate::welcome::welcome_finish, crate::updates::update_status, crate::updates::update_check, crate::updates::update_install, crate::updates::update_dismiss_restored])
 		.setup(move |app| {
 			let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(if demo { "index.html?live-demo".into() } else { "index.html".into() }))
 				.title("Claude Halo")
@@ -501,8 +548,14 @@ pub fn run(demo: bool) -> i32 {
 			crate::voice::setup(app);
 			crate::read::setup(app);
 			crate::models::setup(app);
+			crate::updates::setup(app);
 			if let Some(handle) = hwnd(&window) {
 				crate::launcher::register_shortcut(app.handle(), handle);
+			}
+			if first_launch {
+				crate::welcome::open(app.handle())?;
+			} else if crate::updates::managed() {
+				thread::Builder::new().name("halo-repair".to_owned()).spawn(crate::welcome::repair)?;
 			}
 			let handle = app.handle().clone();
 			let events = shared.clone();
@@ -583,6 +636,7 @@ pub fn run(demo: bool) -> i32 {
 					locale::settings().answers,
 					move |sender| {
 						ready_shared.plugins.start(sender.clone(), locale::language());
+						crate::updates::mark_running();
 						if let Ok(mut engine) = ready_shared.engine.lock() {
 							*engine = Some(sender);
 						}

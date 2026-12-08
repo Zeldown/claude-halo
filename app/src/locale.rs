@@ -28,6 +28,8 @@ pub struct Settings {
 	pub voice_engine: String,
 	pub voice_correction: String,
 	pub remote_confirmed: bool,
+	pub update_mode: String,
+	pub update_channel: String,
 	pub wsl: Vec<WslInstall>,
 }
 
@@ -97,6 +99,10 @@ static CATALOG: OnceLock<RwLock<Catalog>> = OnceLock::new();
 fn settings_path() -> PathBuf {
 	let root = std::env::var("APPDATA").map(PathBuf::from).unwrap_or_else(|_| halo_core::wire::data_dir());
 	root.join("ClaudeHalo").join("settings.json")
+}
+
+pub fn first_launch() -> bool {
+	!settings_path().exists()
 }
 
 pub fn settings() -> Settings {

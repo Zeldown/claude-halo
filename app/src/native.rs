@@ -64,7 +64,14 @@ mod imp {
 	pub fn single_instance() -> bool {
 		let name = wide("Local\\ClaudeHalo.Instance");
 		let handle = unsafe { CreateMutexW(null_mut(), 0, name.as_ptr()) };
-		!handle.is_null() && unsafe { GetLastError() } != ERROR_ALREADY_EXISTS
+		if handle.is_null() {
+			return false;
+		}
+		if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
+			unsafe { CloseHandle(handle) };
+			return false;
+		}
+		true
 	}
 
 	unsafe extern "system" fn subclass(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM, _id: usize, _data: usize) -> LRESULT {

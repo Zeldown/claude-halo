@@ -227,7 +227,7 @@ pub fn wsl_installs() -> Vec<locale::WslInstall> {
 	installs
 }
 
-fn settings_changes(install: bool, exe: &Path, target: &Target) -> Vec<(Change, Option<String>)> {
+pub(crate) fn settings_changes(install: bool, exe: &Path, target: &Target) -> Vec<(Change, Option<String>)> {
 	let files: Vec<(PathBuf, Launcher)> = match &target.settings {
 		Some(file) => vec![(file.clone(), Launcher::windows(exe))],
 		None => config_dirs()
@@ -486,6 +486,26 @@ fn install_plugin(source: &str, expected: Option<&str>, assume_yes: bool) -> i32
 			locale::warn("extensions.invalid", &[("error", &error)]);
 			1
 		}
+	}
+}
+
+pub fn ping() -> i32 {
+	let (sender, receiver) = mpsc::channel();
+	let message = envelope(EnvelopeKind::Control, serde_json::json!({ "ping": true }), true);
+	thread::spawn(move || {
+		let mut result = wire::deliver(&wire::pipe_name(), &message);
+		for _ in 0..CONNECT_RETRIES {
+			if result.is_ok() {
+				break;
+			}
+			thread::sleep(Duration::from_millis(40));
+			result = wire::deliver(&wire::pipe_name(), &message);
+		}
+		let _ = sender.send(result);
+	});
+	match receiver.recv_timeout(DELIVERY_TIMEOUT) {
+		Ok(Ok(Some(_))) => 0,
+		_ => 1,
 	}
 }
 

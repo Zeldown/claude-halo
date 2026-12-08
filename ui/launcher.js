@@ -14,9 +14,12 @@
 	let state = fresh();
 	let conversation = null;
 	let choice = { model: null, effort: null };
+	let catalog = [];
+	let pluginResults = { query: null, list: [] };
+	const timers = { search: null, complete: null };
 
 	function fresh() {
-		return { query: "", prefix: null, selected: 0, panel: false, panelSelected: 0, recall: -1, view: "list", picker: false, pickerModel: 0, pickerEffort: 0, promotion: null };
+		return { query: "", prefix: null, selected: 0, panel: false, panelSelected: 0, recall: -1, view: "list", picker: false, pickerModel: 0, pickerEffort: 0, promotion: null, form: null, source: null };
 	}
 
 	const t = (key, values) => tr.t(key, values);
@@ -167,10 +170,13 @@
 		const query = state.query;
 		const filter = (items, limit) => items.filter((item) => matches(item, query)).sort((left, right) => rank(left, query) - rank(right, query)).slice(0, limit);
 		switch (PREFIXES[state.prefix]) {
-			case "commands": return [{ label: t("bar.group.commands"), items: filter(commands(), 50) }];
+			case "commands": return [{ label: t("bar.group.commands"), items: filter(commands().concat(pluginCommandItems()), 80) }];
 			case "projects": return [{ label: t("bar.group.projects"), items: filter(projectItems(), 50) }];
 			case "history": return [{ label: t("bar.group.sessions"), items: filter(sessionItems(), 50) }, { label: t("bar.group.history"), items: filter(historyItems(), 80) }];
-			case "help": return [{ label: t("bar.group.help"), items: helpItems() }];
+			case "help": return [{ label: t("bar.group.help"), items: helpItems().concat(sourceHelpItems()) }];
+		}
+		if (state.source) {
+			return resultGroups(50);
 		}
 		if (!query.trim()) {
 			return [
@@ -183,9 +189,10 @@
 		return [
 			{ label: t("bar.group.claude"), items: claudeItems(query) },
 			{ label: t("bar.group.sessions"), items: filter(sessionItems(), 5) },
+			...resultGroups(3),
 			{ label: t("bar.group.history"), items: filter(historyItems(), 6) },
 			{ label: t("bar.group.projects"), items: filter(projectItems(), 4) },
-			{ label: t("bar.group.commands"), items: filter(commands(), 4) }
+			{ label: t("bar.group.commands"), items: filter(commands().concat(pluginCommandItems()), 4) }
 		];
 	}
 
@@ -203,7 +210,7 @@
 		}
 		html += "<span class=\"rspace\"></span>";
 		if (item.meta) {
-			html += "<span class=\"racc\"><span class=\"" + (item.tone ? "status" : "meta") + "\"" + (item.tone ? " style=\"color: var(--" + item.tone + ")\"" : "") + ">" + escape(item.meta) + "</span></span>";
+			html += "<span class=\"racc\"><span class=\"" + (item.tone ? "status" : "meta") + "\"" + (item.tone ? " style=\"color: var(--" + item.tone + ")\"" : "") + " title=\"" + escape(item.meta) + "\">" + escape(item.meta) + "</span></span>";
 		}
 		return html + "</div>";
 	}
@@ -844,6 +851,371 @@
 		}
 	}
 
+	function ptext(plugin, text) {
+		if (text === null || text === undefined) {
+			return "";
+		}
+		if (typeof text === "string") {
+			return text;
+		}
+		return text.key ? t(plugin + ":" + text.key, text.params || {}) : "";
+	}
+
+	function pluginCommandItems() {
+		return catalog.flatMap((plugin) => plugin.commands.map((command) => ({
+			kind: "plugin",
+			icon: ICONS.command(),
+			title: ptext(plugin.id, command.title),
+			sub: [plugin.name, ptext(plugin.id, command.subtitle)].filter(Boolean).join(" · "),
+			primary: { label: t("bar.action.run"), run: () => openPluginCommand(plugin, command) },
+			more: []
+		})));
+	}
+
+	function sourceFor(keyword) {
+		for (const plugin of catalog) {
+			const source = plugin.sources.find((entry) => entry.keyword === keyword);
+			if (source) {
+				return { plugin: plugin.id, source: source.id, keyword, title: ptext(plugin.id, source.title) };
+			}
+		}
+		return null;
+	}
+
+	function sourceHelpItems() {
+		return catalog.flatMap((plugin) => plugin.sources.map((source) => ({ kind: "help", keycol: [source.keyword], title: ptext(plugin.id, source.title) + " · " + plugin.name, primary: { label: t("bar.action.use"), run: () => setSource(sourceFor(source.keyword)) }, more: [] })));
+	}
+
+	function currentSearch() {
+		return (state.source ? state.source.keyword + " " : "") + state.query.trim();
+	}
+
+	function resultGroups(limit) {
+		if (pluginResults.query !== currentSearch()) {
+			return [];
+		}
+		return pluginResults.list.map((entry) => {
+			const plugin = catalog.find((candidate) => candidate.id === entry.plugin) || { name: entry.plugin, sources: [] };
+			const source = plugin.sources.find((candidate) => candidate.id === entry.source);
+			return {
+				label: plugin.name + " · " + (source ? ptext(entry.plugin, source.title) : entry.source),
+				items: entry.results.slice(0, limit).map((result) => ({
+					kind: "result",
+					icon: (ICONS[result.icon] || ICONS.search)(),
+					title: ptext(entry.plugin, result.title),
+					sub: ptext(entry.plugin, result.snippet),
+					meta: ptext(entry.plugin, result.meta),
+					primary: { label: t("bar.plugin.open"), run: () => openResult(entry, result) },
+					more: []
+				}))
+			};
+		});
+	}
+
+	function searchPlugins() {
+		clearTimeout(timers.search);
+		const wanted = currentSearch();
+		const source = state.source;
+		if (state.prefix || !catalog.some((plugin) => plugin.sources.length) || (!source && !state.query.trim())) {
+			pluginResults = { query: null, list: [] };
+			return;
+		}
+		timers.search = setTimeout(() => {
+			invoke("plugin_query", { query: state.query.trim(), plugin: source ? source.plugin : null, source: source ? source.source : null }).then((list) => {
+				if (wanted === currentSearch()) {
+					pluginResults = { query: wanted, list: list || [] };
+					render();
+				}
+			});
+		}, 80);
+	}
+
+	function setSource(source) {
+		state.source = source;
+		state.prefix = null;
+		state.query = "";
+		state.selected = 0;
+		searchPlugins();
+		render();
+	}
+
+	function openResult(entry, result) {
+		invoke("plugin_open", { plugin: entry.plugin, source: entry.source, result: result.id }).then((done) => done ? close(true) : failPlugin());
+	}
+
+	function failPlugin() {
+		shake();
+		toast(t("bar.plugin.failed"), "error");
+	}
+
+	function openPluginCommand(plugin, command) {
+		const form = { plugin: plugin.id, pluginName: plugin.name, command: command.id, title: ptext(plugin.id, command.title), risk: command.risk, params: [], values: {}, field: 0, suggestions: [], suggestion: -1, stage: "loading", preview: null, token: null, typed: "" };
+		state.form = form;
+		state.panel = false;
+		state.picker = false;
+		render();
+		invoke("plugin_command", { plugin: plugin.id, command: command.id }).then((detail) => {
+			if (state.form !== form) {
+				return;
+			}
+			if (!detail) {
+				state.form = null;
+				render();
+				failPlugin();
+				return;
+			}
+			form.params = detail.params || [];
+			for (const param of form.params) {
+				form.values[param.name] = param.type === "toggle" ? false : param.type === "choice" ? param.choices[0].value : "";
+			}
+			if (form.params.length) {
+				form.stage = "form";
+				render();
+				requestCompletion();
+			} else {
+				preparePlugin();
+			}
+		});
+	}
+
+	function formValues(form) {
+		const values = {};
+		for (const param of form.params) {
+			const value = form.values[param.name];
+			if (value !== "" && value !== undefined && value !== null) {
+				values[param.name] = typeof value === "string" ? value.trim() : value;
+			}
+		}
+		return values;
+	}
+
+	function requestCompletion() {
+		clearTimeout(timers.complete);
+		const form = state.form;
+		const param = form && form.stage === "form" ? form.params[form.field] : null;
+		if (!param || !param.complete) {
+			if (form && form.suggestions.length) {
+				form.suggestions = [];
+				form.suggestion = -1;
+				renderSuggestions();
+			}
+			return;
+		}
+		const value = String(form.values[param.name] || "");
+		timers.complete = setTimeout(() => {
+			invoke("plugin_complete", { plugin: form.plugin, command: form.command, param: param.name, value, params: formValues(form) }).then((list) => {
+				if (state.form === form && form.params[form.field] === param && String(form.values[param.name] || "") === value) {
+					form.suggestions = list || [];
+					form.suggestion = -1;
+					renderSuggestions();
+				}
+			});
+		}, 80);
+	}
+
+	function suggestionsHtml(form) {
+		if (!form.suggestions.length) {
+			return "";
+		}
+		return "<div class=\"list suggestions\" role=\"listbox\">" + form.suggestions.map((suggestion, index) => "<div class=\"row" + (index === form.suggestion ? " selected" : "") + "\" role=\"option\" data-suggestion-index=\"" + index + "\"><span class=\"ricon\">" + (ICONS[suggestion.icon] || ICONS.search)() + "</span><span class=\"rtitle\">" + escape(ptext(form.plugin, suggestion.title)) + "</span>" + (suggestion.subtitle ? "<span class=\"rsub\">" + escape(ptext(form.plugin, suggestion.subtitle)) + "</span>" : "") + "</div>").join("") + "</div>";
+	}
+
+	function renderSuggestions() {
+		const holder = bar.querySelector(".plugin-form .suggest");
+		if (holder && state.form) {
+			holder.innerHTML = suggestionsHtml(state.form);
+		}
+	}
+
+	function fieldHtml(form, param, index) {
+		const active = index === form.field;
+		const value = form.values[param.name];
+		let control;
+		if (param.type === "choice") {
+			control = "<div class=\"efforts\">" + param.choices.map((choice) => "<button class=\"" + (choice.value === value ? "on" : "") + "\" data-choice=\"" + index + "\" data-value=\"" + escape(choice.value) + "\">" + escape(ptext(form.plugin, choice.title)) + "</button>").join("") + "</div>";
+		} else if (param.type === "toggle") {
+			control = "<button class=\"chip" + (value ? " on" : "") + "\" data-toggle=\"" + index + "\" aria-pressed=\"" + Boolean(value) + "\"><span>" + escape(t(value ? "bar.plugin.on" : "bar.plugin.off")) + "</span></button>";
+		} else {
+			control = "<input class=\"field-input\" data-field-index=\"" + index + "\" type=\"text\" spellcheck=\"false\" autocomplete=\"off\"" + (param.type === "number" ? " inputmode=\"decimal\"" : "") + " value=\"" + escape(value) + "\" placeholder=\"" + escape(ptext(form.plugin, param.placeholder)) + "\">";
+		}
+		return "<div class=\"field" + (active ? " active" : "") + "\" data-field=\"" + index + "\"><span class=\"flabel\">" + escape(ptext(form.plugin, param.title)) + (param.required ? "" : "<span class=\"optional\">" + escape(t("bar.plugin.optional")) + "</span>") + "</span>" + control + "</div>" + (active ? "<div class=\"suggest\">" + suggestionsHtml(form) + "</div>" : "");
+	}
+
+	function pluginHtml() {
+		const form = state.form;
+		let html = "<div class=\"overlay plugin-form " + form.stage + "\" role=\"dialog\"><div class=\"head\"><span class=\"title\">" + escape(form.title) + "</span><span class=\"from\">" + escape(form.pluginName) + "</span></div>";
+		if (form.stage === "loading") {
+			return html + "<div class=\"plugin-loading\">" + ICONS.spinner() + "<span>" + escape(t("bar.plugin.loading")) + "</span></div></div>";
+		}
+		if (form.stage === "preview") {
+			const preview = form.preview || {};
+			const blocked = form.risk === "high" && form.typed.trim() !== preview.confirm;
+			html += "<div class=\"plugin-preview\"><p class=\"summary\">" + escape(ptext(form.plugin, preview.summary)) + "</p>";
+			if (preview.effect) {
+				html += "<div class=\"effect\" title=\"" + escape(preview.effect) + "\">" + escape(preview.effect) + "</div>";
+			}
+			if (form.risk === "high") {
+				html += "<label class=\"phrase\"><span class=\"warn\">" + escape(t("bar.plugin.typePhrase", { phrase: preview.confirm })) + "</span><input id=\"plugin-phrase\" type=\"text\" spellcheck=\"false\" autocomplete=\"off\" value=\"" + escape(form.typed) + "\" aria-label=\"" + escape(t("bar.plugin.phraseLabel")) + "\"></label>";
+			} else {
+				html += "<p class=\"note\">" + escape(t("bar.plugin.checkThenEnter")) + "</p>";
+			}
+			return html + "</div><div class=\"buttons\"><button class=\"btn\" data-plugin-cancel>" + escape(t("bar.plugin.cancel")) + keys([t("bar.key.esc")]) + "</button><button class=\"btn primary\" data-plugin-confirm" + (blocked ? " disabled" : "") + ">" + escape(t("bar.plugin.confirm")) + keys(["↵"]) + "</button></div></div>";
+		}
+		html += "<div class=\"fields\">" + form.params.map((param, index) => fieldHtml(form, param, index)).join("") + "</div>";
+		return html + "<div class=\"hint\">" + keys([t("bar.key.tab")]) + "<span>" + escape(t("bar.plugin.nextField")) + "</span>" + keys(["↵"]) + "<span>" + escape(t("bar.plugin.continue")) + "</span>" + keys([t("bar.key.esc")]) + "<span>" + escape(t("bar.plugin.back")) + "</span></div></div>";
+	}
+
+	function preparePlugin() {
+		const form = state.form;
+		const missing = form.params.findIndex((param) => param.required && (form.values[param.name] === "" || form.values[param.name] === undefined));
+		if (missing >= 0) {
+			form.field = missing;
+			render();
+			shake();
+			return;
+		}
+		const back = form.stage;
+		form.stage = "loading";
+		render();
+		invoke("plugin_prepare", { plugin: form.plugin, command: form.command, params: formValues(form) }).then((prepared) => {
+			if (state.form !== form) {
+				return;
+			}
+			if (!prepared) {
+				if (form.params.length) {
+					form.stage = back === "loading" ? "form" : back;
+				} else {
+					state.form = null;
+				}
+				render();
+				failPlugin();
+				return;
+			}
+			form.token = prepared.token;
+			form.preview = prepared.preview;
+			if (prepared.risk === "read") {
+				runPlugin();
+				return;
+			}
+			form.stage = "preview";
+			render();
+		});
+	}
+
+	function runPlugin() {
+		const form = state.form;
+		if (form.risk === "high" && form.typed.trim() !== form.preview.confirm) {
+			shake();
+			return;
+		}
+		const confirm = bar.querySelector("[data-plugin-confirm]");
+		const finish = (done) => {
+			if (state.form !== form) {
+				return;
+			}
+			state.form = null;
+			render();
+			if (done) {
+				toast(t("bar.plugin.sent"), "success");
+			} else {
+				failPlugin();
+			}
+		};
+		invoke("plugin_run", { token: form.token, confirmation: form.risk === "high" ? form.typed.trim() : null }).then((done) => {
+			if (done && confirm) {
+				window.HaloMotion.confirm(confirm, [...bar.querySelectorAll("[data-plugin-cancel]")]).then(() => finish(true));
+			} else {
+				finish(done);
+			}
+		});
+	}
+
+	function moveField(delta) {
+		const form = state.form;
+		form.field = (form.field + delta + form.params.length) % form.params.length;
+		form.suggestions = [];
+		form.suggestion = -1;
+		render();
+		requestCompletion();
+	}
+
+	function pickSuggestion(index) {
+		const form = state.form;
+		const suggestion = form.suggestions[index];
+		if (!suggestion) {
+			return;
+		}
+		form.values[form.params[form.field].name] = suggestion.value;
+		form.suggestions = [];
+		form.suggestion = -1;
+		if (form.field < form.params.length - 1) {
+			moveField(1);
+		} else {
+			render();
+		}
+	}
+
+	function pluginKey(event) {
+		const form = state.form;
+		if (event.key === "Escape") {
+			event.preventDefault();
+			if (form.stage === "preview" && form.params.length) {
+				form.stage = "form";
+				form.typed = "";
+			} else {
+				state.form = null;
+			}
+			render();
+			return true;
+		}
+		if (form.stage === "loading") {
+			event.preventDefault();
+			return true;
+		}
+		if (form.stage === "preview") {
+			if (event.key === "Enter") {
+				event.preventDefault();
+				runPlugin();
+				return true;
+			}
+			if (form.risk !== "high") {
+				event.preventDefault();
+			}
+			return true;
+		}
+		const param = form.params[form.field];
+		if (event.key === "Tab") {
+			event.preventDefault();
+			moveField(event.shiftKey ? -1 : 1);
+		} else if ((event.key === "ArrowDown" || event.key === "ArrowUp") && form.suggestions.length) {
+			event.preventDefault();
+			const count = form.suggestions.length;
+			form.suggestion = event.key === "ArrowDown" ? (form.suggestion + 1) % count : form.suggestion <= 0 ? count - 1 : form.suggestion - 1;
+			renderSuggestions();
+		} else if ((event.key === "ArrowRight" || event.key === "ArrowLeft") && param.type === "choice") {
+			event.preventDefault();
+			const index = param.choices.findIndex((choice) => choice.value === form.values[param.name]);
+			form.values[param.name] = param.choices[(index + (event.key === "ArrowRight" ? 1 : -1) + param.choices.length) % param.choices.length].value;
+			render();
+		} else if (event.key === " " && param.type === "toggle") {
+			event.preventDefault();
+			form.values[param.name] = !form.values[param.name];
+			render();
+		} else if (event.key === "Enter") {
+			event.preventDefault();
+			if (form.suggestion >= 0) {
+				pickSuggestion(form.suggestion);
+			} else if (form.field < form.params.length - 1 && !event.ctrlKey) {
+				moveField(1);
+			} else {
+				preparePlugin();
+			}
+		} else {
+			return false;
+		}
+		return true;
+	}
+
 	function render() {
 		if (state.view === "answer" && conversation) {
 			renderAnswer();
@@ -853,8 +1225,8 @@
 		const items = visibleItems(list);
 		state.selected = Math.max(0, Math.min(state.selected, items.length - 1));
 		const current = items[state.selected];
-		const prefixChip = state.prefix ? "<span class=\"chip\">" + ({ ">": ICONS.command(), "@": ICONS.at(), "#": ICONS.hash(), "?": ICONS.help() })[state.prefix] + "<span>" + escape(t({ ">": "bar.prefix.commands", "@": "bar.prefix.projects", "#": "bar.prefix.history", "?": "bar.prefix.help" }[state.prefix])) + "</span></span>" : "";
-		let html = "<div class=\"input\"><span class=\"lead\">" + ICONS.search() + "</span>" + prefixChip + "<input id=\"query\" type=\"text\" spellcheck=\"false\" autocomplete=\"off\" role=\"combobox\" aria-expanded=\"true\" aria-controls=\"results\" aria-label=\"" + escape(t("bar.input.label")) + "\" placeholder=\"" + escape(t(state.prefix ? "bar.input.filter" : "bar.input.placeholder")) + "\"><span class=\"trail\">" + dictateChip() + (state.prefix ? "" : modelChip()) + "</span></div><div class=\"divider\"></div>";
+		const prefixChip = state.prefix ? "<span class=\"chip\">" + ({ ">": ICONS.command(), "@": ICONS.at(), "#": ICONS.hash(), "?": ICONS.help() })[state.prefix] + "<span>" + escape(t({ ">": "bar.prefix.commands", "@": "bar.prefix.projects", "#": "bar.prefix.history", "?": "bar.prefix.help" }[state.prefix])) + "</span></span>" : state.source ? "<span class=\"chip\">" + ICONS.search() + "<span>" + escape(state.source.title) + "</span></span>" : "";
+		let html = "<div class=\"input\"><span class=\"lead\">" + ICONS.search() + "</span>" + prefixChip + "<input id=\"query\" type=\"text\" spellcheck=\"false\" autocomplete=\"off\" role=\"combobox\" aria-expanded=\"true\" aria-controls=\"results\" aria-label=\"" + escape(t("bar.input.label")) + "\" placeholder=\"" + escape(t(state.prefix || state.source ? "bar.input.filter" : "bar.input.placeholder")) + "\"><span class=\"trail\">" + dictateChip() + (state.prefix ? "" : modelChip()) + "</span></div><div class=\"divider\"></div>";
 		html += correctionHtml();
 		html += "<div class=\"content\" id=\"results\" role=\"listbox\">";
 		const notice = !state.prefix && claudeNotice();
@@ -871,12 +1243,15 @@
 				}
 			}
 			html += "</div>";
-		} else {
+		} else if (!state.source || pluginResults.query === currentSearch()) {
 			html += emptyHtml(state.query);
 		}
 		html += "</div>";
 		if (state.picker) {
 			html += pickerHtml();
+		}
+		if (state.form) {
+			html += pluginHtml();
 		}
 		if (state.panel && current && current.more.length) {
 			html += "<div class=\"overlay\" role=\"menu\"><div class=\"head\">" + escape(current.title) + "</div><div class=\"list\">" + [{ icon: current.icon || ICONS.command(), label: current.primary.label }].concat(current.more).map((action, index) => "<div class=\"row" + (index === state.panelSelected ? " selected" : "") + "\" role=\"menuitem\" data-action-index=\"" + index + "\"><span class=\"ricon\">" + action.icon + "</span><span class=\"rtitle\">" + escape(action.label) + "</span><span class=\"rspace\"></span>" + (index === 0 ? keys(["↵"]) : "") + "</div>").join("") + "</div></div>";
@@ -899,7 +1274,11 @@
 		if (selection) {
 			input.setSelectionRange(selection[0], selection[1]);
 		}
-		input.focus();
+		const field = state.form && (bar.querySelector("#plugin-phrase") || bar.querySelector(".plugin-form .field.active .field-input"));
+		(field || input).focus();
+		if (field && field.classList.contains("field-input")) {
+			field.setSelectionRange(field.value.length, field.value.length);
+		}
 		const selectedRow = bar.querySelector(".content .row.selected");
 		if (selectedRow) {
 			selectedRow.scrollIntoView({ block: "nearest" });
@@ -950,7 +1329,10 @@
 	}
 
 	function invoke(command, args) {
-		return tauri ? tauri.core.invoke(command, args || {}).catch(() => null) : Promise.resolve(null);
+		if (!tauri) {
+			return Promise.resolve(window.HaloLauncherDemo && window.HaloLauncherDemo.call ? window.HaloLauncherDemo.call(command, args || {}) : null);
+		}
+		return tauri.core.invoke(command, args || {}).catch(() => null);
 	}
 
 	function runAction(action, target, folder) {
@@ -1043,6 +1425,20 @@
 	}
 
 	bar.addEventListener("input", (event) => {
+		if (event.target.id === "plugin-phrase" && state.form) {
+			state.form.typed = event.target.value;
+			const confirm = bar.querySelector("[data-plugin-confirm]");
+			if (confirm) {
+				confirm.disabled = state.form.typed.trim() !== state.form.preview.confirm;
+			}
+			return;
+		}
+		if (event.target.dataset.fieldIndex !== undefined && state.form) {
+			state.form.field = Number(event.target.dataset.fieldIndex);
+			state.form.values[state.form.params[state.form.field].name] = event.target.value;
+			requestCompletion();
+			return;
+		}
 		if (event.target.id !== "query") {
 			return;
 		}
@@ -1051,10 +1447,17 @@
 			state.prefix = value;
 			value = "";
 		}
+		const keyword = !state.prefix && !state.source && /^([a-z0-9]{1,16}) ([\s\S]*)$/.exec(value);
+		const source = keyword && sourceFor(keyword[1]);
+		if (source) {
+			state.source = source;
+			value = keyword[2];
+		}
 		state.query = value;
 		state.selected = 0;
 		state.panel = false;
 		state.recall = -1;
+		searchPlugins();
 		render();
 	});
 
@@ -1093,6 +1496,12 @@
 			return;
 		}
 		if (event.key === "z" && event.ctrlKey && !event.shiftKey && dictated.length && undoDictation(event)) {
+			return;
+		}
+		if (state.form) {
+			if (!pluginKey(event) && event.target.id === "query" && event.key.length === 1) {
+				event.preventDefault();
+			}
 			return;
 		}
 		if (event.key === "m" && event.ctrlKey) {
@@ -1185,7 +1594,10 @@
 			if (state.query) {
 				state.query = "";
 				state.recall = -1;
+				searchPlugins();
 				render();
+			} else if (state.source) {
+				setSource(null);
 			} else if (state.prefix) {
 				setPrefix(null);
 			} else {
@@ -1194,6 +1606,9 @@
 		} else if (event.key === "Backspace" && !state.query && state.prefix) {
 			event.preventDefault();
 			setPrefix(null);
+		} else if (event.key === "Backspace" && !state.query && state.source) {
+			event.preventDefault();
+			setSource(null);
 		}
 	});
 
@@ -1215,6 +1630,9 @@
 	});
 
 	bar.addEventListener("click", (event) => {
+		if (state.form && pluginClick(event)) {
+			return;
+		}
 		if (event.target.closest("[data-picker]")) {
 			openPicker();
 			return;
@@ -1318,12 +1736,64 @@
 		}
 	});
 
+	function pluginClick(event) {
+		const form = state.form;
+		if (event.target.closest("[data-plugin-cancel]")) {
+			pluginKey(new KeyboardEvent("keydown", { key: "Escape" }));
+			return true;
+		}
+		if (event.target.closest("[data-plugin-confirm]")) {
+			runPlugin();
+			return true;
+		}
+		const suggestion = event.target.closest("[data-suggestion-index]");
+		if (suggestion) {
+			pickSuggestion(Number(suggestion.dataset.suggestionIndex));
+			return true;
+		}
+		const choice = event.target.closest("[data-choice]");
+		if (choice) {
+			form.field = Number(choice.dataset.choice);
+			form.values[form.params[form.field].name] = choice.dataset.value;
+			render();
+			return true;
+		}
+		const toggle = event.target.closest("[data-toggle]");
+		if (toggle) {
+			form.field = Number(toggle.dataset.toggle);
+			form.values[form.params[form.field].name] = !form.values[form.params[form.field].name];
+			render();
+			return true;
+		}
+		const field = event.target.closest("[data-field]");
+		if (field) {
+			if (Number(field.dataset.field) !== form.field) {
+				form.field = Number(field.dataset.field);
+				form.suggestions = [];
+				form.suggestion = -1;
+				render();
+				requestCompletion();
+			}
+			return true;
+		}
+		return Boolean(event.target.closest(".plugin-form"));
+	}
+
+	async function loadPlugins() {
+		const [list, locales] = await Promise.all([invoke("plugin_catalog"), invoke("plugin_locales")]);
+		catalog = list || [];
+		for (const [plugin, catalogs] of Object.entries(locales || {})) {
+			tr.register(plugin, catalogs);
+		}
+	}
+
 	async function open() {
 		state = fresh();
+		pluginResults = { query: null, list: [] };
 		shown = { overlay: null, view: null, toast: null, items: null, glide: null };
 		render();
 		animate(bar, [{ opacity: 0, transform: "translateY(-8px) scale(0.97)" }, { opacity: 1, transform: "none" }], MOTION.slow);
-		const fetched = await invoke("launcher_data");
+		const [fetched] = await Promise.all([invoke("launcher_data"), loadPlugins()]);
 		if (fetched) {
 			data = fetched;
 			window.HaloMotion.setSounds(data.sounds);
@@ -1361,9 +1831,10 @@
 		promote() {
 			openPromotion();
 		},
-		load(value) {
+		async load(value) {
 			data = value;
 			state = fresh();
+			await loadPlugins();
 			render();
 		},
 		simulate(question, events, picked) {
@@ -1377,6 +1848,13 @@
 		},
 		picker() {
 			openPicker();
+		},
+		pluginCommand(pluginId, commandId) {
+			const plugin = catalog.find((entry) => entry.id === pluginId);
+			const command = plugin && plugin.commands.find((entry) => entry.id === commandId);
+			if (command) {
+				openPluginCommand(plugin, command);
+			}
 		},
 		reveal() {
 			shown = { overlay: null, view: null, toast: null, items: null, glide: null };
@@ -1392,6 +1870,7 @@
 			tauri.event.listen("halo://language", async (event) => {
 				tr = await loadTranslator([event.payload.language]);
 				document.documentElement.lang = tr.language;
+				await loadPlugins();
 				render();
 			});
 			const appearance = await invoke("settings_info");
@@ -1416,7 +1895,7 @@
 			tr = await loadTranslator([params.get("lang"), navigator.language]);
 			document.documentElement.lang = tr.language;
 			if (window.HaloLauncherDemo) {
-				window.HaloLauncherDemo.start(window.HaloLauncher, params);
+				await window.HaloLauncherDemo.start(window.HaloLauncher, params);
 			}
 		}
 		window.__ready = true;

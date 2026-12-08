@@ -441,6 +441,26 @@ fn describe_permissions(manifest: &halo_core::plugin::Manifest) -> Vec<String> {
 	if manifest.reads_sessions() {
 		lines.push(locale::t("extensions.permission.sessions", &[]));
 	}
+	if !manifest.contributes.commands.is_empty() {
+		let commands: Vec<String> = manifest
+			.contributes
+			.commands
+			.iter()
+			.map(|command| {
+				let key = match command.risk {
+					halo_core::plugin::Risk::Read => "extensions.risk.read",
+					halo_core::plugin::Risk::Medium => "extensions.risk.medium",
+					halo_core::plugin::Risk::High => "extensions.risk.high",
+				};
+				locale::t(key, &[("name", &command.id)])
+			})
+			.collect();
+		lines.push(locale::t("extensions.permission.commands", &[("commands", &commands.join(", "))]));
+	}
+	if !manifest.contributes.sources.is_empty() {
+		let sources: Vec<String> = manifest.contributes.sources.iter().map(|source| format!("{} ({})", source.id, source.keyword)).collect();
+		lines.push(locale::t("extensions.permission.sources", &[("sources", &sources.join(", "))]));
+	}
 	lines.push(locale::t("extensions.permission.memory", &[("mb", &manifest.memory_mb())]));
 	let urgency = match manifest.max_urgency {
 		halo_core::model::Urgency::Blocking => "extensions.urgency.blocking",
@@ -474,7 +494,7 @@ fn install_plugin(source: &str, expected: Option<&str>, assume_yes: bool) -> i32
 	};
 	let manifest = &prepared.manifest;
 	let previous = plugins::Registry::load().get(&manifest.id).cloned();
-	let consent = previous.as_ref().is_none_or(|record| manifest.widens(&record.granted, record.granted_urgency));
+	let consent = previous.as_ref().is_none_or(|record| manifest.widens(&record.granted, record.granted_urgency) || manifest.contributes_more(&record.granted_contributes));
 	if consent {
 		locale::say("extensions.confirm", &[("name", &manifest.name), ("version", &manifest.version), ("id", &manifest.id)]);
 		for line in describe_permissions(manifest) {

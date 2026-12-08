@@ -210,7 +210,14 @@
 			"read": "Lire des fichiers : {paths}",
 			"exec": "Lancer des commandes : {commands}",
 			"sessions": "Voir tes sessions Claude",
-			"memory": "Jusqu'à {mb} Mo de mémoire"
+			"memory": "Jusqu'à {mb} Mo de mémoire",
+			"commands": "Commandes dans la barre : {commands}",
+			"sources": "Résultats de recherche dans la barre : {sources}"
+		},
+		"risk": {
+			"read": "{name} (ne change rien)",
+			"medium": "{name} (confirmée par Entrée)",
+			"high": "{name} (confirmée par une phrase à taper)"
 		},
 		"urgency": {
 			"blocking": "Peut te demander d'agir, comme une permission",
@@ -343,6 +350,23 @@
 		"terminal": "Rendue au terminal."
 	},
 	"bar": {
+		"plugin": {
+			"open": "Ouvrir",
+			"failed": "Le plugin n'a pas répondu",
+			"loading": "En attente du plugin…",
+			"typePhrase": "Impossible à annuler. Tape « {phrase} » pour confirmer.",
+			"phraseLabel": "Phrase de confirmation",
+			"checkThenEnter": "Vérifie le récapitulatif, puis appuie sur Entrée.",
+			"cancel": "Annuler",
+			"confirm": "Confirmer",
+			"nextField": "champ suivant",
+			"continue": "continuer",
+			"back": "retour",
+			"optional": "facultatif",
+			"on": "Oui",
+			"off": "Non",
+			"sent": "Envoyé au plugin"
+		},
 		"input": {
 			"label": "Rechercher ou lancer",
 			"placeholder": "Rechercher une session, un projet, une commande…",

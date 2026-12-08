@@ -210,7 +210,14 @@
 			"read": "Read files: {paths}",
 			"exec": "Run commands: {commands}",
 			"sessions": "See your Claude sessions",
-			"memory": "Up to {mb} MB of memory"
+			"memory": "Up to {mb} MB of memory",
+			"commands": "Commands in the bar: {commands}",
+			"sources": "Search results in the bar: {sources}"
+		},
+		"risk": {
+			"read": "{name} (changes nothing)",
+			"medium": "{name} (confirmed with Enter)",
+			"high": "{name} (confirmed with a typed phrase)"
 		},
 		"urgency": {
 			"blocking": "May ask you to act, like a permission",
@@ -343,6 +350,23 @@
 		"terminal": "Handed back to the terminal."
 	},
 	"bar": {
+		"plugin": {
+			"open": "Open",
+			"failed": "The plugin did not answer",
+			"loading": "Waiting for the plugin…",
+			"typePhrase": "Cannot be undone. Type “{phrase}” to confirm.",
+			"phraseLabel": "Confirmation phrase",
+			"checkThenEnter": "Check the summary, then press Enter.",
+			"cancel": "Cancel",
+			"confirm": "Confirm",
+			"nextField": "next field",
+			"continue": "continue",
+			"back": "back",
+			"optional": "optional",
+			"on": "On",
+			"off": "Off",
+			"sent": "Sent to the plugin"
+		},
 		"input": {
 			"label": "Search or launch",
 			"placeholder": "Search sessions, projects, commands…",

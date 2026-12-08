@@ -1,8 +1,10 @@
-# Claude Halo plugins (API v1)
+# Claude Halo plugins (API v2)
 
-A plugin adds its own items to the island: a running task, a review waiting for you, a build that failed, a progress bar, a metric next to the usage bars. Halo draws them with its own templates and animations, so every plugin looks native. A plugin never sends HTML.
+A plugin adds its own items to the island (a running task, a review waiting for you, a build that failed, a progress bar, a metric next to the usage bars) and, since API v2, its own commands and search results to the bar. Halo draws everything with its own templates and animations, so every plugin looks native. A plugin never sends HTML.
 
-This document is the contract. API v1 is stable: within v1, Halo only adds optional fields and methods, and both sides ignore what they do not know.
+This document is the contract. Within an API version, Halo only adds optional fields and methods, and both sides ignore what they do not know. Halo still loads API v1 plugins unchanged: a plugin that declares `"api": 1` never receives the v2 methods.
+
+Plugins run on Windows only for now: on macOS and Linux they stay disabled until Halo has a sandbox there.
 
 ## Layout
 
@@ -42,7 +44,7 @@ my-plugin/
 
 | Field | | Rules |
 |---|---|---|
-| `api` | required | `1` |
+| `api` | required | `1` or `2` |
 | `id` | required | reverse domain, lowercase letters, digits and `-` (`dev.example.builds`) |
 | `name`, `version` | required | `version` is `major.minor.patch` |
 | `entry.command` | required | a path inside the plugin folder |
@@ -54,8 +56,10 @@ my-plugin/
 | `maxUrgency` | | highest urgency the plugin may use: `blocking`, `problem`, `question`, `working` (default), `done`, `idle` |
 | `priority` | | 0 to 100, default 50: order between plugins at the same urgency |
 | `locales` | | language code to translation file |
+| `activation` | | API v2: `startup` (started with Halo, needed for island items) or `onDemand` (default in v2: started when the bar needs it, stopped after 5 minutes without use) |
+| `contributes` | | API v2: the commands and sources the plugin adds to the bar, see below |
 
-The user sees every permission in plain words and accepts them at install time. An update that asks for more is accepted again.
+The user sees every permission, command and source in plain words and accepts them at install time. An update that asks for more permissions, adds a command or a source, or raises the risk of a command is accepted again.
 
 ## Sandbox
 
@@ -63,7 +67,7 @@ On Windows, the plugin runs in its own process inside an AppContainer with no ca
 
 A plugin that crashes, stops answering, sends too much or exceeds its memory is stopped. Halo restarts it after 1 s, 5 s, then 30 s, and disables it after 3 failures in 10 minutes. Halo itself never goes down with a plugin.
 
-Environment given to the process: `HALO_API=1`, `HALO_LANGUAGE` (for example `fr`), `HALO_PLUGIN_DATA` (its writable folder).
+Environment given to the process: `HALO_API=2`, `HALO_LANGUAGE` (for example `fr`), `HALO_PLUGIN_DATA` (its writable folder).
 
 ## Protocol
 
@@ -73,7 +77,7 @@ JSON-RPC 2.0 over stdin and stdout, one JSON object per line, UTF-8. A line is a
 
 | Method | Kind | Params | Expected |
 |---|---|---|---|
-| `initialize` | request | `{ api, haloVersion, language, granted }` | result `{}` within 5 s |
+| `initialize` | request | `{ api, supported, haloVersion, language, granted }` | result `{}` within 5 s |
 | `ping` | request | `{}` | result `{}` within 5 s, sent every 30 s |
 | `action.invoke` | notification | `{ itemId, actionId }` | a button of the plugin was clicked |
 | `sessions.changed` | notification | `{ sessions }` | only with `sessions: "read"`, at most once per second |
@@ -128,6 +132,52 @@ At most 20 messages per second. Bodies, files and outputs are limited to 1 MB, t
 - **Text** is plain text. Halo shortens what does not fit. A plugin has at most 16 items.
 - **Urgency** above the plugin's `maxUrgency` is lowered to it. Claude sessions come first at the same urgency, then plugins by `priority`.
 
+## Commands and sources (API v2)
+
+A plugin declares in its manifest what it adds to the bar. The list is fixed by the manifest: at run time a plugin can only describe the parameters of a declared command, never add one.
+
+```json
+"contributes": {
+	"commands": [
+		{ "id": "restart", "title": { "key": "command.restart" }, "subtitle": "Cuts the service for a few seconds", "risk": "high" },
+		{ "id": "status", "title": "Service status", "risk": "read" }
+	],
+	"sources": [{ "id": "runbooks", "title": "Runbooks", "keyword": "doc" }]
+}
+```
+
+| Field | Rules |
+|---|---|
+| `commands` | 32 at most; `id` is letters, digits, `-` or `_` (32 characters at most) |
+| `risk` | `read` (changes nothing: runs on Enter), `medium` (default: changes something that can be undone, the user confirms a summary with Enter), `high` (cannot be undone or cuts a service: the user types a phrase) |
+| `sources` | 8 at most; `keyword` is 1 to 16 lowercase letters or digits |
+
+In the bar, commands appear with Halo's own commands (`>`), and the results of every source appear in the mixed search, 3 at most per source, under Claude and the sessions. Typing the keyword and a space searches one source only, with all its results.
+
+### Halo to plugin
+
+| Method | Kind | Params | Expected |
+|---|---|---|---|
+| `command.complete` | request | `{ commandId, param, value, params }` | `{ suggestions: [{ value, title, subtitle?, icon? }] }` within 300 ms, 20 at most; sent 80 ms after the user stops typing |
+| `command.preview` | request | `{ commandId, params }` | `{ summary, effect?, confirm? }` within 5 s: the summary shown before confirmation, the exact effect (for example the command that will run) and, for `high`, the phrase to type (the command id by default) |
+| `command.invoke` | notification | `{ commandId, params, confirmation }` | sent only after the user pressed Enter and confirmed as the risk requires; `confirmation` is `null`, `"enter"` or `"phrase"` |
+| `source.query` | request | `{ sourceId, query, limit }` | `{ results: [{ id, title, snippet?, meta?, icon? }] }` within 500 ms |
+| `source.open` | notification | `{ sourceId, resultId }` | the user opened a result |
+
+### Plugin to Halo
+
+| Method | Kind | Params | |
+|---|---|---|---|
+| `commands.set` | notification | `{ commands: [{ id, params }] }` | the parameters of the declared commands, usually right after `initialize` |
+
+A parameter is `{ name, title, type, required?, complete?, placeholder?, choices? }`:
+
+- `type` is `text` (default), `choice` (with `choices: [{ value, title }]`), `number` or `toggle`;
+- `complete: true` (text only) asks Halo to call `command.complete` while the user types;
+- 8 parameters at most; Halo checks every value against these rules before asking for the preview, and the plugin receives exactly the values the user confirmed.
+
+The confirmation is enforced by Halo: `command.invoke` cannot be triggered by the plugin, by a script or by Claude, only by the user in the bar.
+
 ## Translations
 
 Any text field may be a translation reference instead of plain text:
@@ -153,7 +203,7 @@ Installing validates the manifest, shows the permissions, asks for confirmation 
 
 ## Example
 
-[`examples/hello-plugin`](../examples/hello-plugin) is a minimal plugin in Rust: it publishes a translated status item with a button, reacts to the click with a confirmation and keeps its counter with `host.store.set`.
+[`examples/hello-plugin`](../examples/hello-plugin) is a minimal plugin in Rust: it publishes a translated status item with a button, reacts to the click with a confirmation and keeps its counter with `host.store.set`. In the bar it adds three commands (one per risk level, with a parameter that completes names) and a source of greetings under the keyword `hello`.
 
 ```sh
 cargo build --release -p hello-plugin

@@ -292,6 +292,72 @@ if (mode === "stills") {
 	await evaluate("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })); true");
 	await film(600);
 	console.log("frames", index);
+} else if (mode === "plugin-video") {
+	const frames = join(output, "frames");
+	rmSync(frames, { recursive: true, force: true });
+	mkdirSync(frames, { recursive: true });
+	await open(pathToFileURL(join(root, "ui", "launcher.html")).href + "?state=blank" + language, 900, 640, 1);
+	let index = 0;
+	const film = async (duration) => {
+		const end = Date.now() + duration;
+		while (Date.now() < end) {
+			await shot(join(frames, String(index++).padStart(5, "0") + ".png"));
+		}
+	};
+	const key = (key, extra) => evaluate("document.dispatchEvent(new KeyboardEvent('keydown', Object.assign({ key: '" + key + "', bubbles: true }, " + JSON.stringify(extra || {}) + "))); true");
+	const typeInto = async (selector, text) => {
+		for (const character of text) {
+			await evaluate("(() => { const input = document.querySelector(" + JSON.stringify(selector) + "); input.value += " + JSON.stringify(character) + "; input.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
+			await film(80);
+		}
+	};
+	await evaluate("window.HaloLauncher.load(window.HaloLauncherDemo.STATES.open.data).then(() => window.HaloLauncher.reveal()); true");
+	await film(600);
+	await typeInto("#query", ">");
+	await film(500);
+	await key("ArrowDown");
+	await film(300);
+	for (let step = 0; step < 3; step++) {
+		await key("ArrowDown");
+		await film(250);
+	}
+	await key("Enter");
+	await film(500);
+	await typeInto(".plugin-form .field.active .field-input", "api");
+	await film(400);
+	await key("ArrowDown");
+	await film(300);
+	await key("ArrowDown");
+	await film(300);
+	await key("Enter");
+	await film(500);
+	await key("ArrowRight");
+	await film(300);
+	await key("Enter");
+	await film(400);
+	await key("Enter");
+	await film(1200);
+	await key("Enter");
+	await film(1400);
+	await key("ArrowDown");
+	await film(250);
+	await key("Enter");
+	await film(500);
+	await typeInto(".plugin-form .field.active .field-input", "auth");
+	await film(300);
+	await key("Enter");
+	await film(1200);
+	await typeInto("#plugin-phrase", "auth");
+	await film(600);
+	await key("Enter");
+	await film(1400);
+	await key("Escape");
+	await film(400);
+	await typeInto("#query", "doc data");
+	await film(1200);
+	await key("ArrowDown");
+	await film(800);
+	console.log("frames", index);
 } else if (mode === "remote-video") {
 	const frames = join(output, "frames");
 	rmSync(frames, { recursive: true, force: true });

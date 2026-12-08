@@ -13,7 +13,7 @@ use halo_core::transcript::{apply, Synthesizer, TranscriptCursor};
 use halo_core::plugin::{Item, PluginItem};
 use halo_core::view::{snapshot, Notice, Snapshot};
 use halo_core::wire::{Envelope, EnvelopeKind, Reply, Responder};
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 
 use crate::locale;
 use crate::platform;
@@ -200,12 +200,30 @@ impl Engine {
 				if let Some(promote) = envelope.payload.get("promote") {
 					self.promotions.borrow_mut().push(promote.clone());
 				}
+				if let Some(approve) = envelope.payload.get("approve") {
+					let task = approve.get("task").and_then(Value::as_u64).and_then(crate::ask::task_session);
+					let Some((session_id, folder)) = task else {
+						if let Some(responder) = responder {
+							let _ = responder.reply(&Reply { token: self.token.clone(), output: None });
+						}
+						return false;
+					};
+					let payload = json!({ "hook_event_name": "PermissionRequest", "session_id": session_id, "cwd": folder, "tool_name": approve.get("toolName"), "tool_input": approve.get("input"), "halo_task": true });
+					return self.ingest_envelope(Envelope { kind: EnvelopeKind::Hook, wait: true, payload, ..envelope }, responder, now);
+				}
 				true
 			}
 			EnvelopeKind::Hook => {
 				let Some(input) = HookInput::from_value(&envelope.payload) else {
 					return false;
 				};
+				let task = envelope.payload.get("halo_task").and_then(Value::as_bool).unwrap_or(false);
+				if input.event() == HookEvent::PermissionRequest && !task && crate::ask::is_task_session(&input.session_id) {
+					if let Some(responder) = responder {
+						let _ = responder.reply(&Reply { token: self.token.clone(), output: None });
+					}
+					return false;
+				}
 				let before = self.model.last_blocking_id();
 				let changed = self.model.apply_hook(envelope.at, &config_dir, &input);
 				let event = input.event();
@@ -230,10 +248,10 @@ impl Engine {
 							None => candidates.filter(|blocking| blocking.id > before || blocking.tool_name == input.tool_name).map(|blocking| blocking.id).max(),
 						}
 					});
-					match blocking.filter(|_| self.answers) {
+					match blocking.filter(|_| self.answers || task) {
 						Some(id) => {
 							self.model.mark_answerable(&input.session_id, id, true);
-							self.waiting.insert(id, Waiting { session_id: input.session_id.clone(), responder, until: now + self.hold_ms });
+							self.waiting.insert(id, Waiting { session_id: input.session_id.clone(), responder, until: if task { i64::MAX } else { now + self.hold_ms } });
 						}
 						None => {
 							let _ = responder.reply(&Reply { token: self.token.clone(), output: None });

@@ -57,6 +57,8 @@
 		offer: { data: DATA, offer: "Revert the commit and fix the failing test in api-server.", answer: { question: "Why does the CI fail on main?", events: [{ kind: "init", model: "claude-opus-5-5" }, { kind: "text", text: "The last commit removed a migration that the tests still expect." }, { kind: "result", error: false }] } },
 		promote: { data: DATA, promote: true, answer: { question: "Why does the CI fail on main?", events: [{ kind: "init", model: "claude-opus-5-5" }, { kind: "text", text: "The last commit removed a migration that the tests still expect." }, { kind: "result", error: false }] } },
 		"promote-remote": { data: DATA, promote: true, remote: true, answer: { question: "Why does the CI fail on main?", events: [{ kind: "init", model: "claude-opus-5-5" }, { kind: "text", text: "The last commit removed a migration that the tests still expect." }, { kind: "result", error: false }] } },
+		task: { data: DATA, task: { folder: "C:\\Users\\dev\\git\\api-server", mode: "acceptEdits", permissions: [{ id: 41, kind: "permission", toolName: "Bash", detail: "npm test -- --runInBand migrations", always: "Bash(npm test *)" }] }, answer: { question: "Why does the CI fail on main?", events: [{ kind: "init", model: "claude-opus-5-5" }, { kind: "text", text: "The last commit removed a migration that the tests still expect." }, { kind: "result", error: false }] } },
+		"task-long": { data: DATA, task: { folder: "C:\\Users\\dev\\git\\a-repository-with-an-extremely-long-name-for-testing", mode: "default", permissions: [{ id: 42, kind: "permission", toolName: "Bash", detail: "powershell -NoProfile -Command \"Get-ChildItem -Recurse -Filter *.json | ForEach-Object { (Get-Content $_.FullName -Raw | ConvertFrom-Json).dependencies } | Sort-Object -Unique\" && npm run build:all -- --verbose --no-cache", always: null }] }, answer: { question: "Rebuild everything", events: [{ kind: "init", model: "claude-opus-5-5" }, { kind: "result", error: false }] } },
 		failed: { data: DATA, answer: { question: "Summarize the release notes", events: [{ kind: "result", error: true, text: "Claude Code could not answer. Try again, or check that Claude Code is signed in." }] } }
 	};
 
@@ -106,6 +108,9 @@
 			}
 			if (state.remote) {
 				launcher.toggleRemote();
+			}
+			if (state.task) {
+				launcher.task(state.task.folder, state.task.mode, state.task.permissions);
 			}
 		}
 	};

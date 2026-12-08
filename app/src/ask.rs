@@ -3,7 +3,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::os::windows::process::CommandExt;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -35,11 +35,24 @@ pub struct Choice {
 	pub effort: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+struct TaskSpec {
+	folder: String,
+	mode: String,
+}
+
+#[derive(Debug, Clone)]
+struct Saved {
+	session: String,
+	choice: Choice,
+	task: Option<TaskSpec>,
+}
+
 struct Conversation {
 	child: Child,
 	stdin: ChildStdin,
-	session_id: Option<String>,
-	choice: Choice,
+	saved: Saved,
+	busy: bool,
 	last_used: Instant,
 }
 
@@ -47,8 +60,30 @@ struct Conversation {
 pub struct Questions {
 	next: AtomicU64,
 	conversations: Mutex<HashMap<u64, Conversation>>,
-	sessions: Mutex<HashMap<u64, (String, Choice)>>,
+	sessions: Mutex<HashMap<u64, Saved>>,
 	models: Mutex<Vec<ModelInfo>>,
+}
+
+static TASKS: LazyLock<Mutex<HashMap<u64, (String, String)>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+pub fn task_session(task: u64) -> Option<(String, String)> {
+	TASKS.lock().ok()?.get(&task).cloned()
+}
+
+pub fn is_task_session(session: &str) -> bool {
+	TASKS.lock().is_ok_and(|tasks| tasks.values().any(|(task_session, _)| task_session == session))
+}
+
+pub fn task_permissions(sessions: &[halo_core::view::SessionView]) -> Value {
+	let tasks = TASKS.lock().map(|tasks| tasks.clone()).unwrap_or_default();
+	let permissions: Vec<Value> = tasks
+		.iter()
+		.filter_map(|(task, (session_id, _))| {
+			let blocking = sessions.iter().find(|session| &session.id == session_id)?.blocking.as_ref()?;
+			blocking.answerable.then(|| json!({ "task": task, "blocking": blocking }))
+		})
+		.collect();
+	Value::Array(permissions)
 }
 
 pub fn setup(app: &tauri::App) {
@@ -66,7 +101,7 @@ pub fn setup(app: &tauri::App) {
 		thread::sleep(Duration::from_secs(15));
 		if let Ok(mut conversations) = questions.conversations.lock() {
 			conversations.retain(|_, conversation| {
-				if conversation.last_used.elapsed() < IDLE_CLOSE {
+				if conversation.busy || conversation.last_used.elapsed() < IDLE_CLOSE {
 					return true;
 				}
 				let _ = conversation.child.kill();
@@ -90,9 +125,12 @@ fn fallback_models() -> Vec<ModelInfo> {
 	["default", "opus", "sonnet", "haiku"].iter().map(|alias| ModelInfo { value: (*alias).to_owned(), display_name: (*alias).to_owned(), resolved: None, description: None, efforts: efforts.clone() }).collect()
 }
 
-fn base_command(arguments: &[String]) -> Option<Command> {
+fn base_command(arguments: &[String], folder: Option<&str>) -> Option<Command> {
 	let claude = launcher::claude_path()?;
-	let directory = halo_core::wire::data_dir().join("questions");
+	let directory = match folder {
+		Some(folder) => std::path::PathBuf::from(folder),
+		None => halo_core::wire::data_dir().join("questions"),
+	};
 	std::fs::create_dir_all(&directory).ok()?;
 	let mut command = Command::new(claude);
 	command.args(arguments).current_dir(directory).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(NO_WINDOW);
@@ -125,7 +163,7 @@ pub fn parse_models(response: &Value) -> Vec<ModelInfo> {
 
 fn read_models() -> Option<Vec<ModelInfo>> {
 	let arguments: Vec<String> = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"].iter().map(|argument| (*argument).to_owned()).collect();
-	let mut child = base_command(&arguments)?.spawn().ok()?;
+	let mut child = base_command(&arguments, None)?.spawn().ok()?;
 	let mut stdin = child.stdin.take()?;
 	let stdout = child.stdout.take()?;
 	writeln!(stdin, "{}", json!({ "type": "control_request", "request_id": "halo-models", "request": { "subtype": "initialize" } })).ok()?;
@@ -144,25 +182,47 @@ fn read_models() -> Option<Vec<ModelInfo>> {
 	models.filter(|models| !models.is_empty())
 }
 
-fn bridge(question: u64) -> Option<String> {
+fn bridge(flag: &str, id: u64) -> Option<String> {
 	let exe = std::env::current_exe().ok()?;
-	Some(json!({ "mcpServers": { crate::mcp::SERVER: { "type": "stdio", "command": exe.display().to_string(), "args": ["mcp", "--question", question.to_string()] } } }).to_string())
+	Some(json!({ "mcpServers": { crate::mcp::SERVER: { "type": "stdio", "command": exe.display().to_string(), "args": ["mcp", flag, id.to_string()] } } }).to_string())
 }
 
-fn arguments(choice: &Choice, resume: Option<&str>, question: u64) -> Vec<String> {
-	let allowed = format!("{QUESTION_TOOLS},{}", crate::mcp::REQUEST_SESSION);
-	let mut arguments: Vec<String> = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--tools", QUESTION_TOOLS].iter().map(|argument| (*argument).to_owned()).collect();
-	arguments.extend(["--allowedTools".to_owned(), allowed]);
-	if let Some(config) = bridge(question) {
-		arguments.extend(["--mcp-config".to_owned(), config]);
-	}
+fn choice_arguments(choice: &Choice, arguments: &mut Vec<String>) {
 	if let Some(model) = choice.model.as_ref().filter(|model| valid_token(model)) {
 		arguments.extend(["--model".to_owned(), model.clone()]);
 	}
 	if let Some(effort) = choice.effort.as_ref().filter(|effort| ["low", "medium", "high", "xhigh", "max"].contains(&effort.as_str())) {
 		arguments.extend(["--effort".to_owned(), effort.clone()]);
 	}
-	if let Some(id) = resume.filter(|id| id.chars().all(|character| character.is_ascii_hexdigit() || character == '-')) {
+}
+
+fn valid_session(session: &str) -> bool {
+	!session.is_empty() && session.chars().all(|character| character.is_ascii_hexdigit() || character == '-')
+}
+
+fn task_arguments(saved: &Saved, task: &TaskSpec, fork: bool, id: u64) -> Option<Vec<String>> {
+	if !MODES.contains(&task.mode.as_str()) || !valid_session(&saved.session) {
+		return None;
+	}
+	let mut arguments: Vec<String> = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--permission-mode", &task.mode, "--permission-prompt-tool", crate::mcp::APPROVE].iter().map(|argument| (*argument).to_owned()).collect();
+	arguments.extend(["--mcp-config".to_owned(), bridge("--task", id)?]);
+	arguments.extend(["--resume".to_owned(), saved.session.clone()]);
+	if fork {
+		arguments.push("--fork-session".to_owned());
+	}
+	choice_arguments(&saved.choice, &mut arguments);
+	Some(arguments)
+}
+
+fn arguments(choice: &Choice, resume: Option<&str>, question: u64) -> Vec<String> {
+	let allowed = format!("{QUESTION_TOOLS},{}", crate::mcp::REQUEST_SESSION);
+	let mut arguments: Vec<String> = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--tools", QUESTION_TOOLS].iter().map(|argument| (*argument).to_owned()).collect();
+	arguments.extend(["--allowedTools".to_owned(), allowed]);
+	if let Some(config) = bridge("--question", question) {
+		arguments.extend(["--mcp-config".to_owned(), config]);
+	}
+	choice_arguments(choice, &mut arguments);
+	if let Some(id) = resume.filter(|id| valid_session(id)) {
 		arguments.extend(["--resume".to_owned(), id.to_owned()]);
 	}
 	arguments
@@ -196,8 +256,12 @@ pub fn event_of(message: &Value) -> Option<Value> {
 	}
 }
 
-fn start(app: &AppHandle, questions: &Arc<Questions>, id: u64, choice: Choice, resume: Option<String>) -> Option<()> {
-	let mut child = base_command(&arguments(&choice, resume.as_deref(), id))?.spawn().ok()?;
+fn start(app: &AppHandle, questions: &Arc<Questions>, id: u64, saved: Saved, fork: bool) -> Option<()> {
+	let (arguments, folder) = match &saved.task {
+		Some(task) => (task_arguments(&saved, task, fork, id)?, Some(task.folder.as_str())),
+		None => (arguments(&saved.choice, Some(saved.session.as_str()).filter(|session| !session.is_empty()), id), None),
+	};
+	let mut child = base_command(&arguments, folder)?.spawn().ok()?;
 	let stdin = child.stdin.take()?;
 	let stdout = child.stdout.take()?;
 	let reader_app = app.clone();
@@ -210,12 +274,22 @@ fn start(app: &AppHandle, questions: &Arc<Questions>, id: u64, choice: Choice, r
 			let Some(event) = event_of(&message) else {
 				continue;
 			};
-			if event.get("kind").and_then(Value::as_str) == Some("init") {
-				if let (Some(session), Ok(mut conversations)) = (event.get("sessionId").and_then(Value::as_str), reader_questions.conversations.lock()) {
-					if let Some(conversation) = conversations.get_mut(&id) {
-						conversation.session_id = Some(session.to_owned());
+			let kind = event.get("kind").and_then(Value::as_str).unwrap_or_default();
+			if let Ok(mut conversations) = reader_questions.conversations.lock() {
+				if let Some(conversation) = conversations.get_mut(&id) {
+					conversation.last_used = Instant::now();
+					if kind == "result" {
+						conversation.busy = false;
+					}
+					if let Some(session) = event.get("sessionId").and_then(Value::as_str).filter(|_| kind == "init") {
+						conversation.saved.session = session.to_owned();
+						if let Some(task) = &conversation.saved.task {
+							if let Ok(mut tasks) = TASKS.lock() {
+								tasks.insert(id, (session.to_owned(), task.folder.clone()));
+							}
+						}
 						if let Ok(mut sessions) = reader_questions.sessions.lock() {
-							sessions.insert(id, (session.to_owned(), conversation.choice.clone()));
+							sessions.insert(id, conversation.saved.clone());
 						}
 					}
 				}
@@ -227,7 +301,7 @@ fn start(app: &AppHandle, questions: &Arc<Questions>, id: u64, choice: Choice, r
 			let _ = reader_app.emit_to(launcher::LABEL, STREAM_EVENT, json!({ "id": id, "event": { "kind": "closed" } }));
 		}
 	});
-	questions.conversations.lock().ok()?.insert(id, Conversation { child, stdin, session_id: resume, choice, last_used: Instant::now() });
+	questions.conversations.lock().ok()?.insert(id, Conversation { child, stdin, saved, busy: false, last_used: Instant::now() });
 	Some(())
 }
 
@@ -239,13 +313,14 @@ fn send(questions: &Questions, id: u64, text: &str) -> bool {
 		return false;
 	};
 	conversation.last_used = Instant::now();
+	conversation.busy = true;
 	writeln!(conversation.stdin, "{}", json!({ "type": "user", "message": { "role": "user", "content": text } })).is_ok() && conversation.stdin.flush().is_ok()
 }
 
 #[tauri::command]
 pub fn ask_start(app: AppHandle, questions: State<'_, Arc<Questions>>, text: String, model: Option<String>, effort: Option<String>) -> Option<u64> {
 	let id = questions.next.fetch_add(1, Ordering::SeqCst) + 1;
-	start(&app, &questions, id, Choice { model, effort }, None)?;
+	start(&app, &questions, id, Saved { session: String::new(), choice: Choice { model, effort }, task: None }, false)?;
 	send(&questions, id, &text).then_some(id)
 }
 
@@ -254,42 +329,37 @@ pub fn ask_send(app: AppHandle, questions: State<'_, Arc<Questions>>, id: u64, t
 	if send(&questions, id, &text) {
 		return true;
 	}
-	let Some((session, choice)) = questions.sessions.lock().ok().and_then(|sessions| sessions.get(&id).cloned()) else {
+	let Some(saved) = questions.sessions.lock().ok().and_then(|sessions| sessions.get(&id).cloned()) else {
 		return false;
 	};
-	start(&app, &questions, id, choice, Some(session)).is_some() && send(&questions, id, &text)
+	start(&app, &questions, id, saved, false).is_some() && send(&questions, id, &text)
 }
 
 const MODES: [&str; 4] = ["default", "acceptEdits", "plan", "auto"];
 
 pub fn promote_arguments(session: &str, mode: &str, choice: &Choice, remote: bool) -> Option<Vec<String>> {
-	if !MODES.contains(&mode) || session.is_empty() || !session.chars().all(|character| character.is_ascii_hexdigit() || character == '-') {
+	if !MODES.contains(&mode) || !valid_session(session) {
 		return None;
 	}
 	let mut arguments = vec!["--resume".to_owned(), session.to_owned(), "--fork-session".to_owned(), "--permission-mode".to_owned(), mode.to_owned()];
 	if remote {
 		arguments.push("--remote-control".to_owned());
 	}
-	if let Some(model) = choice.model.as_ref().filter(|model| valid_token(model)) {
-		arguments.extend(["--model".to_owned(), model.clone()]);
-	}
-	if let Some(effort) = choice.effort.as_ref().filter(|effort| ["low", "medium", "high", "xhigh", "max"].contains(&effort.as_str())) {
-		arguments.extend(["--effort".to_owned(), effort.clone()]);
-	}
+	choice_arguments(choice, &mut arguments);
 	Some(arguments)
 }
 
 #[tauri::command]
 pub fn ask_promote_command(questions: State<'_, Arc<Questions>>, id: u64, folder: String, mode: String, terminal: String, remote: bool) -> Option<String> {
-	let (session, choice) = questions.sessions.lock().ok().and_then(|sessions| sessions.get(&id).cloned())?;
-	let arguments = promote_arguments(&session, &mode, &choice, remote)?;
+	let saved = questions.sessions.lock().ok().and_then(|sessions| sessions.get(&id).cloned())?;
+	let arguments = promote_arguments(&saved.session, &mode, &saved.choice, remote)?;
 	let terminals = crate::terminals::detect();
 	crate::terminals::copy_command(crate::terminals::chosen(&terminals, &terminal).as_ref(), &folder, &arguments)
 }
 
 #[tauri::command]
 pub fn ask_promote(app: AppHandle, questions: State<'_, Arc<Questions>>, id: u64, folder: String, mode: String, terminal: String, remote: bool) -> bool {
-	let Some((session, choice)) = questions.sessions.lock().ok().and_then(|sessions| sessions.get(&id).cloned()) else {
+	let Some(Saved { session, choice, .. }) = questions.sessions.lock().ok().and_then(|sessions| sessions.get(&id).cloned()) else {
 		return false;
 	};
 	if !std::path::Path::new(&folder).is_dir() && !matches!(halo_core::terminal::place_of(&folder), halo_core::terminal::Place::Wsl { .. }) {
@@ -313,14 +383,63 @@ pub fn ask_promote(app: AppHandle, questions: State<'_, Arc<Questions>>, id: u64
 	opened
 }
 
+fn finish_conversation(questions: &Questions, id: u64) {
+	if let Some(mut conversation) = questions.conversations.lock().ok().and_then(|mut conversations| conversations.remove(&id)) {
+		let _ = Command::new("taskkill").args(["/PID", &conversation.child.id().to_string(), "/T", "/F"]).creation_flags(NO_WINDOW).status();
+		let _ = conversation.child.wait();
+	}
+}
+
 #[tauri::command]
-pub fn ask_stop(questions: State<'_, Arc<Questions>>, id: u64) -> bool {
-	let Some(mut conversation) = questions.conversations.lock().ok().and_then(|mut conversations| conversations.remove(&id)) else {
+pub fn ask_task(app: AppHandle, questions: State<'_, Arc<Questions>>, id: u64, folder: String, mode: String, text: String) -> Option<u64> {
+	if !std::path::Path::new(&folder).is_dir() || !matches!(halo_core::terminal::place_of(&folder), halo_core::terminal::Place::Windows(_)) {
+		return None;
+	}
+	let mut saved = questions.sessions.lock().ok().and_then(|sessions| sessions.get(&id).cloned())?;
+	saved.task = Some(TaskSpec { folder, mode });
+	let task = questions.next.fetch_add(1, Ordering::SeqCst) + 1;
+	start(&app, &questions, task, saved, true)?;
+	finish_conversation(&questions, id);
+	let prompt = if text.trim().is_empty() { "Go ahead in this folder: do what you proposed." } else { text.trim() };
+	send(&questions, task, prompt).then_some(task)
+}
+
+fn task_resume_arguments(saved: &Saved) -> Option<(String, Vec<String>)> {
+	let task = saved.task.as_ref()?;
+	if !valid_session(&saved.session) || !MODES.contains(&task.mode.as_str()) {
+		return None;
+	}
+	let mut arguments = vec!["--resume".to_owned(), saved.session.clone(), "--permission-mode".to_owned(), task.mode.clone()];
+	choice_arguments(&saved.choice, &mut arguments);
+	Some((task.folder.clone(), arguments))
+}
+
+#[tauri::command]
+pub fn ask_task_command(questions: State<'_, Arc<Questions>>, id: u64, terminal: String) -> Option<String> {
+	let saved = questions.sessions.lock().ok().and_then(|sessions| sessions.get(&id).cloned())?;
+	let (folder, arguments) = task_resume_arguments(&saved)?;
+	let terminals = crate::terminals::detect();
+	crate::terminals::copy_command(crate::terminals::chosen(&terminals, &terminal).as_ref(), &folder, &arguments)
+}
+
+#[tauri::command]
+pub fn ask_task_terminal(app: AppHandle, questions: State<'_, Arc<Questions>>, id: u64, terminal: String) -> bool {
+	let Some((folder, arguments)) = questions.sessions.lock().ok().and_then(|sessions| sessions.get(&id).cloned()).as_ref().and_then(task_resume_arguments) else {
 		return false;
 	};
-	let _ = Command::new("taskkill").args(["/PID", &conversation.child.id().to_string(), "/T", "/F"]).creation_flags(NO_WINDOW).status();
-	let _ = conversation.child.wait();
-	true
+	finish_conversation(&questions, id);
+	let opened = crate::terminals::open(&terminal, &folder, &arguments);
+	if opened {
+		launcher::hide(&app, false);
+	}
+	opened
+}
+
+#[tauri::command]
+pub fn ask_stop(questions: State<'_, Arc<Questions>>, id: u64) -> bool {
+	let running = questions.conversations.lock().map(|conversations| conversations.contains_key(&id)).unwrap_or(false);
+	finish_conversation(&questions, id);
+	running
 }
 
 #[cfg(test)]

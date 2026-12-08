@@ -214,6 +214,9 @@ struct SettingsInfo {
 	shortcut_error: bool,
 	remote_auto: bool,
 	remote_confirmed: bool,
+	sounds: bool,
+	terminal: String,
+	terminals: Vec<crate::terminals::TerminalInfo>,
 	plugins: Vec<PluginInfo>,
 	version: String,
 	repository: String,
@@ -226,6 +229,7 @@ fn settings_info() -> SettingsInfo {
 
 fn settings_report(shortcut_error: bool) -> SettingsInfo {
 	let settings = locale::settings();
+	let terminals = crate::terminals::detect();
 	SettingsInfo {
 		locale: locale_info(),
 		startup: platform::startup_command(cli::STARTUP_NAME).is_some(),
@@ -240,6 +244,9 @@ fn settings_report(shortcut_error: bool) -> SettingsInfo {
 		shortcut_error,
 		remote_auto: settings.remote_auto,
 		remote_confirmed: settings.remote_confirmed,
+		sounds: settings.sounds,
+		terminal: crate::terminals::chosen(&terminals, &settings.terminal).map(|terminal| terminal.id).unwrap_or_default(),
+		terminals,
 		plugins: plugins::Registry::load()
 			.plugins
 			.into_iter()
@@ -312,6 +319,15 @@ fn set_setting(app: AppHandle, shared: State<'_, Arc<Shared>>, key: String, valu
 		"gameSound" => settings.game_sound = flag,
 		"remoteAuto" => settings.remote_auto = flag,
 		"remoteConfirmed" => settings.remote_confirmed = flag,
+		"sounds" => {
+			settings.sounds = flag;
+			let _ = app.emit("halo://sounds", flag);
+		}
+		"terminal" => {
+			if let Some(terminal) = value.as_str().filter(|wanted| crate::terminals::detect().iter().any(|terminal| terminal.id == *wanted)) {
+				settings.terminal = terminal.to_owned();
+			}
+		}
 		"answerModifiers" => {
 			if let Some(modifiers) = value.as_str().filter(|modifiers| ["Ctrl+Alt", "Ctrl+Shift", "Alt+Shift"].contains(modifiers)) {
 				settings.answer_modifiers = modifiers.to_owned();
@@ -411,6 +427,7 @@ fn publish(app: &AppHandle, shared: &Shared, payload: Payload) {
 		if payload.surface != Surface::Hidden {
 			wake_webview(&app, &shared);
 		}
+		let _ = app.emit_to(crate::launcher::LABEL, "launcher://task-permissions", crate::ask::task_permissions(&payload.snapshot.sessions));
 		let _ = app.emit("halo://snapshot", payload);
 	});
 }
@@ -433,7 +450,7 @@ pub fn run(demo: bool) -> i32 {
 	shared.game_follow_only.store(locale::settings().game_follow_only, Ordering::SeqCst);
 	let result = tauri::Builder::default()
 		.manage(shared.clone())
-		.invoke_handler(tauri::generate_handler![ready, shape, focus_session, answer, keyboard, locale_info, set_language, settings_info, set_setting, open_repository, answer_keys, peek_zone, plugin_action, plugin_locales, crate::launcher::launcher_data, crate::launcher::launcher_close, crate::launcher::launcher_run, crate::launcher::claude_status, crate::launcher::claude_help, crate::ask::ask_start, crate::ask::ask_send, crate::ask::ask_stop, crate::ask::ask_promote, crate::ask::ask_promote_command, crate::remote::remote_set, crate::remote::remote_cancel, crate::remote::remote_health])
+		.invoke_handler(tauri::generate_handler![ready, shape, focus_session, answer, keyboard, locale_info, set_language, settings_info, set_setting, open_repository, answer_keys, peek_zone, plugin_action, plugin_locales, crate::launcher::launcher_data, crate::launcher::launcher_close, crate::launcher::launcher_run, crate::launcher::claude_status, crate::launcher::claude_help, crate::ask::ask_start, crate::ask::ask_send, crate::ask::ask_stop, crate::ask::ask_promote, crate::ask::ask_promote_command, crate::ask::ask_task, crate::ask::ask_task_command, crate::ask::ask_task_terminal, crate::remote::remote_set, crate::remote::remote_cancel, crate::remote::remote_health])
 		.setup(move |app| {
 			let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(if demo { "index.html?live-demo".into() } else { "index.html".into() }))
 				.title("Claude Halo")

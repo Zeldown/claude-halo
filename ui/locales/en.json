@@ -290,7 +290,13 @@
 		"remote": "Remote Control",
 		"remoteOn": "Halo sends /remote-control once the session has been idle for 5 s with an empty prompt. Risk: Halo reads the terminal screen and writes into its console, which corporate antivirus may flag.",
 		"remoteOff": "Halo copies /remote-control and brings the terminal back: you paste it yourself.",
-		"remoteBroken": "Automatic sending off: this Claude Code version is no longer recognised. Halo copies the command instead."
+		"remoteBroken": "Automatic sending off: this Claude Code version is no longer recognised. Halo copies the command instead.",
+		"terminal": "Terminal",
+		"terminalNext": "Switch terminal",
+		"terminalNone": "No terminal found",
+		"terminalHint": "Terminal where sessions and tasks resumed from the bar open.",
+		"sounds": "Interface sounds",
+		"soundsHint": "A very short sound when an action is confirmed or refused, in the island and the bar."
 	},
 	"handback": {
 		"agent": "An agent's request: answer in the terminal.",
@@ -420,8 +426,7 @@
 			"offerDefault": "this question needs to change files or run commands.",
 			"action": "Open as a session",
 			"folder": "folder",
-			"mode": "permissions",
-			"open": "open in a terminal",
+			"open": "in terminal",
 			"noFolder": "No known project yet: open a Claude Code session in your folder first.",
 			"done": "Session opened in the terminal",
 			"terminal": "Terminal",
@@ -430,7 +435,8 @@
 			"remote": "Remote Control",
 			"remoteConfirm": "The session will be controllable from claude.ai and your phone. Press again to confirm.",
 			"remoteOn": "On",
-			"remoteOff": "Off"
+			"remoteOff": "Off",
+			"here": "run here"
 		},
 		"mode": {
 			"manual": "Manual",
@@ -442,6 +448,19 @@
 			"copied": "Copied",
 			"copyFailed": "Could not copy: try again.",
 			"failed": "Could not do that: check that the folder still exists."
+		},
+		"task": {
+			"context": "Task · {folder} · {mode}",
+			"working": "Claude is working…",
+			"waiting": "Waiting for your permission",
+			"permission": "Permission needed",
+			"allow": "Allow",
+			"deny": "Deny",
+			"always": "Always",
+			"alwaysHint": "Always: allows {rule} in this project, without asking again.",
+			"terminal": "Open in terminal",
+			"goAhead": "Go ahead in this folder.",
+			"wsl": "WSL folder: the task opens in the terminal."
 		}
 	},
 	"claudeCode": {

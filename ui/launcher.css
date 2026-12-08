@@ -158,7 +158,7 @@ input:focus-visible { box-shadow: none; }
 .promotion .efforts, .picker .efforts { display: flex; gap: 2px; margin: 0 6px 6px; padding: 2px; border-radius: 8px; background: var(--surface); }
 .promotion .efforts button, .picker .efforts button { flex: 1 1 auto; padding: 0 10px; height: 26px; border: none; border-radius: 6px; background: transparent; color: var(--text-secondary); font-family: inherit; font-size: 12px; font-weight: 560; cursor: pointer; white-space: nowrap; }
 .promotion .efforts button.on, .picker .efforts button.on { background: var(--surface-hover); color: var(--text); }
-.promotion .hint, .picker .hint { height: 36px; display: flex; align-items: center; gap: 6px; padding: 0 12px; border-top: 1px solid var(--divider); font-size: 12px; color: var(--text-tertiary); }
+.promotion .hint, .picker .hint { height: 36px; display: flex; align-items: center; gap: 6px; padding: 0 12px; white-space: nowrap; overflow: hidden; border-top: 1px solid var(--divider); font-size: 12px; color: var(--text-tertiary); }
 .promotion .hint .keys + span, .picker .hint .keys + span { margin-right: 8px; }
 .answer .state { height: 20px; display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 500; color: var(--text-tertiary); white-space: nowrap; }
 .answer .state .status { font-weight: 600; }
@@ -186,3 +186,11 @@ input:focus-visible { box-shadow: none; }
 .list > .row.selected { background: transparent; }
 .terminal-row .chip.on { color: var(--accent); }
 .remote-confirm { margin: 0 8px 8px; padding: 8px 10px; border-radius: 8px; background: var(--surface); color: var(--text); font-size: 12px; line-height: 16px; }
+.permission { margin: 12px 0 4px; padding: 12px; border-radius: 10px; background: var(--surface); }
+.permission .head { display: flex; align-items: center; gap: 8px; height: 20px; }
+.permission .head .icon { color: var(--amber); }
+.permission .label { font-size: 12px; font-weight: 600; color: var(--amber); white-space: nowrap; }
+.permission .tool { font-size: 12px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.permission .detail { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: var(--surface-hover); font-family: var(--mono, ui-monospace, monospace); font-size: 12px; line-height: 16px; color: var(--text); white-space: pre-wrap; word-break: break-all; max-height: 80px; overflow: hidden; }
+.permission .buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.footer .act.icon-only { width: 28px; padding: 0; justify-content: center; }

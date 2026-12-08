@@ -117,13 +117,38 @@ pub fn always_rule(tool_name: &str, input: Option<&Value>, cwd: Option<&str>) ->
 	}
 }
 
+pub fn prompt_result(output: Option<&Value>, input: &Value, unanswered: &str) -> Value {
+	let verdict = output.and_then(|output| output.pointer("/hookSpecificOutput/decision"));
+	match verdict.and_then(|verdict| verdict.get("behavior")).and_then(Value::as_str) {
+		Some("allow") => {
+			let mut result = json!({ "behavior": "allow", "updatedInput": input });
+			if let Some(permissions) = verdict.and_then(|verdict| verdict.get("updatedPermissions")) {
+				result["updatedPermissions"] = permissions.clone();
+			}
+			result
+		}
+		Some("deny") => json!({ "behavior": "deny", "message": verdict.and_then(|verdict| verdict.get("message")).cloned().unwrap_or_else(|| json!(unanswered)) }),
+		_ => json!({ "behavior": "deny", "message": unanswered }),
+	}
+}
+
 fn permission(verdict: Value) -> Value {
 	json!({ "hookSpecificOutput": { "hookEventName": "PermissionRequest", "decision": verdict } })
 }
 
 #[cfg(test)]
 mod tests {
-	use super::{always_rule, hook_output, Decision};
+	use super::{always_rule, hook_output, prompt_result, Decision};
+
+	#[test]
+	fn a_permission_answer_becomes_a_prompt_tool_result() {
+		let input = json!({ "command": "npm test" });
+		let allow = json!({ "hookSpecificOutput": { "hookEventName": "PermissionRequest", "decision": { "behavior": "allow", "updatedPermissions": [{ "type": "addRules" }] } } });
+		assert_eq!(prompt_result(Some(&allow), &input, "x"), json!({ "behavior": "allow", "updatedInput": input, "updatedPermissions": [{ "type": "addRules" }] }));
+		let deny = json!({ "hookSpecificOutput": { "decision": { "behavior": "deny", "message": "no" } } });
+		assert_eq!(prompt_result(Some(&deny), &input, "x"), json!({ "behavior": "deny", "message": "no" }));
+		assert_eq!(prompt_result(None, &input, "unanswered"), json!({ "behavior": "deny", "message": "unanswered" }));
+	}
 	use crate::model::{Blocking, BlockingKind};
 	use serde_json::{json, Map, Value};
 

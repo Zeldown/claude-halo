@@ -31,7 +31,7 @@ The island's shape morph uses a physical spring (response 0.46 s growing, 0.36 s
 | Interaction | Motion |
 |---|---|
 | Island morph (compact, expanded, question, permission) | Spring on width, height and radius; content cross-fades inside the clip |
-| Validating a choice (Allow, Always, an option, Answer) | The chosen button bounces (`spring`, 0.97 → 1), a check mark draws itself, the other choices fade to 35 % in cascade, then the island springs to its next state |
+| Validating a choice (Allow, Always, an option, Answer), in the island or in a task's permission card in the bar | The chosen button bounces (`spring`, 0.97 → 1), a check mark draws itself, the other choices fade to 35 % in cascade, then the island springs to its next state |
 | Refusal or error | Horizontal shake (320 ms, decreasing), sober alert colour, message slides in |
 | Bar opening | Fade and scale from 0.97 with a 8 px drop (`slow`, `ease`) |
 | Bar closing | Fade and scale to 0.98 (`quick`, `exit`), then the window hides and focus returns |
@@ -40,9 +40,14 @@ The island's shape morph uses a physical spring (response 0.46 s growing, 0.36 s
 | Overlay (actions, model picker, promotion) | Fade and 4 px rise with a slight scale (`base`) |
 | Switching between the list and an answer | Content fades and rises 4 px (`base`) |
 | Streaming answer | Text appears as it arrives, with a steady cursor |
-| Numbers and gauges | Values roll to their new value (`slow`), bars fill |
+| Sessions reordering in the expanded island | Each row slides from its old place to its new one (FLIP, `base`); a new row fades in |
+| Numbers and gauges | Usage percentages roll to their new value and their bars grow from the old length (`slow`) |
 | Copy, success | Small toast slides up, fades after 1.6 s |
 | Spinners | Phase locked to a shared clock, so recreated spinners never jump |
+
+## Sounds
+
+Off by default (Settings, Interface sounds). When on, `HaloMotion.sound` plays a very short synthesized tone: two rising notes when a choice is confirmed, two falling notes with a shake. No audio file, nothing at rest.
 
 ## Checks
 

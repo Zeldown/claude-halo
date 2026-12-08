@@ -386,7 +386,7 @@
 	function limitBar(label, limit, resets, plain) {
 		const percent = Math.max(0, Math.min(100, Math.floor(limit.percent)));
 		const level = plain ? "" : percent >= 100 ? "full" : percent >= 80 ? "warn" : "";
-		let html = "<span class=\"row usage\"><span class=\"meta keep\">" + escape(label) + "</span><span class=\"bar\"><i class=\"" + level + "\" style=\"width: " + percent + "%;\"></i></span><span class=\"meta keep\" style=\"color: var(--text);\">" + escape(tr.number(percent / 100, { style: "percent", maximumFractionDigits: 0 })) + "</span>";
+		let html = "<span class=\"row usage\"><span class=\"meta keep\">" + escape(label) + "</span><span class=\"bar\"><i class=\"" + level + "\" data-fill=\"" + escape(label) + "\" data-percent=\"" + percent + "\" style=\"width: " + percent + "%;\"></i></span><span class=\"meta keep\" data-roll=\"" + escape(label) + "\" data-percent=\"" + percent + "\" style=\"color: var(--text);\">" + escape(tr.number(percent / 100, { style: "percent", maximumFractionDigits: 0 })) + "</span>";
 		if (!plain && limit.resetsAt && limit.resetsAt > nowMs()) {
 			html += "<span class=\"meta dim keep\">· <span data-reset=\"" + limit.resetsAt + "\">" + escape(tr.remaining(limit.resetsAt - nowMs())) + "</span></span>";
 		}
@@ -930,6 +930,11 @@
 		html += property(t("preferences.quiet"), segmented("quiet", [["off", t("preferences.quietOff")], ["hour", t("preferences.quietHour")], ["tomorrow", t("preferences.quietTomorrow")], ["always", t("preferences.quietAlways")]], quiet), quiet === "off" || quiet === "always" ? t("preferences.quietHint") : t("preferences.quietUntil", { time: tr.moment(info.quietUntil, nowMs()) }));
 		html += property(t("preferences.game"), toggle("gameFollowOnly", !info.gameFollowOnly), t(info.gameFollowOnly ? "preferences.gameOff" : "preferences.gameOn"));
 		html += property(t("preferences.gameSound"), toggle("gameSound", info.gameSound), t("preferences.gameSoundHint"));
+		html += property(t("preferences.sounds"), toggle("sounds", Boolean(info.sounds)), t("preferences.soundsHint"));
+		const terminals = info.terminals || [];
+		const terminal = terminals.find((entry) => entry.id === info.terminal) || terminals[0];
+		const next = terminals.length > 1 ? terminals[(terminals.indexOf(terminal) + 1) % terminals.length] : null;
+		html += property(t("preferences.terminal"), terminal ? "<button class=\"shortcut\" data-setting=\"terminal\" data-value=\"" + escape(JSON.stringify(next ? next.id : terminal.id)) + "\" title=\"" + escape(t("preferences.terminalNext")) + "\"><span class=\"meta\" style=\"color: var(--text);\">" + escape(terminal.name) + "</span></button>" : "<span class=\"meta dim\">" + escape(t("preferences.terminalNone")) + "</span>", t("preferences.terminalHint"));
 		const remoteBroken = ui.remoteHealth === "registry" || ui.remoteHealth === "prompt";
 		html += property(t("preferences.remote"), toggle("remoteAuto", Boolean(info.remoteAuto) && !remoteBroken), t(remoteBroken ? "preferences.remoteBroken" : info.remoteAuto ? "preferences.remoteOn" : "preferences.remoteOff"), remoteBroken);
 		html += property(t("preferences.answerKeys"), segmented("answerModifiers", [["Ctrl+Alt", t("keys.ctrl") + " " + t("keys.alt")], ["Ctrl+Shift", t("keys.ctrl") + " " + t("keys.shift")], ["Alt+Shift", t("keys.alt") + " " + t("keys.shift")]], info.answerModifiers || "Ctrl+Alt"), t("preferences.answerKeysHint"));
@@ -998,6 +1003,38 @@
 
 	let peekZone = false;
 
+	function measureMotion(element) {
+		const rows = new Map([...element.querySelectorAll("[data-session]")].map((row) => [row.dataset.session, row.offsetTop]));
+		const values = new Map([...element.querySelectorAll("[data-roll], [data-fill]")].map((node) => [(node.dataset.roll ? "roll:" + node.dataset.roll : "fill:" + node.dataset.fill), Number(node.dataset.percent)]));
+		return { rows, values };
+	}
+
+	function playMotion(element, before) {
+		const motion = window.HaloMotion;
+		for (const row of element.querySelectorAll("[data-session]")) {
+			const top = before.rows.get(row.dataset.session);
+			if (top === undefined) {
+				motion.appear(row);
+			} else if (top !== row.offsetTop) {
+				motion.play(row, [{ transform: "translateY(" + (top - row.offsetTop) + "px)" }, { transform: "none" }], motion.MOTION.base);
+			}
+		}
+		for (const node of element.querySelectorAll("[data-roll]")) {
+			const from = before.values.get("roll:" + node.dataset.roll);
+			const to = Number(node.dataset.percent);
+			if (from !== undefined && from !== to) {
+				motion.roll(node, from, to, (value) => tr.number(Math.round(value) / 100, { style: "percent", maximumFractionDigits: 0 }));
+			}
+		}
+		for (const node of element.querySelectorAll("[data-fill]")) {
+			const from = before.values.get("fill:" + node.dataset.fill);
+			const to = Number(node.dataset.percent);
+			if (from !== undefined && from !== to && to > 0) {
+				motion.play(node, [{ transform: "scaleX(" + Math.max(0, from / to) + ")" }, { transform: "none" }], motion.MOTION.slow);
+			}
+		}
+	}
+
 	function apply(next) {
 		syncAnswerKeys(next);
 		if (Boolean(next.calm) !== peekZone) {
@@ -1024,7 +1061,9 @@
 				return;
 			}
 			active.html = html;
+			const before = measureMotion(active.element);
 			active.element.innerHTML = html;
+			playMotion(active.element, before);
 			animateTrees(active.element);
 			lockPhases(active.element);
 			const target = sizeFor(next, active);
@@ -1491,6 +1530,7 @@
 		invoke("settings_info").then((info) => {
 			if (info) {
 				settingsInfo = info;
+				window.HaloMotion.setSounds(info.sounds);
 				if (mode.name === "settings") {
 					apply(mode);
 				}
@@ -1674,8 +1714,10 @@
 				await applyLocale(info);
 			}
 			tauri.event.listen("halo://language", (event) => applyLocale(event.payload));
+			tauri.event.listen("halo://sounds", (event) => window.HaloMotion.setSounds(event.payload));
 			tauri.event.listen("halo://settings", (event) => {
 				settingsInfo = event.payload;
+				window.HaloMotion.setSounds(settingsInfo.sounds);
 				refresh();
 			});
 			loadSettings();

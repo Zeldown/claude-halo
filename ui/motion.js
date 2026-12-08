@@ -9,6 +9,38 @@
 		stagger: 14
 	};
 
+	let sounds = false;
+	let audio = null;
+
+	function setSounds(enabled) {
+		sounds = Boolean(enabled);
+	}
+
+	function sound(kind) {
+		if (!sounds || typeof root.AudioContext !== "function") {
+			return;
+		}
+		try {
+			audio = audio || new root.AudioContext();
+			const notes = kind === "error" ? [[196, 0], [147, 0.07]] : [[660, 0], [880, 0.06]];
+			for (const [frequency, at] of notes) {
+				const oscillator = audio.createOscillator();
+				const gain = audio.createGain();
+				const start = audio.currentTime + at;
+				oscillator.type = "sine";
+				oscillator.frequency.value = frequency;
+				gain.gain.setValueAtTime(0, start);
+				gain.gain.linearRampToValueAtTime(0.05, start + 0.01);
+				gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.14);
+				oscillator.connect(gain).connect(audio.destination);
+				oscillator.start(start);
+				oscillator.stop(start + 0.16);
+			}
+		} catch {
+			audio = null;
+		}
+	}
+
 	function still() {
 		return Boolean(root.matchMedia && root.matchMedia("(prefers-reduced-motion: reduce)").matches);
 	}
@@ -29,6 +61,7 @@
 	}
 
 	function shake(element) {
+		sound("error");
 		if (element) {
 			element.classList.add("motion-shaking");
 			setTimeout(() => element.classList.remove("motion-shaking"), 360);
@@ -53,6 +86,7 @@
 				done();
 				return;
 			}
+			sound("confirm");
 			chosen.classList.add("motion-chosen");
 			const mark = document.createElement("span");
 			mark.className = "motion-mark";
@@ -109,5 +143,5 @@
 		requestAnimationFrame(step);
 	}
 
-	root.HaloMotion = { MOTION, still, play, appear, shake, stagger, confirm, glide, roll, check };
+	root.HaloMotion = { MOTION, still, play, appear, shake, stagger, confirm, glide, roll, check, setSounds, sound };
 })(typeof globalThis !== "undefined" ? globalThis : this);

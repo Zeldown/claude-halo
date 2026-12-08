@@ -30,7 +30,10 @@ fn main() {
 		Some("tap") => cli::tap(),
 		Some("pin") => cli::toggle_pin(),
 		Some("console-send") => console::run(&arguments[1..]),
-		Some("mcp") => mcp::serve(value("--question").and_then(|question| question.to_str().and_then(|text| text.parse().ok())).unwrap_or(0)),
+		Some("mcp") => {
+			let number = |name: &str| value(name).and_then(|number| number.to_str().and_then(|text| text.parse().ok()));
+			mcp::serve(number("--task").map(mcp::Bridge::Task).unwrap_or_else(|| mcp::Bridge::Question(number("--question").unwrap_or(0))))
+		}
 		Some(command @ ("install" | "uninstall")) => {
 			platform::attach_parent_console();
 			let target = cli::Target { settings: value("--settings"), answers: flag("--answers") || locale::settings().answers, wsl: if value("--settings").is_some() { Vec::new() } else { locale::settings().wsl } };

@@ -23,6 +23,7 @@ pub struct Settings {
 	pub launcher_shortcut: String,
 	pub terminal: String,
 	pub remote_auto: bool,
+	pub sounds: bool,
 	pub remote_confirmed: bool,
 	pub wsl: Vec<WslInstall>,
 }

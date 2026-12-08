@@ -279,7 +279,7 @@
 
 	function renderAnswer() {
 		const statuses = { streaming: ["bar.answer.streaming", "accent"], done: ["bar.answer.done", "green"], error: ["bar.answer.error", "red"], stopped: ["bar.answer.stopped", "text-tertiary"], promoted: ["bar.promote.done", "green"] };
-		const [label, tone] = statuses[conversation.status];
+		const [label, tone] = conversation.task && conversation.status === "streaming" ? [(conversation.permissions || []).length ? "bar.task.waiting" : "bar.task.working", (conversation.permissions || []).length ? "amber" : "accent"] : statuses[conversation.status];
 		let html = "<div class=\"input\"><span class=\"lead\">" + ICONS.chat() + "</span><input id=\"query\" type=\"text\" spellcheck=\"false\" autocomplete=\"off\" aria-label=\"" + escape(t("bar.answer.followUp")) + "\" placeholder=\"" + escape(t(conversation.status === "streaming" ? "bar.answer.wait" : "bar.answer.followUp")) + "\"><span class=\"trail\">" + modelChip() + "</span></div><div class=\"divider\"></div>";
 		html += "<div class=\"content answer\" id=\"answer\" aria-live=\"polite\"><div class=\"state\"><span class=\"status\" style=\"color: var(--" + tone + ");\">" + escape(t(label)) + "</span>" + (conversation.model ? "<span>" + escape(conversation.model) + "</span>" : "") + "</div>";
 		for (const turn of conversation.turns) {
@@ -289,7 +289,10 @@
 				html += "<div class=\"msg-ai\">" + turn.tools.map((tool) => "<div class=\"step\">" + ICONS.search() + "<span class=\"text\">" + escape(tool.name + (tool.detail ? " · " + tool.detail : "")) + "</span></div>").join("") + "<div class=\"prose\">" + markdown(turn.text) + (conversation.status === "streaming" && turn === conversation.turns[conversation.turns.length - 1] ? "<span class=\"cursor\"></span>" : "") + "</div>" + (turn.error ? "<div class=\"notice\"><span class=\"text\">" + escape(turn.error) + "</span></div>" : "") + "</div>";
 			}
 		}
-		if (conversation.offer) {
+		if (conversation.task) {
+			html += (conversation.permissions || []).map(permissionHtml).join("");
+		}
+		if (conversation.offer && !conversation.task) {
 			html += "<div class=\"notice offer\"><span class=\"text\"><b>" + escape(t("bar.promote.offer")) + "</b> " + escape(conversation.offer) + "</span><button class=\"btn primary\" data-promote>" + escape(t("bar.promote.action")) + keys([t("bar.key.ctrl"), "P"]) + "</button></div>";
 		}
 		html += "</div>";
@@ -299,8 +302,11 @@
 		if (state.promotion) {
 			html += promotionHtml();
 		}
-		html += "<div class=\"footer\"><span class=\"ctx\">" + ICONS.logo() + "<span class=\"text\">" + escape(t("bar.answer.readOnly")) + "</span></span>";
-		if (conversation.status !== "promoted") {
+		const context = conversation.task ? t("bar.task.context", { folder: folderName(conversation.task.folder), mode: t((MODES.find(([mode]) => mode === conversation.task.mode) || MODES[0])[1]) }) : t("bar.answer.readOnly");
+		html += "<div class=\"footer\"><span class=\"ctx\">" + (conversation.task ? ICONS.folder() : ICONS.logo()) + "<span class=\"text\" title=\"" + escape(conversation.task ? conversation.task.folder : context) + "\">" + escape(context) + "</span></span>";
+		if (conversation.task && conversation.status !== "promoted") {
+			html += "<button class=\"act secondary icon-only\" data-task-copy title=\"" + escape(t("bar.promote.copy")) + "\" aria-label=\"" + escape(t("bar.promote.copy")) + "\">" + ICONS.copy() + "</button><button class=\"act secondary\" data-task-terminal>" + escape(t("bar.task.terminal")) + keys([t("bar.key.ctrl"), "T"]) + "</button><span class=\"vsep\"></span>";
+		} else if (conversation.status !== "promoted") {
 			html += "<button class=\"act secondary\" data-promote>" + escape(t("bar.promote.action")) + keys([t("bar.key.ctrl"), "P"]) + "</button><span class=\"vsep\"></span>";
 		}
 		html += conversation.status === "streaming" ? "<button class=\"act\" data-stop>" + escape(t("bar.answer.stop")) + keys([t("bar.key.ctrl"), "."]) + "</button>" : "<button class=\"act\" data-follow>" + escape(t("bar.answer.send")) + keys(["↵"]) + "</button>";
@@ -386,7 +392,7 @@
 		if (state.promotion.remoteAsk) {
 			html += "<div class=\"remote-confirm\">" + escape(t("bar.promote.remoteConfirm")) + "</div>";
 		}
-		return html + "<div class=\"hint\">" + keys(["↑", "↓"]) + "<span>" + escape(t("bar.promote.folder")) + "</span>" + keys(["←", "→"]) + "<span>" + escape(t("bar.promote.mode")) + "</span>" + keys(["↵"]) + "<span>" + escape(t("bar.promote.open")) + "</span></div></div>";
+		return html + "<div class=\"hint\">" + keys(["↑", "↓"]) + "<span>" + escape(t("bar.promote.folder")) + "</span>" + keys(["↵"]) + "<span>" + escape(t("bar.promote.here")) + "</span>" + keys([t("bar.key.ctrl"), "↵"]) + "<span>" + escape(t("bar.promote.open")) + "</span></div></div>";
 	}
 
 	function promote() {
@@ -406,6 +412,89 @@
 				shake();
 			}
 		});
+	}
+
+	function runTask() {
+		const folder = (data.projects || [])[state.promotion.folder];
+		if (!folder) {
+			shake();
+			return;
+		}
+		if (/^\\\\wsl(\$|\.localhost)\\/i.test(folder)) {
+			toast(t("bar.task.wsl"), "success");
+			promote();
+			return;
+		}
+		const input = document.getElementById("query");
+		const text = input ? input.value.trim() : "";
+		const mode = MODES[state.promotion.mode][0];
+		invoke("ask_task", { id: conversation.id, folder, mode, text }).then((task) => {
+			if (!task) {
+				shake();
+				return;
+			}
+			conversation = { id: task, status: "streaming", model: conversation.model, task: { folder, mode }, permissions: [], turns: conversation.turns.concat([{ role: "user", text: text || t("bar.task.goAhead") }, { role: "assistant", text: "", tools: [] }]) };
+			state.promotion = null;
+			if (input) {
+				input.value = "";
+			}
+			render();
+		});
+	}
+
+	function denyPending() {
+		for (const blocking of conversation.permissions || []) {
+			invoke("answer", { blockingId: blocking.id, decision: "deny", answers: null });
+		}
+		conversation.permissions = [];
+	}
+
+	function taskTerminal() {
+		denyPending();
+		const terminal = (data.terminals || []).find((entry) => entry.id === data.terminal) || (data.terminals || [])[0];
+		invoke("ask_task_terminal", { id: conversation.id, terminal: terminal ? terminal.id : "" }).then((opened) => {
+			if (opened) {
+				conversation.status = "promoted";
+				render();
+			} else {
+				shake();
+			}
+		});
+	}
+
+	function copyTaskCommand() {
+		const terminal = (data.terminals || []).find((entry) => entry.id === data.terminal) || (data.terminals || [])[0];
+		invoke("ask_task_command", { id: conversation.id, terminal: terminal ? terminal.id : "" }).then((command) => command ? copy(command) : shake());
+	}
+
+	function receivePermissions(list) {
+		if (!conversation || !conversation.task) {
+			return;
+		}
+		const mine = (list || []).filter((entry) => entry.task === conversation.id).map((entry) => entry.blocking);
+		const before = (conversation.permissions || []).map((blocking) => blocking.id).join(",");
+		conversation.permissions = mine;
+		if (mine.map((blocking) => blocking.id).join(",") !== before && state.view === "answer") {
+			render();
+		}
+	}
+
+	function answerPermission(button) {
+		const card = button.closest("[data-permission]");
+		const blockingId = Number(card.dataset.permission);
+		const decision = button.dataset.decide;
+		const others = [...card.querySelectorAll("[data-decide]")].filter((element) => element !== button);
+		invoke("answer", { blockingId, decision, answers: null });
+		window.HaloMotion.confirm(button, others).then(() => {
+			conversation.permissions = (conversation.permissions || []).filter((blocking) => blocking.id !== blockingId);
+			render();
+		});
+	}
+
+	function permissionHtml(blocking) {
+		const title = blocking.message || t("bar.task.permission");
+		const always = blocking.always ? "<button class=\"btn\" data-decide=\"always\" title=\"" + escape(t("bar.task.alwaysHint", { rule: blocking.always })) + "\">" + escape(t("bar.task.always")) + "</button>" : "";
+		return "<div class=\"permission\" data-permission=\"" + blocking.id + "\"><div class=\"head\">" + ICONS.key() + "<span class=\"label\">" + escape(t("bar.task.permission")) + "</span><span class=\"tool\">" + escape(blocking.toolName || "") + "</span></div>" + (blocking.detail ? "<div class=\"detail\" title=\"" + escape(blocking.detail) + "\">" + escape(blocking.detail) + "</div>" : "<div class=\"detail\">" + escape(title) + "</div>") + "<div class=\"buttons\"><button class=\"btn\" data-decide=\"deny\">" + escape(t("bar.task.deny")) + "</button>" + always + "<button class=\"btn\" data-decide=\"allow\">" + escape(t("bar.task.allow")) + "</button></div></div>";
 	}
 
 	function copyPromotion() {
@@ -460,7 +549,11 @@
 			state.promotion.mode = (state.promotion.mode + (event.key === "ArrowRight" ? 1 : -1) + MODES.length) % MODES.length;
 		} else if (event.key === "Enter") {
 			event.preventDefault();
-			promote();
+			if (event.ctrlKey) {
+				promote();
+			} else {
+				runTask();
+			}
 			return true;
 		} else if (event.key === "Escape") {
 			state.promotion = null;
@@ -473,6 +566,9 @@
 	}
 
 	function stopQuestion() {
+		if (conversation && conversation.task) {
+			denyPending();
+		}
 		if (conversation && conversation.status === "streaming" && conversation.id) {
 			invoke("ask_stop", { id: conversation.id });
 			conversation.status = "stopped";
@@ -764,7 +860,12 @@
 		if (state.promotion && promotionKey(event)) {
 			return;
 		}
-		if (event.key === "p" && event.ctrlKey && state.view === "answer") {
+		if (event.key === "t" && event.ctrlKey && state.view === "answer" && conversation && conversation.task) {
+			event.preventDefault();
+			taskTerminal();
+			return;
+		}
+		if (event.key === "p" && event.ctrlKey && state.view === "answer" && !(conversation && conversation.task)) {
 			event.preventDefault();
 			openPromotion();
 			return;
@@ -892,6 +993,19 @@
 			cycleTerminal();
 			return;
 		}
+		const decide = event.target.closest("[data-decide]");
+		if (decide) {
+			answerPermission(decide);
+			return;
+		}
+		if (event.target.closest("[data-task-terminal]")) {
+			taskTerminal();
+			return;
+		}
+		if (event.target.closest("[data-task-copy]")) {
+			copyTaskCommand();
+			return;
+		}
 		if (event.target.closest("[data-remote-toggle]")) {
 			toggleRemote();
 			return;
@@ -903,7 +1017,7 @@
 		const folderRow = event.target.closest("[data-folder-index]");
 		if (folderRow) {
 			state.promotion.folder = Number(folderRow.dataset.folderIndex);
-			promote();
+			runTask();
 			return;
 		}
 		const modeButton = event.target.closest("[data-mode-index]");
@@ -963,6 +1077,7 @@
 		const fetched = await invoke("launcher_data");
 		if (fetched) {
 			data = fetched;
+			window.HaloMotion.setSounds(data.sounds);
 			render();
 		}
 	}
@@ -971,6 +1086,16 @@
 		state: () => ({ query: state.query, prefix: state.prefix, selected: state.selected, panel: state.panel, items: visibleItems(groups()).length }),
 		offer(reason) {
 			receiveOffer({ question: 1, reason });
+		},
+		task(folder, mode, permissions) {
+			if (conversation) {
+				state.promotion = null;
+				conversation.task = { folder, mode };
+				conversation.status = "streaming";
+				conversation.turns.push({ role: "user", text: t("bar.task.goAhead") }, { role: "assistant", text: "", tools: [{ name: "Read", detail: "migrations/0042_users.sql" }] });
+				conversation.permissions = permissions || [];
+				render();
+			}
 		},
 		toggleRemote() {
 			if (state.promotion) {
@@ -1016,6 +1141,7 @@
 			tauri.event.listen("launcher://open", open);
 			tauri.event.listen("launcher://stream", (event) => receive(event.payload));
 			tauri.event.listen("launcher://promote-offer", (event) => receiveOffer(event.payload));
+			tauri.event.listen("launcher://task-permissions", (event) => receivePermissions(event.payload));
 			render();
 		} else {
 			tr = await loadTranslator([params.get("lang"), navigator.language]);

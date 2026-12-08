@@ -6,16 +6,16 @@ What changes in each version of Claude Halo, for the people who use it. Versions
 
 ### Added
 
-- Halo on Linux, AppImage, deb & rpm.
-- MacOS disk image, help page & Homebrew cask.
-- Halo on macOS.
+- Halo now runs on macOS: a disk image for Apple silicon and Intel Macs, with the island under the menu bar and the launch bar on Control+Option+Space. A help page explains how to open an app that is not notarized yet.
+- Halo now runs on Linux: AppImage, .deb and .rpm packages, with the launch bar on Ctrl+Alt+Space. On Wayland, the help page shows how to bind the launch bar to a shortcut of your desktop.
+- Automatic updates on macOS and with the AppImage; with the .deb and .rpm packages, Halo tells you when a new version is ready and installs it when you click.
 
 ### Fixed
 
-- Bar rows follow the pointer.
-- Usage alert shown once per threshold.
-- Sessions of dead processes removed at once.
-- Halo's own claude runs never shown.
+- The questions you ask from the launch bar no longer appear as sessions in the island or in your recent sessions.
+- A session whose terminal was closed now leaves the island right away.
+- The usage alert shows once per threshold (80, 90 and 95 %), closes on its own, then stays as a small percentage in the island.
+- In the launch bar, the highlighted row follows the pointer and every clickable element shows a hand cursor.
 
 ## 0.1.0 - 2026-12-08
 

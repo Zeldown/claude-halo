@@ -21,7 +21,10 @@ function release(tag, extra) {
 		assets: [
 			{ name: "Claude.Halo_" + version + "_x64-setup.exe", size: 3040870, browser_download_url: base + "Claude.Halo_" + version + "_x64-setup.exe" },
 			{ name: "Claude.Halo_" + version + "_x64-setup.exe.sig", size: 420, browser_download_url: base + "Claude.Halo_" + version + "_x64-setup.exe.sig" },
-			{ name: "Claude.Halo_" + version + "_x64_en-US.msi", size: 4100000, browser_download_url: base + "Claude.Halo_" + version + "_x64_en-US.msi" }
+			{ name: "Claude.Halo_" + version + "_x64_en-US.msi", size: 4100000, browser_download_url: base + "Claude.Halo_" + version + "_x64_en-US.msi" },
+			{ name: "Claude.Halo_" + version + "_universal.dmg", size: 9437184, browser_download_url: base + "Claude.Halo_" + version + "_universal.dmg" },
+			{ name: "Claude.Halo_" + version + "_universal.app.tar.gz", size: 8800000, browser_download_url: base + "Claude.Halo_" + version + "_universal.app.tar.gz" },
+			{ name: "Claude.Halo_" + version + "_universal.app.tar.gz.sig", size: 420, browser_download_url: base + "Claude.Halo_" + version + "_universal.app.tar.gz.sig" }
 		]
 	}, extra || {});
 }
@@ -93,12 +96,23 @@ test("each channel feed points to its newest published release", async () => {
 		assert.strictEqual(stable.notes, "Answer from the island.");
 		assert.strictEqual(stable.platforms["windows-x86_64"].signature, "sig-of Claude.Halo_0.1.1_x64-setup.exe.sig");
 		assert.ok(stable.platforms["windows-x86_64-nsis"].url.endsWith("/v0.1.1/Claude.Halo_0.1.1_x64-setup.exe"));
+		for (const platform of ["darwin-aarch64", "darwin-x86_64"]) {
+			assert.strictEqual(stable.platforms[platform].signature, "sig-of Claude.Halo_0.1.1_universal.app.tar.gz.sig");
+			assert.ok(stable.platforms[platform].url.endsWith("/v0.1.1/Claude.Halo_0.1.1_universal.app.tar.gz"));
+		}
 		assert.strictEqual(JSON.parse(fs.readFileSync(path.join(output, "updates", "beta.json"), "utf8")).version, "0.2.0-beta.1");
 		const english = fs.readFileSync(path.join(output, "index.html"), "utf8");
 		const french = fs.readFileSync(path.join(output, "fr", "index.html"), "utf8");
 		assert.ok(!/\{[a-zA-Z]+\}/.test(english) && !/\{[a-zA-Z]+\}/.test(french));
 		assert.ok(english.includes("Claude.Halo_0.1.1_x64-setup.exe\"") && english.includes("Beta 0.2.0-beta.1"));
-		assert.ok(french.includes("lang=\"fr\"") && french.includes("Télécharger pour Windows"));
+		assert.ok(french.includes("lang=\"fr\"") && french.includes("Télécharger pour Windows") && french.includes("Télécharger pour macOS"));
+		assert.ok(english.includes("Claude.Halo_0.1.1_universal.dmg\"") && english.includes("href=\"mac/\""));
+		for (const help of [path.join(output, "mac", "index.html"), path.join(output, "fr", "mac", "index.html")]) {
+			const text = fs.readFileSync(help, "utf8");
+			assert.ok(!/\{[a-zA-Z]+\}/.test(text) && text.includes("com.apple.quarantine"));
+		}
+		assert.ok(fs.readFileSync(path.join(output, "fr", "mac", "index.html"), "utf8").includes("Ouvrir quand même"));
+		assert.ok(!fs.existsSync(path.join(output, "assets", "mac.html")));
 		assert.ok(fs.existsSync(path.join(output, "assets", "site.css")) && fs.existsSync(path.join(output, "assets", "InterVariable.ttf")));
 	} finally {
 		fs.rmSync(output, { recursive: true, force: true });
@@ -125,6 +139,22 @@ test("winget manifests describe the per-user NSIS installer", async () => {
 	assert.ok(installer.includes("InstallerSha256: " + "AB".repeat(32)));
 	assert.ok(files["Zeldown.ClaudeHalo.locale.fr-FR.yaml"].includes("PackageLocale: fr-FR"));
 	assert.strictEqual(Object.keys(files).length, 4);
+});
+
+test("a release without its Mac build still feeds Windows only", async () => {
+	const { feed } = await load();
+	const windowsOnly = release("v0.1.1");
+	windowsOnly.assets = windowsOnly.assets.filter((asset) => !asset.name.includes("universal"));
+	const entry = await feed(windowsOnly, async (url) => "sig-of " + url.split("/").pop());
+	assert.deepStrictEqual(Object.keys(entry.platforms), ["windows-x86_64", "windows-x86_64-nsis"]);
+});
+
+test("the Homebrew cask installs the universal disk image", async () => {
+	const { cask } = await load();
+	const text = cask(release("v0.1.1"), "cd".repeat(32));
+	assert.ok(text.startsWith("cask \"claude-halo\" do\n  version \"0.1.1\"\n  sha256 \"" + "cd".repeat(32) + "\""));
+	assert.ok(text.includes("url \"https://github.com/Zeldown/claude-halo/releases/download/v#{version}/Claude.Halo_#{version}_universal.dmg\""));
+	assert.ok(text.includes("app \"Claude Halo.app\""));
 });
 
 test("the version moves in the workspace manifest and in the lock file", async () => {

@@ -2,6 +2,21 @@
 
 What changes in each version of Claude Halo, for the people who use it. Versions follow [semantic versioning](https://semver.org); betas end with `-beta.N`.
 
+## 0.2.0 - 2026-12-08
+
+### Added
+
+- Halo on Linux, AppImage, deb & rpm.
+- MacOS disk image, help page & Homebrew cask.
+- Halo on macOS.
+
+### Fixed
+
+- Bar rows follow the pointer.
+- Usage alert shown once per threshold.
+- Sessions of dead processes removed at once.
+- Halo's own claude runs never shown.
+
 ## 0.1.0 - 2026-12-08
 
 ### Added

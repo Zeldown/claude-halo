@@ -109,7 +109,7 @@ for (const state of states) {
 		console.log(state.padEnd(16), (before !== after || shaking || invokes !== "[]" ? "ok  " : "DEAD"), item.label, shaking ? "(shake)" : "", invokes !== "[]" ? invokes : "");
 	}
 }
-const CLICKABLE = "[data-index], [data-action-index], [data-back], [data-copy-command], [data-decide], [data-effort-index], [data-folder-index], [data-follow], [data-mode-index], [data-model-index], [data-notice], [data-panel], [data-picker], [data-primary], [data-promote], [data-remote-toggle], [data-stop], [data-task-copy], [data-task-terminal], [data-terminal], button";
+const CLICKABLE = "[data-index], [data-action-index], [data-back], [data-copy-command], [data-decide], [data-effort-index], [data-folder-index], [data-follow], [data-mode-index], [data-model-index], [data-notice], [data-panel], [data-picker], [data-primary], [data-promote], [data-remote-toggle], [data-stop], [data-task-copy], [data-task-terminal], [data-terminal], [data-vrow], [data-vaction], [data-vback], [data-vprimary], [data-vchoice], [data-vtoggle], [data-vfield-row], button";
 const launcher = pathToFileURL(join(root, "ui", "launcher.html")).href;
 await send("Page.navigate", { url: launcher });
 await sleep(800);

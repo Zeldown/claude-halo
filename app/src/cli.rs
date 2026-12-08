@@ -429,8 +429,10 @@ pub fn collect() -> i32 {
 fn describe_permissions(manifest: &halo_core::plugin::Manifest) -> Vec<String> {
 	let permissions = &manifest.permissions;
 	let mut lines = Vec::new();
-	if !permissions.network.is_empty() {
-		lines.push(locale::t("extensions.permission.network", &[("hosts", &permissions.network.join(", "))]));
+	if permissions.network.full() {
+		lines.push(locale::t("extensions.permission.internet", &[]));
+	} else if !permissions.network.is_empty() {
+		lines.push(locale::t("extensions.permission.network", &[("hosts", &permissions.network.hosts().join(", "))]));
 	}
 	if !permissions.read.is_empty() {
 		lines.push(locale::t("extensions.permission.read", &[("paths", &permissions.read.join(", "))]));
@@ -460,6 +462,10 @@ fn describe_permissions(manifest: &halo_core::plugin::Manifest) -> Vec<String> {
 	if !manifest.contributes.sources.is_empty() {
 		let sources: Vec<String> = manifest.contributes.sources.iter().map(|source| format!("{} ({})", source.id, source.keyword)).collect();
 		lines.push(locale::t("extensions.permission.sources", &[("sources", &sources.join(", "))]));
+	}
+	if !manifest.contributes.views.is_empty() {
+		let views: Vec<&str> = manifest.contributes.views.iter().map(|view| view.id.as_str()).collect();
+		lines.push(locale::t("extensions.permission.views", &[("views", &views.join(", "))]));
 	}
 	lines.push(locale::t("extensions.permission.memory", &[("mb", &manifest.memory_mb())]));
 	let urgency = match manifest.max_urgency {

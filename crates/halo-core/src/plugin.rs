@@ -23,6 +23,12 @@ pub const MAX_SUGGESTIONS: usize = 20;
 pub const MAX_RESULTS: usize = 50;
 pub const MIXED_RESULTS: usize = 3;
 pub const MAX_VALUE: usize = 1000;
+pub const MAX_VIEWS: usize = 16;
+pub const MAX_VIEW_ROWS: usize = 200;
+pub const MAX_COLUMNS: usize = 6;
+pub const MAX_FIELDS: usize = 12;
+pub const MAX_LOG_LINES: usize = 500;
+pub const MAX_VIEW_ACTIONS: usize = 8;
 
 pub const ICONS: [&str; 11] = ["spinner", "check", "question", "warn", "shield", "chat", "plan", "pause", "dot", "download", "clock"];
 pub const TONES: [&str; 5] = ["neutral", "accent", "success", "warning", "danger"];
@@ -38,11 +44,41 @@ pub struct Entry {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Permissions {
-	pub network: Vec<String>,
+	pub network: Network,
 	pub read: Vec<String>,
 	pub exec: Vec<String>,
 	pub sessions: Option<String>,
 	pub memory_mb: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Network {
+	All(bool),
+	Hosts(Vec<String>),
+}
+
+impl Default for Network {
+	fn default() -> Network {
+		Network::Hosts(Vec::new())
+	}
+}
+
+impl Network {
+	pub fn full(&self) -> bool {
+		matches!(self, Network::All(true))
+	}
+
+	pub fn hosts(&self) -> &[String] {
+		match self {
+			Network::Hosts(hosts) => hosts,
+			Network::All(_) => &[],
+		}
+	}
+
+	pub fn is_empty(&self) -> bool {
+		!self.full() && self.hosts().is_empty()
+	}
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -90,11 +126,12 @@ pub enum Risk {
 pub struct Contributes {
 	pub commands: Vec<CommandSpec>,
 	pub sources: Vec<SourceSpec>,
+	pub views: Vec<ViewSpec>,
 }
 
 impl Contributes {
 	pub fn is_empty(&self) -> bool {
-		self.commands.is_empty() && self.sources.is_empty()
+		self.commands.is_empty() && self.sources.is_empty() && self.views.is_empty()
 	}
 }
 
@@ -115,6 +152,26 @@ pub struct SourceSpec {
 	pub id: String,
 	pub title: Text,
 	pub keyword: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Template {
+	List,
+	Detail,
+	Form,
+	Table,
+	Log,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ViewSpec {
+	pub id: String,
+	pub title: Text,
+	#[serde(default)]
+	pub subtitle: Option<Text>,
+	pub template: Template,
 }
 
 fn default_urgency() -> Urgency {
@@ -163,7 +220,10 @@ impl Manifest {
 		if !is_relative_inside(&self.entry.command) {
 			return Err(ManifestError::EntryOutsidePlugin(self.entry.command.clone()));
 		}
-		for host in &self.permissions.network {
+		if self.permissions.network.full() && self.api < 2 {
+			return Err(ManifestError::InvalidHost("true".to_owned()));
+		}
+		for host in self.permissions.network.hosts() {
 			let bare = host.strip_prefix("*.").unwrap_or(host);
 			if bare.is_empty() || bare.contains(['/', ':', '*', ' ']) || !bare.contains('.') {
 				return Err(ManifestError::InvalidHost(host.clone()));
@@ -198,7 +258,7 @@ impl Manifest {
 		if self.api < 2 && (!contributes.is_empty() || self.activation.is_some()) {
 			return invalid("api");
 		}
-		if contributes.commands.len() > MAX_COMMANDS || contributes.sources.len() > MAX_SOURCES {
+		if contributes.commands.len() > MAX_COMMANDS || contributes.sources.len() > MAX_SOURCES || contributes.views.len() > MAX_VIEWS {
 			return invalid("count");
 		}
 		let mut ids: Vec<&str> = Vec::new();
@@ -218,6 +278,13 @@ impl Manifest {
 			ids.push(&source.id);
 			keywords.push(&source.keyword);
 		}
+		ids.clear();
+		for view in &contributes.views {
+			if !is_name(&view.id, 32) || ids.contains(&view.id.as_str()) || view.title.clone().clipped(MAX_TEXT).is_none() {
+				return invalid(&view.id);
+			}
+			ids.push(&view.id);
+		}
 		Ok(())
 	}
 
@@ -233,9 +300,14 @@ impl Manifest {
 		self.contributes.sources.iter().find(|source| source.id == id)
 	}
 
+	pub fn view(&self, id: &str) -> Option<&ViewSpec> {
+		self.contributes.views.iter().find(|view| view.id == id)
+	}
+
 	pub fn contributes_more(&self, previous: &Contributes) -> bool {
 		self.contributes.commands.iter().any(|command| previous.commands.iter().find(|before| before.id == command.id).is_none_or(|before| command.risk > before.risk))
 			|| self.contributes.sources.iter().any(|source| !previous.sources.iter().any(|before| before.id == source.id))
+			|| self.contributes.views.iter().any(|view| !previous.views.iter().any(|before| before.id == view.id))
 	}
 
 	pub fn memory_mb(&self) -> u32 {
@@ -248,7 +320,7 @@ impl Manifest {
 
 	pub fn widens(&self, previous: &Permissions, previous_urgency: Urgency) -> bool {
 		let more = |now: &[String], before: &[String]| now.iter().any(|value| !before.contains(value));
-		more(&self.permissions.network, &previous.network)
+		!previous.network.full() && (self.permissions.network.full() || more(self.permissions.network.hosts(), previous.network.hosts()))
 			|| more(&self.permissions.read, &previous.read)
 			|| more(&self.permissions.exec, &previous.exec)
 			|| self.reads_sessions() && previous.sessions.as_deref() != Some("read")
@@ -271,7 +343,10 @@ pub fn host_allowed(permissions: &Permissions, url: &str) -> bool {
 		return false;
 	}
 	let host = authority.split(':').next().unwrap_or("").to_ascii_lowercase();
-	permissions.network.iter().any(|allowed| match allowed.strip_prefix("*.") {
+	if permissions.network.full() {
+		return !host.is_empty();
+	}
+	permissions.network.hosts().iter().any(|allowed| match allowed.strip_prefix("*.") {
 		Some(domain) => host.ends_with(&format!(".{domain}")),
 		None => host == allowed.to_ascii_lowercase(),
 	})
@@ -538,34 +613,37 @@ pub fn sanitize_commands(manifest: &Manifest, details: Vec<CommandDetail>) -> Ve
 			fresh
 		})
 		.map(|detail| {
-			let mut names: Vec<String> = Vec::new();
-			let params = detail
-				.params
-				.into_iter()
-				.filter(|param| {
-					let fresh = is_name(&param.name, 32) && !names.contains(&param.name);
-					names.push(param.name.clone());
-					fresh
-				})
-				.take(MAX_PARAMS)
-				.filter_map(|param| {
-					let choices: Vec<Choice> = param.choices.into_iter().take(MAX_CHOICES).filter_map(|choice| Some(Choice { title: choice.title.clipped(MAX_TEXT)?, value: crate::question::ellipsis(&choice.value, MAX_VALUE) })).collect();
-					if param.kind == ParamKind::Choice && choices.is_empty() {
-						return None;
-					}
-					Some(Param { title: param.title.clipped(48)?, placeholder: param.placeholder.and_then(|text| text.clipped(MAX_TEXT)), complete: param.complete && param.kind == ParamKind::Text, choices, ..param })
-				})
-				.collect();
+			let params = sanitize_params(detail.params, MAX_PARAMS);
 			CommandDetail { id: detail.id, params }
 		})
 		.collect()
 }
 
-pub fn params_valid(detail: &CommandDetail, values: &serde_json::Map<String, Value>) -> bool {
-	if values.keys().any(|name| !detail.params.iter().any(|param| &param.name == name)) {
+fn sanitize_params(params: Vec<Param>, max: usize) -> Vec<Param> {
+	let mut names: Vec<String> = Vec::new();
+	params
+		.into_iter()
+		.filter(|param| {
+			let fresh = is_name(&param.name, 32) && !names.contains(&param.name);
+			names.push(param.name.clone());
+			fresh
+		})
+		.take(max)
+		.filter_map(|param| {
+			let choices: Vec<Choice> = param.choices.into_iter().take(MAX_CHOICES).filter_map(|choice| Some(Choice { title: choice.title.clipped(MAX_TEXT)?, value: crate::question::ellipsis(&choice.value, MAX_VALUE) })).collect();
+			if param.kind == ParamKind::Choice && choices.is_empty() {
+				return None;
+			}
+			Some(Param { title: param.title.clipped(48)?, placeholder: param.placeholder.and_then(|text| text.clipped(MAX_TEXT)), complete: param.complete && param.kind == ParamKind::Text, choices, ..param })
+		})
+		.collect()
+}
+
+pub fn params_valid(params: &[Param], values: &serde_json::Map<String, Value>) -> bool {
+	if values.keys().any(|name| !params.iter().any(|param| &param.name == name)) {
 		return false;
 	}
-	detail.params.iter().all(|param| match values.get(&param.name) {
+	params.iter().all(|param| match values.get(&param.name) {
 		None | Some(Value::Null) => !param.required,
 		Some(Value::String(text)) if text.trim().is_empty() => !param.required && param.kind != ParamKind::Number,
 		Some(Value::String(text)) => text.chars().count() <= MAX_VALUE && match param.kind {
@@ -647,6 +725,322 @@ pub fn confirmation_matches(risk: Risk, phrase: &str, typed: Option<&str>) -> bo
 	}
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Badge {
+	pub text: Text,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub tone: Option<String>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub icon: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Field {
+	pub label: Text,
+	pub value: Text,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub tone: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Detail {
+	pub title: Text,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub subtitle: Option<Text>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub status: Option<Badge>,
+	#[serde(default)]
+	pub fields: Vec<Field>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub body: Option<Text>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListItem {
+	pub id: String,
+	pub title: Text,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub subtitle: Option<Text>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub meta: Option<Text>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub icon: Option<String>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub tone: Option<String>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub group: Option<Text>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub detail: Option<Detail>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Column {
+	pub id: String,
+	pub title: Text,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub align: Option<String>,
+	#[serde(default = "default_width")]
+	pub width: u8,
+}
+
+fn default_width() -> u8 {
+	1
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(untagged)]
+enum CellInput {
+	Full {
+		text: Text,
+		#[serde(default)]
+		tone: Option<String>,
+		#[serde(default)]
+		icon: Option<String>,
+	},
+	Bare(Text),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", from = "CellInput")]
+pub struct Cell {
+	pub text: Text,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub tone: Option<String>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub icon: Option<String>,
+}
+
+impl From<CellInput> for Cell {
+	fn from(input: CellInput) -> Cell {
+		match input {
+			CellInput::Full { text, tone, icon } => Cell { text, tone, icon },
+			CellInput::Bare(text) => Cell { text, tone: None, icon: None },
+		}
+	}
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TableRow {
+	pub id: String,
+	#[serde(default)]
+	pub cells: BTreeMap<String, Cell>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LogLine {
+	pub text: String,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub at: Option<i64>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub icon: Option<String>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub tone: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FormField {
+	#[serde(flatten)]
+	pub param: Param,
+	#[serde(default)]
+	pub value: Value,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ViewAction {
+	pub id: String,
+	pub title: Text,
+	#[serde(default)]
+	pub risk: Risk,
+	#[serde(default)]
+	pub row: bool,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub summary: Option<Text>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub effect: Option<String>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub confirm: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct View {
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub status: Option<Badge>,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub empty: Option<Text>,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub updated_at: Option<i64>,
+	pub busy: bool,
+	pub items: Vec<ListItem>,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub detail: Option<Detail>,
+	pub columns: Vec<Column>,
+	pub rows: Vec<TableRow>,
+	pub fields: Vec<FormField>,
+	pub lines: Vec<LogLine>,
+	pub actions: Vec<ViewAction>,
+}
+
+fn clip_badge(badge: Badge) -> Option<Badge> {
+	Some(Badge { text: badge.text.clipped(MAX_TEXT)?, tone: known(badge.tone, &TONES), icon: known(badge.icon, &ICONS) })
+}
+
+fn clip_detail(detail: Detail) -> Option<Detail> {
+	Some(Detail {
+		title: detail.title.clipped(MAX_TEXT)?,
+		subtitle: detail.subtitle.and_then(|text| text.clipped(MAX_TEXT)),
+		status: detail.status.and_then(clip_badge),
+		fields: detail.fields.into_iter().take(MAX_FIELDS).filter_map(|field| Some(Field { label: field.label.clipped(48)?, value: field.value.clipped(MAX_TEXT * 2)?, tone: known(field.tone, &TONES) })).collect(),
+		body: detail.body.and_then(|text| text.clipped(MAX_TEXT * 12)),
+	})
+}
+
+fn unique<T>(list: Vec<T>, max: usize, id: impl Fn(&T) -> &str) -> Vec<T> {
+	let mut seen: Vec<String> = Vec::new();
+	list.into_iter()
+		.filter(|entry| {
+			let key = id(entry);
+			let fresh = (1..=256).contains(&key.len()) && !seen.iter().any(|known| known == key);
+			seen.push(key.to_owned());
+			fresh
+		})
+		.take(max)
+		.collect()
+}
+
+fn clip_line(line: LogLine) -> LogLine {
+	LogLine { text: crate::question::ellipsis(&line.text.replace(['\r', '\n'], " "), MAX_TEXT * 3), at: line.at, icon: known(line.icon, &ICONS), tone: known(line.tone, &TONES) }
+}
+
+pub fn sanitize_view(template: Template, view: View) -> View {
+	let mut clean = View {
+		status: view.status.and_then(clip_badge),
+		empty: view.empty.and_then(|text| text.clipped(MAX_TEXT)),
+		updated_at: view.updated_at,
+		busy: view.busy,
+		actions: unique(view.actions, MAX_VIEW_ACTIONS, |action| &action.id)
+			.into_iter()
+			.filter(|action| is_name(&action.id, 32))
+			.filter_map(|action| {
+				Some(ViewAction {
+					title: action.title.clipped(32)?,
+					row: action.row && matches!(template, Template::List | Template::Table),
+					summary: action.summary.and_then(|text| text.clipped(MAX_TEXT * 3)),
+					effect: action.effect.map(|effect| crate::question::ellipsis(&effect, 400)).filter(|effect| !effect.is_empty()),
+					confirm: action.confirm.map(|phrase| phrase.trim().to_owned()).filter(|phrase| (1..=40).contains(&phrase.chars().count()) && !phrase.contains('\n')),
+					..action
+				})
+			})
+			.collect(),
+		..View::default()
+	};
+	match template {
+		Template::List => {
+			clean.items = unique(view.items, MAX_VIEW_ROWS, |item| &item.id)
+				.into_iter()
+				.filter_map(|item| {
+					Some(ListItem {
+						title: item.title.clipped(MAX_TEXT)?,
+						subtitle: item.subtitle.and_then(|text| text.clipped(MAX_TEXT)),
+						meta: item.meta.and_then(|text| text.clipped(48)),
+						icon: known(item.icon, &ICONS),
+						tone: known(item.tone, &TONES),
+						group: item.group.and_then(|text| text.clipped(48)),
+						detail: item.detail.and_then(clip_detail),
+						id: item.id,
+					})
+				})
+				.collect();
+		}
+		Template::Detail => clean.detail = view.detail.and_then(clip_detail),
+		Template::Table => {
+			clean.columns = unique(view.columns, MAX_COLUMNS, |column| &column.id)
+				.into_iter()
+				.filter_map(|column| Some(Column { title: column.title.clipped(48)?, align: column.align.filter(|align| ["start", "end"].contains(&align.as_str())), width: column.width.clamp(1, 4), id: column.id }))
+				.collect();
+			let columns: Vec<String> = clean.columns.iter().map(|column| column.id.clone()).collect();
+			clean.rows = unique(view.rows, MAX_VIEW_ROWS, |row| &row.id)
+				.into_iter()
+				.map(|row| TableRow {
+					id: row.id,
+					cells: row.cells.into_iter().filter(|(column, _)| columns.contains(column)).filter_map(|(column, cell)| Some((column, Cell { text: cell.text.clipped(MAX_TEXT)?, tone: known(cell.tone, &TONES), icon: known(cell.icon, &ICONS) }))).collect(),
+				})
+				.collect();
+		}
+		Template::Form => {
+			let params = sanitize_params(view.fields.iter().map(|field| field.param.clone()).collect(), MAX_FIELDS);
+			clean.fields = params
+				.into_iter()
+				.map(|param| {
+					let value = view.fields.iter().find(|field| field.param.name == param.name).map(|field| field.value.clone()).unwrap_or(Value::Null);
+					let value = match (&param.kind, value) {
+						(ParamKind::Toggle, Value::Bool(flag)) => Value::Bool(flag),
+						(ParamKind::Toggle, _) => Value::Bool(false),
+						(ParamKind::Choice, Value::String(text)) if param.choices.iter().any(|choice| choice.value == text) => Value::String(text),
+						(ParamKind::Choice, _) => Value::String(param.choices[0].value.clone()),
+						(_, Value::String(text)) => Value::String(crate::question::ellipsis(&text, MAX_VALUE)),
+						(ParamKind::Number, Value::Number(number)) => Value::String(number.to_string()),
+						_ => Value::String(String::new()),
+					};
+					FormField { param, value }
+				})
+				.collect();
+		}
+		Template::Log => {
+			let skip = view.lines.len().saturating_sub(MAX_LOG_LINES);
+			clean.lines = view.lines.into_iter().skip(skip).map(clip_line).collect();
+		}
+	}
+	clean
+}
+
+pub fn patch_view(template: Template, view: &View, patch: &Value) -> Option<View> {
+	let Value::Object(changes) = patch else {
+		return None;
+	};
+	let Ok(Value::Object(mut current)) = serde_json::to_value(view) else {
+		return None;
+	};
+	for (key, value) in changes {
+		current.insert(key.clone(), value.clone());
+	}
+	let merged: View = serde_json::from_value(Value::Object(current)).ok()?;
+	Some(sanitize_view(template, merged))
+}
+
+pub fn append_lines(view: &mut View, lines: Vec<LogLine>) {
+	view.lines.extend(lines.into_iter().map(clip_line));
+	let skip = view.lines.len().saturating_sub(MAX_LOG_LINES);
+	view.lines.drain(..skip);
+}
+
+impl View {
+	pub fn action(&self, id: &str) -> Option<&ViewAction> {
+		self.actions.iter().find(|action| action.id == id)
+	}
+
+	pub fn has_row(&self, id: &str) -> bool {
+		self.items.iter().any(|item| item.id == id) || self.rows.iter().any(|row| row.id == id)
+	}
+
+	pub fn params(&self) -> Vec<Param> {
+		self.fields.iter().map(|field| field.param.clone()).collect()
+	}
+}
+
+pub fn action_preview(action: &ViewAction) -> Option<Preview> {
+	sanitize_preview(Preview { summary: action.summary.clone().unwrap_or_else(|| action.title.clone()), effect: action.effect.clone(), confirm: action.confirm.clone() }, &action.id)
+}
+
 pub fn request(id: u64, method: &str, params: Value) -> Value {
 	json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })
 }
@@ -676,7 +1070,7 @@ pub fn plugins_dir(data: &Path) -> PathBuf {
 mod tests {
 	use super::{
 		confirmation_matches, exec_allowed, glob_match, host_allowed, params_valid, read_allowed, sanitize, sanitize_all, sanitize_commands, sanitize_preview, sanitize_results, sanitize_suggestions, Activation, CommandDetail, Item, Manifest, ManifestError, Permissions, Preview, Risk,
-		SourceResult, Suggestion, MAX_ITEMS,
+		SourceResult, Suggestion, MAX_ITEMS, action_preview, append_lines, patch_view, sanitize_view, LogLine, Template, View, MAX_LOG_LINES,
 	};
 	use crate::model::Urgency;
 	use serde_json::json;
@@ -882,11 +1276,11 @@ mod tests {
 		assert_eq!(names, ["service", "size", "count"]);
 		assert!(!clean[0].params[2].complete);
 		let values = |value: serde_json::Value| value.as_object().unwrap().clone();
-		assert!(params_valid(&clean[0], &values(json!({ "service": "api", "size": "s", "count": "3" }))));
-		assert!(!params_valid(&clean[0], &values(json!({ "size": "s" }))));
-		assert!(!params_valid(&clean[0], &values(json!({ "service": "api", "size": "xl" }))));
-		assert!(!params_valid(&clean[0], &values(json!({ "service": "api", "count": "many" }))));
-		assert!(!params_valid(&clean[0], &values(json!({ "service": "api", "other": "x" }))));
+		assert!(params_valid(&clean[0].params, &values(json!({ "service": "api", "size": "s", "count": "3" }))));
+		assert!(!params_valid(&clean[0].params, &values(json!({ "size": "s" }))));
+		assert!(!params_valid(&clean[0].params, &values(json!({ "service": "api", "size": "xl" }))));
+		assert!(!params_valid(&clean[0].params, &values(json!({ "service": "api", "count": "many" }))));
+		assert!(!params_valid(&clean[0].params, &values(json!({ "service": "api", "other": "x" }))));
 	}
 
 	#[test]
@@ -909,5 +1303,96 @@ mod tests {
 		assert!(confirmation_matches(Risk::High, "api", Some(" api ")));
 		assert!(!confirmation_matches(Risk::High, "api", Some("API")));
 		assert!(!confirmation_matches(Risk::High, "api", None));
+	}
+	#[test]
+	fn network_is_all_or_nothing_in_api_two() {
+		let full = Manifest::parse(r#"{ "api": 2, "id": "dev.example.net", "name": "Net", "version": "1.0.0", "entry": { "command": "net.exe" }, "permissions": { "network": true } }"#).unwrap();
+		assert!(full.permissions.network.full());
+		assert!(host_allowed(&full.permissions, "https://anything.example.net/path"));
+		assert!(!host_allowed(&full.permissions, "http://anything.example.net/"));
+		assert!(!host_allowed(&full.permissions, "https://user@anything.example.net/"));
+		assert!(full.widens(&manifest().permissions, full.max_urgency));
+		let mut granted = manifest().permissions;
+		granted.network = full.permissions.network.clone();
+		assert!(!manifest().widens(&granted, manifest().max_urgency));
+		let none = Manifest::parse(r#"{ "api": 2, "id": "dev.example.net", "name": "Net", "version": "1.0.0", "entry": { "command": "net.exe" }, "permissions": { "network": false } }"#).unwrap();
+		assert!(none.permissions.network.is_empty());
+		assert!(!host_allowed(&none.permissions, "https://example.com/"));
+		let old = Manifest::parse(r#"{ "api": 1, "id": "dev.example.net", "name": "Net", "version": "1.0.0", "entry": { "command": "net.exe" }, "permissions": { "network": true } }"#);
+		assert!(matches!(old, Err(ManifestError::InvalidHost(_))));
+	}
+
+	#[test]
+	fn api_two_declares_views() {
+		let with = |views: serde_json::Value| {
+			let mut value: serde_json::Value = serde_json::from_str(V2).unwrap();
+			value["contributes"]["views"] = views;
+			Manifest::parse(&value.to_string())
+		};
+		let manifest = with(json!([{ "id": "services", "title": "Services", "template": "table" }])).unwrap();
+		assert_eq!(manifest.view("services").unwrap().template, Template::Table);
+		assert!(manifest.contributes_more(&v2().contributes));
+		assert!(with(json!([{ "id": "x", "title": "X", "template": "html" }])).is_err());
+		assert!(matches!(with(json!([{ "id": "x", "title": "X", "template": "log" }, { "id": "x", "title": "Y", "template": "list" }])), Err(ManifestError::InvalidContribution(_))));
+	}
+
+	#[test]
+	fn views_keep_only_their_template_data() {
+		let raw: View = serde_json::from_value(json!({
+			"status": { "text": "Running", "tone": "success", "icon": "rocket" },
+			"columns": [{ "id": "name", "title": "Name", "width": 9 }, { "id": "load", "title": "Load", "align": "end" }, { "id": "name", "title": "Twice" }],
+			"rows": [{ "id": "a", "cells": { "name": "app-01", "load": { "text": "31 %", "tone": "success" }, "other": "x" } }, { "id": "a", "cells": {} }],
+			"items": [{ "id": "i", "title": "Ignored" }],
+			"lines": [{ "text": "ignored" }],
+			"actions": [{ "id": "restart", "title": "Restart", "risk": "high", "row": true, "confirm": "  app  " }, { "id": "bad id", "title": "Bad" }]
+		}))
+		.unwrap();
+		let clean = sanitize_view(Template::Table, raw);
+		assert_eq!(clean.status.as_ref().unwrap().icon, None);
+		assert_eq!(clean.columns.len(), 2);
+		assert_eq!(clean.columns[0].width, 4);
+		assert_eq!(clean.rows.len(), 1);
+		assert_eq!(clean.rows[0].cells.len(), 2);
+		assert_eq!(clean.rows[0].cells["load"].tone.as_deref(), Some("success"));
+		assert!(clean.items.is_empty() && clean.lines.is_empty());
+		assert_eq!(clean.actions.len(), 1);
+		assert!(clean.actions[0].row);
+		assert!(clean.has_row("a"));
+		let preview = action_preview(clean.action("restart").unwrap()).unwrap();
+		assert_eq!(preview.confirm.as_deref(), Some("app"));
+		let detail = sanitize_view(Template::Detail, serde_json::from_value(json!({ "actions": [{ "id": "open", "title": "Open", "row": true }] })).unwrap());
+		assert!(!detail.actions[0].row);
+	}
+
+	#[test]
+	fn views_are_patched_and_logs_appended() {
+		let view = sanitize_view(Template::Log, serde_json::from_value(json!({ "lines": [{ "text": "one" }] })).unwrap());
+		let patched = patch_view(Template::Log, &view, &json!({ "busy": true, "status": { "text": "Step 2" } })).unwrap();
+		assert!(patched.busy);
+		assert_eq!(patched.lines.len(), 1);
+		assert!(patch_view(Template::Log, &view, &json!([1])).is_none());
+		let mut log = patched;
+		append_lines(&mut log, (0..600).map(|index| LogLine { text: format!("line\n{index}"), at: None, icon: None, tone: None }).collect());
+		assert_eq!(log.lines.len(), MAX_LOG_LINES);
+		assert_eq!(log.lines.last().unwrap().text, "line 599");
+	}
+
+	#[test]
+	fn form_views_get_valid_starting_values() {
+		let raw: View = serde_json::from_value(json!({
+			"fields": [
+				{ "name": "service", "title": "Service", "required": true, "value": "api" },
+				{ "name": "when", "title": "When", "type": "choice", "choices": [{ "value": "now", "title": "Now" }, { "value": "night", "title": "Tonight" }], "value": "never" },
+				{ "name": "notify", "title": "Notify", "type": "toggle", "value": "yes" },
+				{ "name": "count", "title": "Count", "type": "number", "value": 3 }
+			],
+			"actions": [{ "id": "submit", "title": "Create" }]
+		}))
+		.unwrap();
+		let clean = sanitize_view(Template::Form, raw);
+		let values: Vec<serde_json::Value> = clean.fields.iter().map(|field| field.value.clone()).collect();
+		assert_eq!(values, [json!("api"), json!("now"), json!(false), json!("3")]);
+		assert!(params_valid(&clean.params(), &json!({ "service": "web", "when": "night" }).as_object().unwrap().clone()));
+		assert!(!params_valid(&clean.params(), &json!({ "when": "night" }).as_object().unwrap().clone()));
 	}
 }

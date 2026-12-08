@@ -19,7 +19,7 @@
 	const timers = { search: null, complete: null };
 
 	function fresh() {
-		return { query: "", prefix: null, selected: 0, panel: false, panelSelected: 0, recall: -1, view: "list", picker: false, pickerModel: 0, pickerEffort: 0, promotion: null, form: null, source: null };
+		return { query: "", prefix: null, selected: 0, panel: false, panelSelected: 0, recall: -1, view: "list", picker: false, pickerModel: 0, pickerEffort: 0, promotion: null, form: null, source: null, pview: null };
 	}
 
 	const t = (key, values) => tr.t(key, values);
@@ -49,6 +49,14 @@
 		mic: () => svg("<rect x=\"5.75\" y=\"1.75\" width=\"4.5\" height=\"8\" rx=\"2.25\" fill=\"currentColor\"/><path d=\"M3.5 7.5 C3.5 10 5.5 12 8 12 C10.5 12 12.5 10 12.5 7.5 M8 12 V14.25\"/>"),
 		key: () => svg("<circle cx=\"5.5\" cy=\"10.5\" r=\"3\"/><path d=\"M7.6 8.4 L13.25 2.75 M11 5 L12.75 6.75 M9.5 6.5 L10.75 7.75\"/>"),
 		download: () => svg("<path d=\"M8 2.5 V10 M4.75 7 L8 10.25 L11.25 7 M3 13.25 H13\"/>"),
+		check: () => svg("<circle cx=\"8\" cy=\"8\" r=\"6.25\"/><path d=\"M5.3 8.2 L7.2 10 L10.8 6.2\"/>"),
+		warn: () => svg("<path d=\"M8 2 L14.5 13.5 H1.5 Z\"/><path d=\"M8 6.4 V9.4\"/><circle cx=\"8\" cy=\"11.5\" r=\"0.6\"/>"),
+		plan: () => svg("<rect x=\"3\" y=\"2.75\" width=\"10\" height=\"11\" rx=\"2\"/><path d=\"M5.75 6.5 H10.25 M5.75 9.5 H9\"/>"),
+		dot: () => svg("<circle cx=\"8\" cy=\"8\" r=\"3\" fill=\"currentColor\" stroke=\"none\"/>"),
+		table: () => svg("<rect x=\"2\" y=\"2.75\" width=\"12\" height=\"10.5\" rx=\"2\"/><path d=\"M2 6.25 H14 M2 9.75 H14 M6.5 6.25 V13.25\"/>"),
+		list: () => svg("<path d=\"M6 4.5 H13.5 M6 8 H13.5 M6 11.5 H13.5\"/><circle cx=\"3\" cy=\"4.5\" r=\"0.6\"/><circle cx=\"3\" cy=\"8\" r=\"0.6\"/><circle cx=\"3\" cy=\"11.5\" r=\"0.6\"/>"),
+		form: () => svg("<rect x=\"2\" y=\"3\" width=\"12\" height=\"4\" rx=\"1.25\"/><rect x=\"2\" y=\"9\" width=\"12\" height=\"4\" rx=\"1.25\"/>"),
+		detail: () => svg("<path d=\"M4 2 H9.5 L12.5 5 V14 H4 Z M9.25 2.25 V5.25 H12.25 M6.25 8.25 H10.25 M6.25 11 H9.25\"/>"),
 		spinner: () => "<svg class=\"icon spin\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" style=\"color: var(--text)\" aria-hidden=\"true\"><path d=\"M8 4.8 L8 1.8\" stroke-opacity=\"1\"/><path d=\"M5.74 5.74 L3.62 3.62\" stroke-opacity=\"0.89\"/><path d=\"M4.8 8 L1.8 8\" stroke-opacity=\"0.78\"/><path d=\"M5.74 10.26 L3.62 12.38\" stroke-opacity=\"0.67\"/><path d=\"M8 11.2 L8 14.2\" stroke-opacity=\"0.56\"/><path d=\"M10.26 10.26 L12.38 12.38\" stroke-opacity=\"0.45\"/><path d=\"M11.2 8 L14.2 8\" stroke-opacity=\"0.34\"/><path d=\"M10.26 5.74 L12.38 3.62\" stroke-opacity=\"0.23\"/></svg>",
 		question: () => "<svg class=\"icon\" viewBox=\"0 0 16 16\" style=\"color: var(--accent)\" aria-hidden=\"true\"><circle cx=\"8\" cy=\"8\" r=\"6.25\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\"/><path d=\"M6.3 6.4 C6.3 5.4 7.1 4.8 8 4.8 C8.9 4.8 9.7 5.4 9.7 6.3 C9.7 7.4 8 7.5 8 8.8\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\"/><circle cx=\"8\" cy=\"11\" r=\"0.95\" fill=\"currentColor\"/></svg>",
 		shield: () => "<svg class=\"icon\" viewBox=\"0 0 16 16\" style=\"color: var(--amber)\" aria-hidden=\"true\"><path d=\"M8 1.6 L13.4 3.6 V7.6 C13.4 10.9 11.1 13.3 8 14.4 C4.9 13.3 2.6 10.9 2.6 7.6 V3.6 Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/><path d=\"M8 5.4 V8.6\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\"/><circle cx=\"8\" cy=\"10.9\" r=\"0.9\" fill=\"currentColor\"/></svg>"
@@ -170,7 +178,7 @@
 		const query = state.query;
 		const filter = (items, limit) => items.filter((item) => matches(item, query)).sort((left, right) => rank(left, query) - rank(right, query)).slice(0, limit);
 		switch (PREFIXES[state.prefix]) {
-			case "commands": return [{ label: t("bar.group.commands"), items: filter(commands().concat(pluginCommandItems()), 80) }];
+			case "commands": return [{ label: t("bar.group.commands"), items: filter(commands().concat(pluginCommandItems(), pluginViewItems()), 80) }];
 			case "projects": return [{ label: t("bar.group.projects"), items: filter(projectItems(), 50) }];
 			case "history": return [{ label: t("bar.group.sessions"), items: filter(sessionItems(), 50) }, { label: t("bar.group.history"), items: filter(historyItems(), 80) }];
 			case "help": return [{ label: t("bar.group.help"), items: helpItems().concat(sourceHelpItems()) }];
@@ -192,7 +200,7 @@
 			...resultGroups(3),
 			{ label: t("bar.group.history"), items: filter(historyItems(), 6) },
 			{ label: t("bar.group.projects"), items: filter(projectItems(), 4) },
-			{ label: t("bar.group.commands"), items: filter(commands().concat(pluginCommandItems()), 4) }
+			{ label: t("bar.group.commands"), items: filter(commands().concat(pluginCommandItems(), pluginViewItems()), 4) }
 		];
 	}
 
@@ -1216,7 +1224,507 @@
 		return true;
 	}
 
+	const VIEW_ICONS = { list: "list", detail: "detail", form: "form", table: "table", log: "terminal" };
+	const FILTERED = ["list", "table", "log"];
+
+	function pluginViewItems() {
+		return catalog.flatMap((plugin) => (plugin.views || []).map((view) => ({
+			kind: "view",
+			icon: ICONS[VIEW_ICONS[view.template]](),
+			title: ptext(plugin.id, view.title),
+			sub: [plugin.name, ptext(plugin.id, view.subtitle)].filter(Boolean).join(" · "),
+			primary: { label: t("bar.view.open"), run: () => openPluginView(plugin, view) },
+			more: []
+		})));
+	}
+
+	function openPluginView(plugin, view) {
+		const pview = { plugin: plugin.id, pluginName: plugin.name, id: view.id, title: ptext(plugin.id, view.title), template: view.template, content: null, selected: 0, field: 0, values: {}, closed: false, pending: null };
+		state.pview = pview;
+		state.view = "plugin";
+		state.query = "";
+		state.panel = false;
+		state.picker = false;
+		render();
+		invoke("plugin_view_open", { plugin: plugin.id, view: view.id }).then((opened) => {
+			if (state.pview !== pview) {
+				return;
+			}
+			if (!opened) {
+				leavePluginView(false);
+				failPlugin();
+				return;
+			}
+			pview.template = opened.template;
+			pview.content = opened.content;
+			for (const field of pview.content.fields || []) {
+				pview.values[field.name] = field.value;
+			}
+			render();
+		});
+	}
+
+	function leavePluginView(notify) {
+		const pview = state.pview;
+		if (pview && notify !== false && pview.content && !pview.closed) {
+			invoke("plugin_view_close", { plugin: pview.plugin, view: pview.id });
+		}
+		state.pview = null;
+		state.view = "list";
+		state.query = "";
+		state.panel = false;
+		state.selected = 0;
+		render();
+	}
+
+	function receiveView(payload) {
+		const pview = state.pview;
+		if (!pview || pview.plugin !== payload.plugin || pview.id !== payload.view) {
+			return;
+		}
+		if (payload.closed) {
+			pview.closed = true;
+		} else {
+			const before = selectedEntry(pview);
+			pview.content = payload.content;
+			const entries = viewEntries(pview);
+			const kept = before ? entries.findIndex((entry) => entry.id === before.id) : -1;
+			pview.selected = kept >= 0 ? kept : Math.min(pview.selected, Math.max(0, entries.length - 1));
+		}
+		if (state.view === "plugin" && !state.form) {
+			render();
+		}
+	}
+
+	function cellText(pview, cell) {
+		return cell ? ptext(pview.plugin, cell.text) : "";
+	}
+
+	function viewEntries(pview) {
+		const content = pview.content;
+		if (!content) {
+			return [];
+		}
+		const query = state.query;
+		if (pview.template === "table") {
+			return content.rows.filter((row) => matches({ title: content.columns.map((column) => cellText(pview, row.cells[column.id])).join(" ") }, query));
+		}
+		if (pview.template === "list") {
+			return content.items.filter((item) => matches({ title: ptext(pview.plugin, item.title), sub: [ptext(pview.plugin, item.subtitle), ptext(pview.plugin, item.meta)].join(" ") }, query));
+		}
+		return [];
+	}
+
+	function rowLabel(pview, entry) {
+		if (pview.template === "table") {
+			const column = pview.content.columns[0];
+			return column ? cellText(pview, entry.cells[column.id]) : "";
+		}
+		return ptext(pview.plugin, entry.title);
+	}
+
+	function selectedEntry(pview) {
+		return viewEntries(pview)[pview.selected] || null;
+	}
+
+	function viewActions(pview) {
+		const entry = selectedEntry(pview);
+		return ((pview.content && pview.content.actions) || []).map((action) => ({ action, disabled: action.row && !entry }));
+	}
+
+	function primaryAction(pview) {
+		return viewActions(pview).find((entry) => !entry.disabled) || null;
+	}
+
+	function toneStyle(tone) {
+		const colors = { accent: "accent", success: "green", warning: "amber", danger: "red" };
+		return colors[tone] ? " style=\"color: var(--" + colors[tone] + ")\"" : "";
+	}
+
+	function toneIcon(icon) {
+		return icon && ICONS[icon] ? ICONS[icon]() : "";
+	}
+
+	function badgeHtml(pview, badge) {
+		if (!badge) {
+			return "";
+		}
+		const text = ptext(pview.plugin, badge.text);
+		return "<div class=\"vstatus\"" + toneStyle(badge.tone) + ">" + toneIcon(badge.icon) + "<span class=\"text\" title=\"" + escape(text) + "\">" + escape(text) + "</span></div>";
+	}
+
+	function detailHtml(pview, detail) {
+		if (!detail) {
+			return "";
+		}
+		const title = ptext(pview.plugin, detail.title);
+		const subtitle = ptext(pview.plugin, detail.subtitle);
+		let html = "<div class=\"vdetail\">" + badgeHtml(pview, detail.status) + "<h2 class=\"vtitle\" title=\"" + escape(title) + "\">" + escape(title) + "</h2>";
+		if (subtitle) {
+			html += "<p class=\"vsub\" title=\"" + escape(subtitle) + "\">" + escape(subtitle) + "</p>";
+		}
+		if (detail.fields.length) {
+			html += "<dl class=\"kv\">" + detail.fields.map((field) => {
+				const value = ptext(pview.plugin, field.value);
+				const label = ptext(pview.plugin, field.label);
+				return "<dt class=\"prop-label\" title=\"" + escape(label) + "\">" + escape(label) + "</dt><dd class=\"prop-value\"" + toneStyle(field.tone) + " title=\"" + escape(value) + "\">" + escape(value) + "</dd>";
+			}).join("") + "</dl>";
+		}
+		if (detail.body) {
+			html += "<p class=\"vbody\">" + escape(ptext(pview.plugin, detail.body)) + "</p>";
+		}
+		return html + "</div>";
+	}
+
+	function tableHtml(pview, entries) {
+		const columns = pview.content.columns;
+		const grid = " style=\"grid-template-columns: " + columns.map((column) => column.width + "fr").join(" ") + "\"";
+		let html = "<div class=\"vtable\" role=\"grid\"><div class=\"tr th\"" + grid + " role=\"row\">" + columns.map((column) => {
+			const title = ptext(pview.plugin, column.title);
+			return "<span class=\"td" + (column.align === "end" ? " end" : "") + "\" role=\"columnheader\" title=\"" + escape(title) + "\">" + escape(title) + "</span>";
+		}).join("") + "</div>";
+		html += entries.map((row, index) => "<div class=\"tr" + (index === pview.selected ? " selected" : "") + "\"" + grid + " role=\"row\" aria-selected=\"" + (index === pview.selected) + "\" data-vrow=\"" + index + "\">" + columns.map((column) => {
+			const cell = row.cells[column.id];
+			const text = cellText(pview, cell);
+			return "<span class=\"td" + (column.align === "end" ? " end" : "") + "\" role=\"gridcell\"" + (cell ? toneStyle(cell.tone) : "") + ">" + (cell ? toneIcon(cell.icon) : "") + "<span class=\"text\" title=\"" + escape(text || "—") + "\">" + escape(text || "—") + "</span></span>";
+		}).join("") + "</div>").join("");
+		return html + "</div>";
+	}
+
+	function listHtml(pview, entries) {
+		let html = "<div class=\"list vlist\">";
+		let group = null;
+		entries.forEach((item, index) => {
+			const label = ptext(pview.plugin, item.group);
+			if (label && label !== group) {
+				html += "<div class=\"section\" title=\"" + escape(label) + "\">" + escape(label) + "</div>";
+			}
+			group = label || group;
+			const title = ptext(pview.plugin, item.title);
+			const subtitle = ptext(pview.plugin, item.subtitle);
+			const meta = ptext(pview.plugin, item.meta);
+			html += "<div class=\"row" + (index === pview.selected ? " selected" : "") + "\" role=\"option\" aria-selected=\"" + (index === pview.selected) + "\" data-vrow=\"" + index + "\"><span class=\"ricon\"" + toneStyle(item.tone) + ">" + (toneIcon(item.icon) || ICONS.dot()) + "</span><span class=\"rtitle\" title=\"" + escape(title) + "\">" + highlight(title, state.query) + "</span>";
+			if (subtitle) {
+				html += "<span class=\"rsub\" title=\"" + escape(subtitle) + "\">" + highlight(subtitle, state.query) + "</span>";
+			}
+			html += "<span class=\"rspace\"></span>" + (meta ? "<span class=\"racc\"><span class=\"meta\" title=\"" + escape(meta) + "\">" + escape(meta) + "</span></span>" : "") + "</div>";
+		});
+		return html + "</div>";
+	}
+
+	function logHtml(pview) {
+		const lines = pview.content.lines.filter((line) => matches({ title: line.text }, state.query));
+		return "<div class=\"vlog\" role=\"log\">" + lines.map((line) => {
+			const time = line.at ? new Intl.DateTimeFormat(tr.language, { hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(new Date(line.at)) : "";
+			return "<div class=\"ll\">" + (time ? "<span class=\"lt\">" + escape(time) + "</span>" : "") + (line.icon ? "<span class=\"li\"" + toneStyle(line.tone) + ">" + toneIcon(line.icon) + "</span>" : "") + "<span class=\"lm\" title=\"" + escape(line.text) + "\">" + escape(line.text) + "</span></div>";
+		}).join("") + "</div>";
+	}
+
+	function viewFieldHtml(pview, field, index) {
+		const value = pview.values[field.name];
+		const active = index === pview.field;
+		let control;
+		if (field.type === "choice") {
+			control = "<div class=\"segments\">" + field.choices.map((choice) => {
+				const title = ptext(pview.plugin, choice.title);
+				return "<button class=\"" + (choice.value === value ? "on" : "") + "\" data-vchoice=\"" + index + "\" data-value=\"" + escape(choice.value) + "\" title=\"" + escape(title) + "\">" + escape(title) + "</button>";
+			}).join("") + "</div>";
+		} else if (field.type === "toggle") {
+			control = "<button class=\"chip" + (value ? " on" : "") + "\" data-vtoggle=\"" + index + "\" aria-pressed=\"" + Boolean(value) + "\"><span>" + escape(t(value ? "bar.plugin.on" : "bar.plugin.off")) + "</span></button>";
+		} else {
+			control = "<input class=\"field-input\" data-vfield=\"" + index + "\" type=\"text\" spellcheck=\"false\" autocomplete=\"off\"" + (field.type === "number" ? " inputmode=\"decimal\"" : "") + " value=\"" + escape(value) + "\" placeholder=\"" + escape(ptext(pview.plugin, field.placeholder)) + "\" aria-label=\"" + escape(ptext(pview.plugin, field.title)) + "\">";
+		}
+		const label = ptext(pview.plugin, field.title);
+		return "<div class=\"vfield" + (active ? " active" : "") + "\" data-vfield-row=\"" + index + "\"><span class=\"prop-label\" title=\"" + escape(label) + "\">" + escape(label) + (field.required ? "" : "<span class=\"optional\">" + escape(t("bar.plugin.optional")) + "</span>") + "</span><span class=\"prop-value\">" + control + "</span></div>";
+	}
+
+	function pluginViewBody(pview) {
+		if (pview.closed) {
+			return "<div class=\"empty\"><div class=\"glyph\">" + ICONS.stop() + "</div><h2>" + escape(t("bar.view.closed")) + "</h2><p>" + escape(t("bar.view.closedHint")) + "</p></div>";
+		}
+		if (!pview.content) {
+			return "<div class=\"plugin-loading\">" + ICONS.spinner() + "<span>" + escape(t("bar.plugin.loading")) + "</span></div>";
+		}
+		const content = pview.content;
+		const entries = viewEntries(pview);
+		pview.selected = Math.max(0, Math.min(pview.selected, entries.length - 1));
+		let html = pview.template === "detail" ? "" : badgeHtml(pview, content.status);
+		const empty = () => "<div class=\"empty\"><div class=\"glyph\">" + ICONS.search() + "</div><h2>" + escape(state.query.trim() ? t("bar.empty.title", { query: state.query.trim() }) : ptext(pview.plugin, content.empty) || t("bar.view.empty")) + "</h2></div>";
+		switch (pview.template) {
+			case "table":
+				return html + (entries.length ? tableHtml(pview, entries) : empty());
+			case "list": {
+				if (!entries.length) {
+					return html + empty();
+				}
+				const selected = entries[pview.selected];
+				if (content.items.some((item) => item.detail)) {
+					return html + "<div class=\"vsplit\"><div class=\"vleft\">" + listHtml(pview, entries) + "</div><div class=\"vright\">" + (selected && selected.detail ? detailHtml(pview, selected.detail) : "") + "</div></div>";
+				}
+				return html + listHtml(pview, entries);
+			}
+			case "detail":
+				return content.detail ? detailHtml(pview, Object.assign({}, content.detail, { status: content.detail.status || content.status })) : empty();
+			case "form":
+				return html + "<div class=\"vform\">" + content.fields.map((field, index) => viewFieldHtml(pview, field, index)).join("") + "</div>";
+			case "log":
+				return html + (content.lines.length ? logHtml(pview) : empty());
+		}
+		return html;
+	}
+
+	function renderPluginView() {
+		const pview = state.pview;
+		const filtered = FILTERED.includes(pview.template);
+		let html = "<div class=\"input\"><span class=\"lead\">" + ICONS.search() + "</span><span class=\"chip\" title=\"" + escape(pview.pluginName + " · " + pview.title) + "\">" + ICONS[VIEW_ICONS[pview.template]]() + "<span>" + escape(pview.pluginName + " · " + pview.title) + "</span></span><input id=\"query\" type=\"text\" spellcheck=\"false\" autocomplete=\"off\"" + (filtered && !pview.closed ? "" : " readonly tabindex=\"-1\"") + " aria-label=\"" + escape(t("bar.view.filter")) + "\" placeholder=\"" + escape(filtered && !pview.closed ? t("bar.view.filter") : "") + "\"><span class=\"trail\">" + (pview.content && pview.content.busy && !pview.content.status ? ICONS.spinner() : "") + "</span></div><div class=\"divider\"></div>";
+		html += "<div class=\"content pview " + pview.template + "\" id=\"pview\">" + pluginViewBody(pview) + "</div>";
+		const actions = pview.content && !pview.closed ? viewActions(pview) : [];
+		if (state.panel && actions.length) {
+			html += "<div class=\"overlay\" role=\"menu\"><div class=\"head\">" + escape(pview.title) + "</div><div class=\"list\">" + actions.map((entry, index) => "<div class=\"row" + (index === state.panelSelected ? " selected" : "") + (entry.disabled ? " disabled" : "") + "\" role=\"menuitem\" data-vaction=\"" + index + "\"" + (entry.disabled ? " aria-disabled=\"true\"" : "") + "><span class=\"ricon\">" + (entry.action.risk === "read" ? ICONS.command() : ICONS.shield()) + "</span><span class=\"rtitle\">" + escape(ptext(pview.plugin, entry.action.title)) + "</span><span class=\"rspace\"></span></div>").join("") + "</div></div>";
+		}
+		if (state.form) {
+			html += pluginHtml();
+		}
+		const updated = pview.content && pview.content.updatedAt ? t("bar.view.updated", { ago: since(pview.content.updatedAt) }) : "";
+		const context = [pview.pluginName, updated].filter(Boolean).join(" · ");
+		html += "<div class=\"footer\"><span class=\"ctx\">" + ICONS.logo() + "<span class=\"text\" title=\"" + escape(context) + "\">" + escape(context) + "</span></span>";
+		const primary = actions.find((entry) => !entry.disabled);
+		if (primary) {
+			html += "<button class=\"act\" data-vprimary" + (pview.pending ? " disabled" : "") + ">" + escape(ptext(pview.plugin, primary.action.title)) + keys(pview.template === "form" ? [t("bar.key.ctrl"), "↵"] : ["↵"]) + "</button>";
+		}
+		if (actions.length > 1) {
+			html += "<span class=\"vsep\"></span><button class=\"act secondary\" data-panel>" + escape(t("bar.action.actions")) + keys([t("bar.key.ctrl"), "K"]) + "</button>";
+		}
+		html += "<span class=\"vsep\"></span><button class=\"act secondary\" data-vback>" + escape(t("bar.answer.back")) + keys([t("bar.key.esc")]) + "</button></div>";
+		const scroller = document.getElementById("pview");
+		const stuck = !scroller || scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 24;
+		bar.innerHTML = html;
+		const input = document.getElementById("query");
+		input.value = filtered ? state.query : "";
+		const field = !state.form && pview.template === "form" && bar.querySelector(".vfield.active .field-input");
+		const phrase = state.form && (bar.querySelector("#plugin-phrase"));
+		(phrase || field || input).focus();
+		if (field) {
+			field.setSelectionRange(field.value.length, field.value.length);
+		}
+		const content = document.getElementById("pview");
+		if (pview.template === "log" && stuck) {
+			content.scrollTop = content.scrollHeight;
+		}
+		const selectedRow = content.querySelector("[data-vrow].selected");
+		if (selectedRow) {
+			selectedRow.scrollIntoView({ block: "nearest" });
+		}
+		afterRender();
+	}
+
+	function runViewAction(action) {
+		const pview = state.pview;
+		if (!pview || !pview.content || pview.pending) {
+			return;
+		}
+		const entry = selectedEntry(pview);
+		if (action.row && !entry) {
+			shake();
+			return;
+		}
+		const fields = pview.template === "form" ? pview.content.fields : [];
+		const missing = fields.findIndex((field) => field.required && (pview.values[field.name] === "" || pview.values[field.name] === undefined || pview.values[field.name] === null));
+		if (missing >= 0) {
+			pview.field = missing;
+			render();
+			shake();
+			return;
+		}
+		const values = {};
+		for (const field of fields) {
+			const value = pview.values[field.name];
+			if (value !== "" && value !== undefined && value !== null) {
+				values[field.name] = typeof value === "string" ? value.trim() : value;
+			}
+		}
+		state.panel = false;
+		pview.pending = action.id;
+		render();
+		const done = (ok) => {
+			if (state.pview === pview) {
+				pview.pending = null;
+				render();
+			}
+			if (!ok) {
+				failPlugin();
+			}
+		};
+		invoke("plugin_view_prepare", { plugin: pview.plugin, view: pview.id, action: action.id, row: action.row ? entry.id : null, values }).then((prepared) => {
+			if (!prepared) {
+				done(false);
+				return;
+			}
+			if (prepared.risk === "read") {
+				invoke("plugin_run", { token: prepared.token, confirmation: null }).then((ran) => done(Boolean(ran)));
+				return;
+			}
+			pview.pending = null;
+			const subject = action.row ? rowLabel(pview, entry) : "";
+			state.form = { plugin: pview.plugin, pluginName: pview.pluginName, command: null, title: [ptext(pview.plugin, action.title), subject].filter(Boolean).join(" · "), risk: prepared.risk, params: [], values: {}, field: 0, suggestions: [], suggestion: -1, stage: "preview", preview: prepared.preview, token: prepared.token, typed: "" };
+			render();
+		});
+	}
+
+	function moveViewField(delta) {
+		const pview = state.pview;
+		const count = pview.content.fields.length;
+		pview.field = (pview.field + delta + count) % count;
+		render();
+	}
+
+	function pluginViewKey(event) {
+		const pview = state.pview;
+		const actions = pview.content && !pview.closed ? viewActions(pview) : [];
+		if (event.key === "k" && event.ctrlKey) {
+			event.preventDefault();
+			if (actions.length) {
+				state.panel = !state.panel;
+				state.panelSelected = 0;
+				render();
+			}
+			return;
+		}
+		if (state.panel) {
+			event.preventDefault();
+			if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+				state.panelSelected = (state.panelSelected + (event.key === "ArrowDown" ? 1 : -1) + actions.length) % actions.length;
+				render();
+			} else if (event.key === "Enter") {
+				const entry = actions[state.panelSelected];
+				if (entry && !entry.disabled) {
+					runViewAction(entry.action);
+				} else {
+					shake();
+				}
+			} else if (event.key === "Escape") {
+				state.panel = false;
+				render();
+			}
+			return;
+		}
+		if (event.key === "Escape") {
+			event.preventDefault();
+			if (state.query) {
+				state.query = "";
+				pview.selected = 0;
+				render();
+			} else {
+				leavePluginView();
+			}
+			return;
+		}
+		const primary = primaryAction(pview);
+		if (pview.template === "form" && pview.content && !pview.closed) {
+			const field = pview.content.fields[pview.field];
+			if (event.key === "Tab") {
+				event.preventDefault();
+				moveViewField(event.shiftKey ? -1 : 1);
+			} else if (event.key === "Enter") {
+				event.preventDefault();
+				if (event.ctrlKey || pview.field === pview.content.fields.length - 1) {
+					if (primary) {
+						runViewAction(primary.action);
+					}
+				} else {
+					moveViewField(1);
+				}
+			} else if ((event.key === "ArrowRight" || event.key === "ArrowLeft") && field && field.type === "choice") {
+				event.preventDefault();
+				const index = field.choices.findIndex((choice) => choice.value === pview.values[field.name]);
+				pview.values[field.name] = field.choices[(index + (event.key === "ArrowRight" ? 1 : -1) + field.choices.length) % field.choices.length].value;
+				render();
+			} else if (event.key === " " && field && field.type === "toggle") {
+				event.preventDefault();
+				pview.values[field.name] = !pview.values[field.name];
+				render();
+			}
+			return;
+		}
+		const count = viewEntries(pview).length;
+		if ((event.key === "ArrowDown" || event.key === "ArrowUp") && count) {
+			event.preventDefault();
+			pview.selected = (pview.selected + (event.key === "ArrowDown" ? 1 : -1) + count) % count;
+			render();
+		} else if (event.key === "Enter") {
+			event.preventDefault();
+			if (primary) {
+				runViewAction(primary.action);
+			}
+		}
+	}
+
+	function pluginViewClick(event) {
+		const pview = state.pview;
+		if (event.target.closest("[data-vback]")) {
+			leavePluginView();
+			return true;
+		}
+		if (event.target.closest("[data-panel]")) {
+			state.panel = !state.panel;
+			state.panelSelected = 0;
+			render();
+			return true;
+		}
+		if (event.target.closest("[data-vprimary]")) {
+			const primary = primaryAction(pview);
+			if (primary) {
+				runViewAction(primary.action);
+			}
+			return true;
+		}
+		const actionRow = event.target.closest("[data-vaction]");
+		if (actionRow) {
+			const entry = viewActions(pview)[Number(actionRow.dataset.vaction)];
+			if (entry && !entry.disabled) {
+				runViewAction(entry.action);
+			} else {
+				shake();
+			}
+			return true;
+		}
+		const row = event.target.closest("[data-vrow]");
+		if (row) {
+			pview.selected = Number(row.dataset.vrow);
+			render();
+			return true;
+		}
+		const choice = event.target.closest("[data-vchoice]");
+		if (choice) {
+			pview.field = Number(choice.dataset.vchoice);
+			pview.values[pview.content.fields[pview.field].name] = choice.dataset.value;
+			render();
+			return true;
+		}
+		const toggle = event.target.closest("[data-vtoggle]");
+		if (toggle) {
+			pview.field = Number(toggle.dataset.vtoggle);
+			const name = pview.content.fields[pview.field].name;
+			pview.values[name] = !pview.values[name];
+			render();
+			return true;
+		}
+		const fieldRow = event.target.closest("[data-vfield-row]");
+		if (fieldRow) {
+			if (Number(fieldRow.dataset.vfieldRow) !== pview.field) {
+				pview.field = Number(fieldRow.dataset.vfieldRow);
+				render();
+			}
+			return true;
+		}
+		return false;
+	}
+
 	function render() {
+		if (state.view === "plugin" && state.pview) {
+			renderPluginView();
+			return;
+		}
 		if (state.view === "answer" && conversation) {
 			renderAnswer();
 			return;
@@ -1398,7 +1906,7 @@
 		}
 		shown.items = items;
 		shown.glide = window.HaloMotion.glide(list, list && list.querySelector(":scope > .row.selected"), shown.glide);
-		const view = state.view === "answer" && conversation ? "answer" : "list";
+		const view = state.view === "answer" && conversation ? "answer" : state.view === "plugin" && state.pview ? "plugin:" + state.pview.id : "list";
 		if (view !== shown.view && shown.view !== null) {
 			animate(bar.querySelector(".content"), [{ opacity: 0, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }], MOTION.base);
 		}
@@ -1406,6 +1914,10 @@
 	}
 
 	function close(restore) {
+		if (state.pview && state.pview.content && !state.pview.closed) {
+			invoke("plugin_view_close", { plugin: state.pview.plugin, view: state.pview.id });
+			state.pview.closed = true;
+		}
 		const leaving = animate(bar, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(-6px) scale(0.98)" }], MOTION.quick, MOTION.exit);
 		const done = () => invoke("launcher_close", { restore: restore !== false });
 		if (leaving) {
@@ -1431,6 +1943,18 @@
 			if (confirm) {
 				confirm.disabled = state.form.typed.trim() !== state.form.preview.confirm;
 			}
+			return;
+		}
+		if (event.target.dataset.vfield !== undefined && state.pview) {
+			const pview = state.pview;
+			pview.field = Number(event.target.dataset.vfield);
+			pview.values[pview.content.fields[pview.field].name] = event.target.value;
+			return;
+		}
+		if (event.target.id === "query" && state.view === "plugin" && state.pview) {
+			state.query = event.target.value;
+			state.pview.selected = 0;
+			render();
 			return;
 		}
 		if (event.target.dataset.fieldIndex !== undefined && state.form) {
@@ -1502,6 +2026,10 @@
 			if (!pluginKey(event) && event.target.id === "query" && event.key.length === 1) {
 				event.preventDefault();
 			}
+			return;
+		}
+		if (state.view === "plugin" && state.pview) {
+			pluginViewKey(event);
 			return;
 		}
 		if (event.key === "m" && event.ctrlKey) {
@@ -1631,6 +2159,9 @@
 
 	bar.addEventListener("click", (event) => {
 		if (state.form && pluginClick(event)) {
+			return;
+		}
+		if (state.view === "plugin" && state.pview && pluginViewClick(event)) {
 			return;
 		}
 		if (event.target.closest("[data-picker]")) {
@@ -1788,6 +2319,9 @@
 	}
 
 	async function open() {
+		if (state.pview && state.pview.content && !state.pview.closed) {
+			invoke("plugin_view_close", { plugin: state.pview.plugin, view: state.pview.id });
+		}
 		state = fresh();
 		pluginResults = { query: null, list: [] };
 		shown = { overlay: null, view: null, toast: null, items: null, glide: null };
@@ -1849,6 +2383,16 @@
 		picker() {
 			openPicker();
 		},
+		pluginView(pluginId, viewId) {
+			const plugin = catalog.find((entry) => entry.id === pluginId);
+			const view = plugin && (plugin.views || []).find((entry) => entry.id === viewId);
+			if (view) {
+				openPluginView(plugin, view);
+			}
+		},
+		receiveView(payload) {
+			receiveView(payload);
+		},
 		pluginCommand(pluginId, commandId) {
 			const plugin = catalog.find((entry) => entry.id === pluginId);
 			const command = plugin && plugin.commands.find((entry) => entry.id === commandId);
@@ -1880,6 +2424,7 @@
 			tauri.event.listen("launcher://stream", (event) => receive(event.payload));
 			tauri.event.listen("launcher://promote-offer", (event) => receiveOffer(event.payload));
 			tauri.event.listen("launcher://task-permissions", (event) => receivePermissions(event.payload));
+			tauri.event.listen("launcher://view", (event) => receiveView(event.payload));
 			tauri.event.listen("halo://voice", (event) => voiceUpdate(event.payload));
 			tauri.event.listen("launcher://read", () => {
 				const turn = conversation && [...conversation.turns].reverse().find((entry) => entry.role === "assistant" && entry.text);

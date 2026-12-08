@@ -207,12 +207,14 @@
 		"none": "Aucun plugin installé.",
 		"permission": {
 			"network": "Accès réseau à {hosts}",
+			"internet": "Accès complet à Internet",
 			"read": "Lire des fichiers : {paths}",
 			"exec": "Lancer des commandes : {commands}",
 			"sessions": "Voir tes sessions Claude",
 			"memory": "Jusqu'à {mb} Mo de mémoire",
 			"commands": "Commandes dans la barre : {commands}",
-			"sources": "Résultats de recherche dans la barre : {sources}"
+			"sources": "Résultats de recherche dans la barre : {sources}",
+			"views": "Vues dans la barre : {views}"
 		},
 		"risk": {
 			"read": "{name} (ne change rien)",
@@ -350,6 +352,14 @@
 		"terminal": "Rendue au terminal."
 	},
 	"bar": {
+		"view": {
+			"open": "Ouvrir",
+			"filter": "Filtrer…",
+			"empty": "Rien à afficher",
+			"closed": "Le plugin s'est arrêté",
+			"closedHint": "Reviens en arrière puis rouvre la vue pour réessayer.",
+			"updated": "mis à jour {ago}"
+		},
 		"plugin": {
 			"open": "Ouvrir",
 			"failed": "Le plugin n'a pas répondu",

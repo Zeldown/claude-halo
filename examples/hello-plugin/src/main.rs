@@ -34,6 +34,17 @@ fn commands() -> Value {
 	json!({ "commands": [{ "id": "greet", "params": [{ "name": "name", "title": { "key": "param.name" }, "placeholder": { "key": "param.namePlaceholder" }, "required": true, "complete": true }] }] })
 }
 
+fn languages() -> Value {
+	let rows: Vec<Value> = GREETINGS.iter().map(|(word, language)| json!({ "id": word, "cells": { "word": word, "language": language } })).collect();
+	json!({
+		"view": {
+			"columns": [{ "id": "word", "title": { "key": "view.word" } }, { "id": "language", "title": { "key": "view.language" }, "width": 2 }],
+			"rows": rows,
+			"actions": [{ "id": "say", "title": { "key": "view.say" }, "risk": "read", "row": true }]
+		}
+	})
+}
+
 fn text(message: &Value, pointer: &str) -> String {
 	message.pointer(pointer).and_then(Value::as_str).unwrap_or("").to_owned()
 }
@@ -92,6 +103,11 @@ fn main() {
 				send(json!({ "jsonrpc": "2.0", "method": "items.set", "params": { "items": [item(count)] } }));
 				send(json!({ "jsonrpc": "2.0", "method": "notify", "params": { "title": { "key": "hello.waved" }, "icon": "check", "tone": "success" } }));
 				send(json!({ "jsonrpc": "2.0", "id": count, "method": "host.store.set", "params": { "key": "count", "value": count } }));
+			}
+			"view.open" => reply(id, languages()),
+			"view.action" => {
+				let word = text(&message, "/params/rowId");
+				send(json!({ "jsonrpc": "2.0", "method": "view.update", "params": { "viewId": "languages", "patch": { "status": { "text": { "key": "view.said", "params": { "word": word } }, "icon": "check", "tone": "success" } } } }));
 			}
 			"shutdown" => break,
 			_ => {}

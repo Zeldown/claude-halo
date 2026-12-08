@@ -207,12 +207,14 @@
 		"none": "No plugin installed.",
 		"permission": {
 			"network": "Network access to {hosts}",
+			"internet": "Full Internet access",
 			"read": "Read files: {paths}",
 			"exec": "Run commands: {commands}",
 			"sessions": "See your Claude sessions",
 			"memory": "Up to {mb} MB of memory",
 			"commands": "Commands in the bar: {commands}",
-			"sources": "Search results in the bar: {sources}"
+			"sources": "Search results in the bar: {sources}",
+			"views": "Views in the bar: {views}"
 		},
 		"risk": {
 			"read": "{name} (changes nothing)",
@@ -350,6 +352,14 @@
 		"terminal": "Handed back to the terminal."
 	},
 	"bar": {
+		"view": {
+			"open": "Open",
+			"filter": "Filter…",
+			"empty": "Nothing to show",
+			"closed": "The plugin stopped",
+			"closedHint": "Go back and open the view again to retry.",
+			"updated": "updated {ago}"
+		},
 		"plugin": {
 			"open": "Open",
 			"failed": "The plugin did not answer",

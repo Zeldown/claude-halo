@@ -45,12 +45,19 @@
 			{ id: "restart", title: { key: "command.restart" }, subtitle: { key: "command.restartHint" }, risk: "high" },
 			{ id: "status", title: { key: "command.status" }, risk: "read" }
 		],
-		sources: [{ id: "runbooks", title: { key: "source.runbooks" }, keyword: "doc" }]
+		sources: [{ id: "runbooks", title: { key: "source.runbooks" }, keyword: "doc" }],
+		views: [
+			{ id: "services", title: { key: "view.services" }, subtitle: { key: "view.servicesHint" }, template: "table" },
+			{ id: "releases", title: { key: "view.releases" }, template: "list" },
+			{ id: "incident", title: { key: "view.incident" }, template: "detail" },
+			{ id: "deploy-log", title: { key: "view.log" }, template: "log" },
+			{ id: "schedule", title: { key: "view.schedule" }, template: "form" }
+		]
 	}];
 	const PLUGIN_LOCALES = {
 		[PLUGIN]: {
-			en: { command: { scale: "Scale a service", scaleHint: "Changes the number of instances", restart: "Restart a service", restartHint: "Cuts the service for a few seconds", status: "Service status" }, param: { service: "Service", servicePlaceholder: "Which service", size: "Instances", dryRun: "Dry run" }, size: { one: "1", three: "3", five: "5" }, preview: { scale: "Scale {service} to {size} instances.", restart: "Restart {service} in production. Users are disconnected for about 10 seconds." }, source: { runbooks: "Runbooks" } },
-			fr: { command: { scale: "Redimensionner un service", scaleHint: "Change le nombre d'instances", restart: "Redémarrer un service", restartHint: "Coupe le service quelques secondes", status: "État des services" }, param: { service: "Service", servicePlaceholder: "Quel service", size: "Instances", dryRun: "À blanc" }, size: { one: "1", three: "3", five: "5" }, preview: { scale: "Passer {service} à {size} instances.", restart: "Redémarrer {service} en production. Les utilisateurs sont déconnectés une dizaine de secondes." }, source: { runbooks: "Procédures" } }
+			en: { command: { scale: "Scale a service", scaleHint: "Changes the number of instances", restart: "Restart a service", restartHint: "Cuts the service for a few seconds", status: "Service status" }, param: { service: "Service", servicePlaceholder: "Which service", size: "Instances", dryRun: "Dry run" }, size: { one: "1", three: "3", five: "5" }, preview: { scale: "Scale {service} to {size} instances.", restart: "Restart {service} in production. Users are disconnected for about 10 seconds." }, source: { runbooks: "Runbooks" }, view: { services: "Services", servicesHint: "Live state, refreshed by the plugin", releases: "Releases", incident: "Current incident", log: "Deployment log", schedule: "Schedule a deployment", service: "Service", state: "State", load: "Load", version: "Version", since: "Since", ok: "OK", slow: "Slow", down: "Unreachable", restart: "Restart", logs: "Show the logs", refresh: "Refresh", restartSummary: "Restart the selected service in production. Users are disconnected for about 10 seconds.", pending: "Waiting for approval", shipped: "Shipped · 24 h", approve: "Approve", reject: "Reject", approveSummary: "Ship the selected release to production.", target: "Target", effect: "Effect", reason: "Reason", author: "Proposed by", when: "When", now: "Right away", night: "Tonight", notify: "Notify the team", note: "Note", notePlaceholder: "Why this deployment", submit: "Schedule", submitSummary: "Schedule the deployment of the chosen service.", running: "Running · step 3 of 7", empty: "No service yet", impact: "Impact", started: "Started", owner: "Owner" } },
+			fr: { command: { scale: "Redimensionner un service", scaleHint: "Change le nombre d'instances", restart: "Redémarrer un service", restartHint: "Coupe le service quelques secondes", status: "État des services" }, param: { service: "Service", servicePlaceholder: "Quel service", size: "Instances", dryRun: "À blanc" }, size: { one: "1", three: "3", five: "5" }, preview: { scale: "Passer {service} à {size} instances.", restart: "Redémarrer {service} en production. Les utilisateurs sont déconnectés une dizaine de secondes." }, source: { runbooks: "Procédures" }, view: { services: "Services", servicesHint: "État en direct, rafraîchi par le plugin", releases: "Versions", incident: "Incident en cours", log: "Journal de déploiement", schedule: "Planifier un déploiement", service: "Service", state: "État", load: "Charge", version: "Version", since: "Depuis", ok: "OK", slow: "Lent", down: "Injoignable", restart: "Redémarrer", logs: "Voir les journaux", refresh: "Rafraîchir", restartSummary: "Redémarrer le service choisi en production. Les utilisateurs sont déconnectés une dizaine de secondes.", pending: "En attente de validation", shipped: "Déployées · 24 h", approve: "Valider", reject: "Refuser", approveSummary: "Déployer la version choisie en production.", target: "Cible", effect: "Effet", reason: "Raison", author: "Proposée par", when: "Quand", now: "Tout de suite", night: "Cette nuit", notify: "Prévenir l'équipe", note: "Note", notePlaceholder: "Pourquoi ce déploiement", submit: "Planifier", submitSummary: "Planifier le déploiement du service choisi.", running: "En cours · étape 3 sur 7", empty: "Aucun service pour l'instant", impact: "Impact", started: "Début", owner: "Responsable" } }
 		}
 	};
 	const SERVICES = ["api-gateway", "api-server", "auth", "billing", "web-app"];
@@ -67,7 +74,38 @@
 		restart: { id: "restart", params: [{ name: "service", title: { key: "param.service" }, placeholder: { key: "param.servicePlaceholder" }, type: "text", required: true, complete: true, choices: [] }] },
 		status: { id: "status", params: [] }
 	};
+	const key = (name, values) => values ? { key: "view." + name, params: values } : { key: "view." + name };
+	const STATE_CELL = { ok: { text: key("ok"), tone: "success", icon: "check" }, slow: { text: key("slow"), tone: "warning", icon: "clock" }, down: { text: key("down"), tone: "danger", icon: "warn" } };
+	const SERVICE_ROWS = [["api-gateway", "ok", "31 %", "4.2.0", "09:12"], ["api-server", "slow", "92 %", "4.2.1", "16:10"], ["auth", "ok", "18 %", "2.7.3", "08:47"], ["billing", "ok", "44 %", "15.4", "07:30"], ["edge-03", "down", "—", "1.9.0", "16:31"], ["web-app", "ok", "27 %", "7.2.4", "11:05"]];
+	const LONG_ROWS = [["a-service-with-an-extremely-long-name-for-testing-the-table-cells", "slow", "100 %", "12.345.678-beta.42+build.2026", "Supercalifragilisticexpialidocious"]];
+	const table = (rows) => ({
+		columns: [{ id: "service", title: key("service"), width: 3 }, { id: "state", title: key("state"), width: 2 }, { id: "load", title: key("load"), align: "end", width: 1 }, { id: "version", title: key("version"), align: "end", width: 1 }, { id: "since", title: key("since"), align: "end", width: 1 }],
+		rows: rows.map(([service, status, load, version, since]) => ({ id: service, cells: { service: { text: service }, state: STATE_CELL[status], load: { text: load }, version: { text: version }, since: { text: since } } })),
+		updatedAt: NOW - 12000,
+		empty: key("empty"),
+		actions: [{ id: "restart", title: key("restart"), risk: "high", row: true, summary: key("restartSummary"), effect: "deploy restart --env production", confirm: "restart" }, { id: "logs", title: key("logs"), risk: "read", row: true }, { id: "refresh", title: key("refresh"), risk: "read" }]
+	});
+	const release = (id, title, group, icon, tone, meta, fields) => ({ id, title, group: key(group), icon, tone, meta, detail: { title, subtitle: "deploy-bot", status: { text: key(group === "pending" ? "pending" : "shipped"), tone, icon }, fields: fields.map(([label, value]) => ({ label: key(label), value })) } });
+	const VIEWS = {
+		services: { template: "table", content: table(SERVICE_ROWS) },
+		"services-long": { template: "table", content: table(LONG_ROWS) },
+		releases: { template: "list", content: { items: [
+			release("r128", "api-server 4.2.2", "pending", "shield", "warning", "4 min", [["target", "api-server"], ["effect", "~40 s"], ["reason", "p95 × 4 since 16:10"], ["author", "deploy-bot"]]),
+			release("r127", "web-app 7.3.0", "pending", "shield", "warning", "1 h", [["target", "web-app"], ["effect", "—"], ["reason", "New onboarding"], ["author", "ci"]]),
+			release("r126", "auth 2.7.3", "shipped", "check", "success", "16:02", [["target", "auth"], ["effect", "—"], ["reason", "Security patch"], ["author", "ci"]])
+		], actions: [{ id: "approve", title: key("approve"), risk: "medium", row: true, summary: key("approveSummary") }, { id: "reject", title: key("reject"), risk: "medium", row: true }] } },
+		incident: { template: "detail", content: { detail: { title: "edge-03 unreachable", subtitle: "INC-2041 · eu-west", status: { text: key("down"), tone: "danger", icon: "warn" }, fields: [["impact", "~3 % of the requests"], ["started", "16:31"], ["owner", "on-call"]].map(([label, value]) => ({ label: key(label), value })), body: "The health check fails since 16:31. Traffic is routed to edge-01 and edge-02." }, actions: [{ id: "logs", title: key("logs"), risk: "read" }] } },
+		"deploy-log": { template: "log", content: { status: { text: key("running"), tone: "accent", icon: "spinner" }, busy: true, lines: [["02:00:04", "check", "success", "announcement sent"], ["02:05:00", "check", "success", "traffic moved to api-01"], ["02:05:12", "check", "success", "api-02 stopped"], ["02:05:52", "check", "success", "api-02 restarted, health check green"], ["02:06:03", "check", "success", "traffic restored on api-02"], ["02:06:10", "spinner", null, "backup of db-primary started"], ["02:06:10", "clock", null, "waiting: cache-02 flush"]].map(([time, icon, tone, text]) => ({ at: Date.UTC(2026, 11, 7, ...time.split(":").map(Number)) + new Date().getTimezoneOffset() * 60000, icon, tone, text })) } },
+		"deploy-log-long": { template: "log", content: { lines: [{ at: NOW, icon: "warn", tone: "danger", text: "Supercalifragilisticexpialidocious_identifier_without_any_space_at_all_in_the_log_line_that_never_ends_and_keeps_going" }] } },
+		schedule: { template: "form", content: { fields: [
+			{ name: "service", title: key("service"), type: "text", required: true, placeholder: { key: "param.servicePlaceholder" }, choices: [], value: "api-server" },
+			{ name: "when", title: key("when"), type: "choice", required: true, choices: [{ value: "now", title: key("now") }, { value: "night", title: key("night") }], value: "night" },
+			{ name: "notify", title: key("notify"), type: "toggle", required: false, choices: [], value: true },
+			{ name: "note", title: key("note"), type: "text", required: false, placeholder: key("notePlaceholder"), choices: [], value: "" }
+		], actions: [{ id: "submit", title: key("submit"), risk: "medium", summary: key("submitSummary") }] } }
+	};
 	let runbooks = RUNBOOKS;
+	let viewVariant = {};
 
 	function call(command, args) {
 		const matching = (list, query) => list.filter((entry) => !query || (entry.title + " " + entry.snippet + " " + entry.meta).toLowerCase().includes(query.toLowerCase()));
@@ -83,6 +121,13 @@
 				return results.length ? [{ plugin: PLUGIN, source: "runbooks", results }] : [];
 			}
 			case "plugin_open": return true;
+			case "plugin_view_open": return VIEWS[viewVariant[args.view] || args.view] || null;
+			case "plugin_view_close": return true;
+			case "plugin_view_prepare": {
+				const view = VIEWS[viewVariant[args.view] || args.view];
+				const action = view && view.content.actions.find((entry) => entry.id === args.action);
+				return action ? { token: "v", risk: action.risk, preview: action.risk === "read" ? null : { summary: action.summary || action.title, effect: action.effect || null, confirm: action.confirm || action.id } } : null;
+			}
 			default: return null;
 		}
 	}
@@ -124,6 +169,20 @@
 		"plugin-preview": { data: DATA, plugin: { command: "scale", type: "api-server", enter: 3 } },
 		"plugin-confirm": { data: DATA, plugin: { command: "restart", type: "auth", enter: 1, phrase: "au" } },
 		"plugin-confirm-ready": { data: DATA, plugin: { command: "restart", type: "auth", enter: 1, phrase: "auth" } },
+		"plugin-views": { data: DATA, prefix: ">", query: "deploy" },
+		"plugin-table": { data: DATA, view: { id: "services", select: 1 } },
+		"plugin-table-actions": { data: DATA, view: { id: "services", select: 1, panel: true } },
+		"plugin-table-confirm": { data: DATA, view: { id: "services", select: 1, enter: true, phrase: "rest" } },
+		"plugin-table-filter": { data: DATA, view: { id: "services", filter: "api" } },
+		"plugin-table-long": { data: DATA, view: { id: "services", variant: "services-long" } },
+		"plugin-view-empty": { data: DATA, view: { id: "services", filter: "kubernetes" } },
+		"plugin-view-closed": { data: DATA, view: { id: "services", closed: true } },
+		"plugin-list": { data: DATA, view: { id: "releases" } },
+		"plugin-list-confirm": { data: DATA, view: { id: "releases", enter: true } },
+		"plugin-detail": { data: DATA, view: { id: "incident" } },
+		"plugin-log": { data: DATA, view: { id: "deploy-log" } },
+		"plugin-log-long": { data: DATA, view: { id: "deploy-log", variant: "deploy-log-long" } },
+		"plugin-form-view": { data: DATA, view: { id: "schedule" } },
 		failed: { data: DATA, answer: { question: "Summarize the release notes", events: [{ kind: "result", error: true, text: "Claude Code could not answer. Try again, or check that Claude Code is signed in." }] } }
 	};
 
@@ -156,6 +215,31 @@
 		}
 		if (plugin.phrase) {
 			fill("#plugin-phrase", plugin.phrase);
+		}
+	}
+
+	async function runView(launcher, view) {
+		viewVariant = view.variant ? { [view.id]: view.variant } : {};
+		launcher.pluginView(PLUGIN, view.id);
+		await settle();
+		if (view.filter) {
+			type(view.filter);
+		}
+		for (let step = 0; step < (view.select || 0); step++) {
+			press("ArrowDown");
+		}
+		if (view.panel) {
+			press("k", true);
+		}
+		if (view.enter) {
+			press("Enter");
+			await settle();
+		}
+		if (view.phrase) {
+			fill("#plugin-phrase", view.phrase);
+		}
+		if (view.closed) {
+			launcher.receiveView({ plugin: PLUGIN, view: view.id, closed: true });
 		}
 	}
 
@@ -209,6 +293,9 @@
 			}
 			if (state.plugin) {
 				await runPlugin(launcher, state.plugin);
+			}
+			if (state.view) {
+				await runView(launcher, state.view);
 			}
 			if (state.query) {
 				await settle();

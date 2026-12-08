@@ -776,5 +776,11 @@
 			"finish": "Terminer",
 			"next": "Suivant"
 		}
+	},
+	"news": {
+		"title": "Nouveautés",
+		"version": "Version {version}",
+		"ok": "Compris",
+		"all": "Tout voir"
 	}
 }

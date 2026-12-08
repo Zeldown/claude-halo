@@ -1,0 +1,40 @@
+name: Prepare release
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "patch, minor, major, beta (next minor as -beta.1, then -beta.2…) or an exact version"
+        required: true
+        default: patch
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Bump the version and draft the patchnote
+        id: bump
+        env:
+          BUMP: ${{ inputs.bump }}
+        run: echo "version=$(node tools/release.mjs prepare "$BUMP")" >> "$GITHUB_OUTPUT"
+      - name: Open the release pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.bump.outputs.version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "release/v$VERSION"
+          git commit -am "update: version $VERSION (🔖)"
+          git push -u origin "release/v$VERSION"
+          gh pr create --base main --head "release/v$VERSION" --title "update: version $VERSION (🔖)" --body "$(printf 'Release %s.\n\n- [ ] Rewrite the patchnote locally: `git switch release/v%s && node tools/release.mjs rewrite`, review both changelogs, commit and push.\n- [ ] CI is green.\n\nMerging tags `v%s` and builds a **draft** release. Nothing is public until the draft is published by hand; publishing updates the download page, the update feeds and winget.' "$VERSION" "$VERSION" "$VERSION")"

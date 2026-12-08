@@ -151,6 +151,45 @@ pub fn accepts(offered: &str, current: &str, health: &Health) -> bool {
 	is_newer(offered, current) && health.blocked.as_deref() != Some(offered)
 }
 
+pub fn news(previous: &Health, current: &str) -> (Health, bool) {
+	let mut health = previous.clone();
+	let show = health.seen.as_deref().is_some_and(|seen| is_newer(current, seen));
+	if health.seen.is_none() {
+		health.seen = Some(current.to_owned());
+	}
+	(health, show)
+}
+
+pub fn notes(markdown: &str, version: &str) -> Vec<String> {
+	let mut lines = markdown.lines();
+	let heading = |line: &str| {
+		let title = line.trim_start_matches("## ").trim_start_matches('[').trim_start_matches('v');
+		line.starts_with("## ") && title.strip_prefix(version).is_some_and(|rest| rest.is_empty() || rest.starts_with(']') || rest.starts_with(' '))
+	};
+	if !lines.by_ref().any(heading) {
+		return Vec::new();
+	}
+	lines.take_while(|line| !line.starts_with("## ")).filter_map(|line| line.strip_prefix("- ")).map(plain).collect()
+}
+
+fn plain(text: &str) -> String {
+	let mut result = String::new();
+	let mut rest = text.trim();
+	while let Some(start) = rest.find('[') {
+		let Some((label, after)) = rest[start + 1..].split_once("](") else {
+			break;
+		};
+		let Some(close) = after.find(')') else {
+			break;
+		};
+		result.push_str(&rest[..start]);
+		result.push_str(label);
+		rest = &after[close + 1..];
+	}
+	result.push_str(rest);
+	result.replace("**", "").replace('`', "")
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;
@@ -204,6 +243,39 @@ mod tests {
 			}
 		}
 		assert_eq!(health.attempts, 0);
+	}
+
+	#[test]
+	fn news_show_once_after_an_update_and_never_after_a_fresh_install() {
+		let (fresh, show) = news(&Health::default(), "0.1.0");
+		assert!(!show);
+		assert_eq!(fresh.seen.as_deref(), Some("0.1.0"));
+		let (updated, show) = news(&fresh, "0.2.0");
+		assert!(show);
+		let seen = Health { seen: Some("0.2.0".to_owned()), ..updated };
+		assert!(!news(&seen, "0.2.0").1);
+		assert!(!news(&seen, "0.1.0").1);
+	}
+
+	#[test]
+	fn notes_are_the_plain_bullets_of_the_version_section() {
+		let markdown = "# Changelog
+
+## 0.2.0 - 2026-12-20
+
+### Added
+
+- Answer **from** the `island`, see [the guide](https://example.com).
+- Two.
+
+## 0.1.0 - 2026-12-08
+
+- Old.
+";
+		assert_eq!(notes(markdown, "0.2.0"), ["Answer from the island, see the guide.", "Two."]);
+		assert_eq!(notes(markdown, "0.1.0"), ["Old."]);
+		assert!(notes(markdown, "0.2").is_empty());
+		assert!(notes(markdown, "0.3.0").is_empty());
 	}
 
 	#[test]

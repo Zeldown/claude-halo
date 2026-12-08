@@ -1,0 +1,460 @@
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+export const REPOSITORY = "Zeldown/claude-halo";
+export const PAGES = "https://zeldown.github.io/claude-halo/";
+export const PACKAGE = "Zeldown.ClaudeHalo";
+
+const GROUPS = [
+	{ type: "feat", en: "Added", fr: "Nouveautés" },
+	{ type: "perf", en: "Improved", fr: "Améliorations" },
+	{ type: "fix", en: "Fixed", fr: "Corrections" }
+];
+
+const LOCALES = {
+	en: {
+		file: "CHANGELOG.md",
+		lang: "en",
+		path: "",
+		title: "Claude Halo: Dynamic Island and launch bar for Claude Code",
+		description: "Follow every Claude Code session from an island at the top of the screen, answer permissions without switching windows, and ask Claude from anywhere with Alt+Space.",
+		tagline: "Dynamic Island and launch bar for Claude Code",
+		lead: "Follow every session from the top of your screen, answer permissions and questions without switching windows, and ask Claude from anywhere with Alt+Space.",
+		download: "Download for Windows",
+		details: "Windows 10 and 11, 64-bit",
+		msi: "MSI package",
+		notes: "What's new",
+		releases: "All releases",
+		source: "Source code",
+		beta: "Beta {version} is available.",
+		betaLink: "Try it",
+		unsignedTitle: "Not code-signed yet",
+		unsigned: "Windows SmartScreen may warn before the first launch. Choose More info, then Run anyway. Updates are verified with Halo's own signature.",
+		requires: "Requires Claude Code, installed and signed in. The setup checks it for you.",
+		soon: "macOS and Linux are coming.",
+		other: "Français",
+		otherPath: "fr/",
+		version: "Version {version}",
+		size: "{size} MB",
+		none: "No release yet.",
+		footer: "Unofficial project, not affiliated with Anthropic. MIT License."
+	},
+	fr: {
+		file: "CHANGELOG.fr.md",
+		lang: "fr",
+		path: "fr/",
+		title: "Claude Halo : Dynamic Island et barre de lancement pour Claude Code",
+		description: "Suivez chaque session Claude Code depuis une island en haut de l'écran, répondez aux permissions sans changer de fenêtre et interrogez Claude de partout avec Alt+Espace.",
+		tagline: "Dynamic Island et barre de lancement pour Claude Code",
+		lead: "Suivez chaque session depuis le haut de l'écran, répondez aux permissions et aux questions sans changer de fenêtre, et interrogez Claude de partout avec Alt+Espace.",
+		download: "Télécharger pour Windows",
+		details: "Windows 10 et 11, 64 bits",
+		msi: "Paquet MSI",
+		notes: "Nouveautés",
+		releases: "Toutes les versions",
+		source: "Code source",
+		beta: "La bêta {version} est disponible.",
+		betaLink: "L'essayer",
+		unsignedTitle: "Pas encore signé",
+		unsigned: "Windows SmartScreen peut prévenir avant le premier lancement. Choisissez Informations complémentaires, puis Exécuter quand même. Les mises à jour sont vérifiées par la signature propre à Halo.",
+		requires: "Nécessite Claude Code, installé et connecté. L'installation le vérifie pour vous.",
+		soon: "macOS et Linux arrivent.",
+		other: "English",
+		otherPath: "../",
+		version: "Version {version}",
+		size: "{size} Mo",
+		none: "Aucune version pour l'instant.",
+		footer: "Projet non officiel, sans lien avec Anthropic. Licence MIT."
+	}
+};
+
+export function parseVersion(text) {
+	const match = /^v?(\d+)\.(\d+)\.(\d+)(?:-([a-z]+)\.(\d+))?$/.exec(String(text).trim());
+	if (!match) {
+		return null;
+	}
+	return { core: [Number(match[1]), Number(match[2]), Number(match[3])], pre: match[4] ? [match[4], Number(match[5])] : null };
+}
+
+export function formatVersion(version) {
+	return version.core.join(".") + (version.pre ? "-" + version.pre[0] + "." + version.pre[1] : "");
+}
+
+export function compareVersions(left, right) {
+	const a = typeof left === "string" ? parseVersion(left) : left;
+	const b = typeof right === "string" ? parseVersion(right) : right;
+	for (let index = 0; index < 3; index++) {
+		if (a.core[index] !== b.core[index]) {
+			return a.core[index] - b.core[index];
+		}
+	}
+	if (!a.pre || !b.pre) {
+		return (a.pre ? -1 : 0) - (b.pre ? -1 : 0);
+	}
+	return a.pre[0] === b.pre[0] ? a.pre[1] - b.pre[1] : a.pre[0] < b.pre[0] ? -1 : 1;
+}
+
+export function nextVersion(current, bump) {
+	if (parseVersion(bump)) {
+		return formatVersion(parseVersion(bump));
+	}
+	const version = parseVersion(current);
+	const [major, minor, patch] = version.core;
+	if (bump === "beta") {
+		if (version.pre && version.pre[0] === "beta") {
+			return formatVersion({ core: version.core, pre: ["beta", version.pre[1] + 1] });
+		}
+		return formatVersion({ core: version.pre ? version.core : [major, minor + 1, 0], pre: ["beta", 1] });
+	}
+	if (version.pre) {
+		const finished = bump === "patch" || bump === "minor" && patch === 0 || bump === "major" && minor === 0 && patch === 0;
+		if (finished) {
+			return formatVersion({ core: version.core, pre: null });
+		}
+	}
+	const core = { major: [major + 1, 0, 0], minor: [major, minor + 1, 0], patch: [major, minor, patch + 1] }[bump];
+	if (!core) {
+		throw new Error("Unknown bump: " + bump + " (patch, minor, major, beta or x.y.z)");
+	}
+	return formatVersion({ core, pre: null });
+}
+
+export function parseCommit(subject) {
+	const match = /^(\w+): (.+?) \((.+)\)$/.exec(subject.trim());
+	return match ? { type: match[1], title: match[2] } : null;
+}
+
+export function draft(subjects, language) {
+	const commits = subjects.map(parseCommit).filter(Boolean);
+	const sections = [];
+	for (const group of GROUPS) {
+		const titles = [...new Set(commits.filter((commit) => commit.type === group.type).map((commit) => commit.title))];
+		if (titles.length) {
+			sections.push("### " + group[language] + "\n\n" + titles.map((title) => "- " + title[0].toUpperCase() + title.slice(1) + ".").join("\n"));
+		}
+	}
+	return sections.join("\n\n");
+}
+
+function headingPattern(version) {
+	return new RegExp("^## \\[?v?" + version.replace(/[.]/g, "\\.") + "\\]?(?:\\s|$)", "m");
+}
+
+export function section(markdown, version) {
+	const text = markdown.replace(/\r\n/g, "\n");
+	const start = text.search(headingPattern(version));
+	if (start < 0) {
+		return null;
+	}
+	const body = text.slice(text.indexOf("\n", start) + 1);
+	const end = body.search(/^## /m);
+	return (end < 0 ? body : body.slice(0, end)).trim();
+}
+
+export function insertSection(markdown, version, date, body) {
+	const text = markdown.replace(/\r\n/g, "\n");
+	const block = "## " + version + " - " + date + "\n\n" + body.trim() + "\n";
+	if (section(text, version) !== null) {
+		const start = text.search(headingPattern(version));
+		const rest = text.slice(text.indexOf("\n", start) + 1);
+		const end = rest.search(/^## /m);
+		return text.slice(0, start) + block + (end < 0 ? "" : "\n" + rest.slice(end));
+	}
+	const first = text.search(/^## /m);
+	if (first < 0) {
+		return text.trimEnd() + "\n\n" + block;
+	}
+	return text.slice(0, first) + block + "\n" + text.slice(first);
+}
+
+export function plainItems(body) {
+	return (body || "").split("\n").filter((line) => line.startsWith("- ")).map((line) => line.slice(2).replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/\*\*|`/g, "").trim());
+}
+
+export function releaseNotes(english, french, version) {
+	const parsed = parseVersion(version);
+	const unsigned = "> This build is not code-signed yet: Windows SmartScreen may warn before the first launch (More info, then Run anyway). Updates are verified with Halo's own signature.";
+	const beta = parsed && parsed.pre ? "> Beta: for the beta update channel (Settings, Updates).\n\n" : "";
+	return beta + (section(english, version) || "") + "\n\n" + unsigned + "\n\n<details>\n<summary>Français</summary>\n\n" + (section(french, version) || "") + "\n\n> Cette version n'est pas encore signée : Windows SmartScreen peut prévenir avant le premier lancement (Informations complémentaires, puis Exécuter quand même). Les mises à jour sont vérifiées par la signature propre à Halo.\n\n</details>\n";
+}
+
+export function readVersion(root) {
+	return /\[workspace\.package\][^[]*?version = "([^"]+)"/.exec(readFileSync(join(root, "Cargo.toml"), "utf8"))[1];
+}
+
+function workspacePackages(root) {
+	const names = [];
+	const members = /members = \[([^\]]*)\]/.exec(readFileSync(join(root, "Cargo.toml"), "utf8"))[1].match(/"([^"]+)"/g).map((member) => member.slice(1, -1));
+	for (const member of members) {
+		const manifest = readFileSync(join(root, member, "Cargo.toml"), "utf8");
+		if (/^version\.workspace = true$/m.test(manifest)) {
+			names.push(/^name = "([^"]+)"/m.exec(manifest)[1]);
+		}
+	}
+	return names;
+}
+
+export function writeVersion(root, version) {
+	const previous = readVersion(root);
+	const manifest = join(root, "Cargo.toml");
+	writeFileSync(manifest, readFileSync(manifest, "utf8").replace(/(\[workspace\.package\][^[]*?version = ")[^"]+"/, "$1" + version + "\""));
+	const lock = join(root, "Cargo.lock");
+	let text = readFileSync(lock, "utf8");
+	for (const name of workspacePackages(root)) {
+		text = text.replace(new RegExp("(name = \"" + name + "\"\\r?\\nversion = \")" + previous.replace(/[.]/g, "\\.") + "\""), "$1" + version + "\"");
+	}
+	writeFileSync(lock, text);
+}
+
+function git(root, args) {
+	return execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
+}
+
+function lastTag(root) {
+	try {
+		return git(root, ["describe", "--tags", "--abbrev=0", "--match", "v*"]);
+	} catch {
+		return null;
+	}
+}
+
+function subjectsSince(root) {
+	const tag = lastTag(root);
+	const output = git(root, ["log", "--format=%s", tag ? tag + "..HEAD" : "HEAD"]);
+	return output ? output.split("\n") : [];
+}
+
+function changelog(root, language) {
+	const path = join(root, LOCALES[language].file);
+	return existsSync(path) ? readFileSync(path, "utf8") : "";
+}
+
+export function prepare(root, bump, date) {
+	const version = nextVersion(readVersion(root), bump);
+	const subjects = subjectsSince(root);
+	writeVersion(root, version);
+	for (const language of ["en", "fr"]) {
+		const body = draft(subjects, language) || (language === "en" ? "### Fixed\n\n- Small fixes." : "### Corrections\n\n- Petites corrections.");
+		writeFileSync(join(root, LOCALES[language].file), insertSection(changelog(root, language), version, date, body));
+	}
+	return version;
+}
+
+export function rewritePrompt(version, subjects, english, french) {
+	return [
+		"You write the release notes of Claude Halo " + version + ", a desktop app for everyone: a Dynamic Island that follows Claude Code sessions and a launch bar (Alt+Space) to ask Claude from anywhere.",
+		"Rewrite the draft below for users, not developers: what they can now do or what works better, short and concrete, no internal names, no file names, no commit jargon, no emoji, no marketing superlatives.",
+		"Merge related items, drop items that users cannot notice, keep at most 8 bullets. Use only the headings of the draft (### Added, ### Improved, ### Fixed in English; ### Nouveautés, ### Améliorations, ### Corrections in French).",
+		"The French text is a natural French rewrite, not a word-for-word translation.",
+		"Answer with only a JSON object {\"en\": \"<markdown>\", \"fr\": \"<markdown>\"} where each value contains the headings and bullets of the section, without the version heading.",
+		"",
+		"Commits since the last release:",
+		...subjects.map((subject) => "- " + subject),
+		"",
+		"English draft:",
+		section(english, version) || "",
+		"",
+		"French draft:",
+		section(french, version) || ""
+	].join("\n");
+}
+
+export function parseRewrite(output) {
+	const start = output.indexOf("{");
+	const end = output.lastIndexOf("}");
+	if (start < 0 || end < start) {
+		throw new Error("No JSON object in Claude's answer");
+	}
+	const parsed = JSON.parse(output.slice(start, end + 1));
+	if (typeof parsed.en !== "string" || typeof parsed.fr !== "string" || !parsed.en.includes("- ") || !parsed.fr.includes("- ")) {
+		throw new Error("Claude's answer misses the en or fr notes");
+	}
+	return parsed;
+}
+
+function rewrite(root) {
+	const version = readVersion(root);
+	const english = changelog(root, "en");
+	const french = changelog(root, "fr");
+	if (section(english, version) === null) {
+		throw new Error("CHANGELOG.md has no section for " + version + ": run prepare first");
+	}
+	const prompt = rewritePrompt(version, subjectsSince(root), english, french);
+	const output = execFileSync("claude", ["-p", prompt, "--output-format", "text"], { cwd: root, encoding: "utf8", shell: process.platform === "win32", maxBuffer: 1 << 24 });
+	const notes = parseRewrite(output);
+	const date = /^## \S+ - (\S+)/m.exec(english.slice(english.search(headingPattern(version))))[1];
+	writeFileSync(join(root, "CHANGELOG.md"), insertSection(english, version, date, notes.en));
+	writeFileSync(join(root, "CHANGELOG.fr.md"), insertSection(french, version, date, notes.fr));
+}
+
+export function readReleases(text) {
+	return text.split("\n").map((line) => line.trim()).filter(Boolean).map((line) => JSON.parse(line));
+}
+
+export function latest(releases, channel) {
+	const candidates = releases.filter((release) => !release.draft && parseVersion(release.tag_name) && (channel === "beta" || !release.prerelease));
+	candidates.sort((left, right) => compareVersions(right.tag_name, left.tag_name));
+	return candidates[0] || null;
+}
+
+function asset(release, test) {
+	return (release.assets || []).find((candidate) => test(candidate.name)) || null;
+}
+
+export function installers(release) {
+	return {
+		setup: asset(release, (name) => name.endsWith("_x64-setup.exe")),
+		msi: asset(release, (name) => name.endsWith("_x64_en-US.msi"))
+	};
+}
+
+export async function feed(release, read) {
+	const setup = installers(release).setup;
+	const signature = setup && asset(release, (name) => name === setup.name + ".sig");
+	if (!setup || !signature) {
+		return null;
+	}
+	const platform = { signature: (await read(signature.browser_download_url)).trim(), url: setup.browser_download_url };
+	return {
+		version: release.tag_name.replace(/^v/, ""),
+		notes: plainItems((release.body || "").replace(/\r\n/g, "\n").split("<details>")[0]).join("\n") || "Claude Halo " + release.tag_name,
+		pub_date: release.published_at,
+		platforms: { "windows-x86_64": platform, "windows-x86_64-nsis": platform }
+	};
+}
+
+function fill(template, values) {
+	return template.replace(/\{(\w+)\}/g, (match, key) => key in values ? values[key] : match);
+}
+
+function escapeHtml(text) {
+	return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+export function page(template, language, stable, beta) {
+	const strings = LOCALES[language];
+	const t = (key, values) => escapeHtml(fill(strings[key], values || {}));
+	const files = stable ? installers(stable) : {};
+	const version = stable ? stable.tag_name.replace(/^v/, "") : "";
+	const values = {
+		lang: strings.lang,
+		root: language === "en" ? "" : "../",
+		canonical: PAGES + strings.path,
+		alternateEn: PAGES,
+		alternateFr: PAGES + "fr/",
+		title: t("title"),
+		description: t("description"),
+		tagline: t("tagline"),
+		lead: t("lead"),
+		download: t("download"),
+		downloadUrl: files.setup ? escapeHtml(files.setup.browser_download_url) : "https://github.com/" + REPOSITORY + "/releases",
+		details: t("details"),
+		meta: stable ? t("version", { version }) + (files.setup ? " · " + t("size", { size: (files.setup.size / 1048576).toLocaleString(language, { maximumFractionDigits: 1 }) }) : "") : t("none"),
+		msiLink: files.msi ? "<a href=\"" + escapeHtml(files.msi.browser_download_url) + "\">" + t("msi") + "</a>" : "",
+		notesUrl: stable ? escapeHtml(stable.html_url) : "https://github.com/" + REPOSITORY + "/releases",
+		notes: t("notes"),
+		releasesUrl: "https://github.com/" + REPOSITORY + "/releases",
+		releases: t("releases"),
+		sourceUrl: "https://github.com/" + REPOSITORY,
+		source: t("source"),
+		beta: beta && (!stable || compareVersions(beta.tag_name, stable.tag_name) > 0) ? "<p class=\"beta\">" + t("beta", { version: beta.tag_name.replace(/^v/, "") }) + " <a href=\"" + escapeHtml(beta.html_url) + "\">" + t("betaLink") + "</a></p>" : "",
+		unsignedTitle: t("unsignedTitle"),
+		unsigned: t("unsigned"),
+		requires: t("requires"),
+		soon: t("soon"),
+		other: t("other"),
+		otherPath: strings.otherPath,
+		otherLang: language === "en" ? "fr" : "en",
+		footer: t("footer")
+	};
+	return fill(template, values);
+}
+
+export async function site(root, releases, output, read) {
+	const stable = latest(releases, "stable");
+	const beta = latest(releases, "beta");
+	mkdirSync(join(output, "updates"), { recursive: true });
+	mkdirSync(join(output, "fr"), { recursive: true });
+	mkdirSync(join(output, "assets"), { recursive: true });
+	for (const [channel, release] of [["stable", stable], ["beta", beta]]) {
+		const entry = release && await feed(release, read);
+		if (entry) {
+			writeFileSync(join(output, "updates", channel + ".json"), JSON.stringify(entry, null, "\t"));
+		}
+	}
+	const template = readFileSync(join(root, "site", "index.html"), "utf8");
+	writeFileSync(join(output, "index.html"), page(template, "en", stable, beta));
+	writeFileSync(join(output, "fr", "index.html"), page(template, "fr", stable, beta));
+	for (const name of readdirSync(join(root, "site")).filter((name) => name !== "index.html")) {
+		copyFileSync(join(root, "site", name), join(output, "assets", name));
+	}
+	copyFileSync(join(root, "ui", "fonts", "InterVariable.ttf"), join(output, "assets", "InterVariable.ttf"));
+	copyFileSync(join(root, "app", "icons", "icon.png"), join(output, "assets", "icon.png"));
+	writeFileSync(join(output, ".nojekyll"), "");
+	return { stable: stable && stable.tag_name, beta: beta && beta.tag_name };
+}
+
+export function winget(release, sha256) {
+	const version = release.tag_name.replace(/^v/, "");
+	const setup = installers(release).setup;
+	const head = "PackageIdentifier: " + PACKAGE + "\nPackageVersion: " + version + "\n";
+	const tail = "ManifestVersion: 1.6.0\n";
+	const common = "Publisher: Claude Halo contributors\nPublisherUrl: https://github.com/Zeldown\nPublisherSupportUrl: https://github.com/" + REPOSITORY + "/issues\nPackageName: Claude Halo\nPackageUrl: " + PAGES + "\nLicense: MIT\nLicenseUrl: https://github.com/" + REPOSITORY + "/blob/main/LICENSE\nReleaseNotesUrl: " + release.html_url + "\n";
+	return {
+		[PACKAGE + ".yaml"]: head + "DefaultLocale: en-US\nManifestType: version\n" + tail,
+		[PACKAGE + ".installer.yaml"]: head + "InstallerLocale: en-US\nInstallerType: nullsoft\nScope: user\nUpgradeBehavior: install\nReleaseDate: " + release.published_at.slice(0, 10) + "\nInstallers:\n- Architecture: x64\n  InstallerUrl: " + setup.browser_download_url + "\n  InstallerSha256: " + sha256.toUpperCase() + "\nManifestType: installer\n" + tail,
+		[PACKAGE + ".locale.en-US.yaml"]: head + "PackageLocale: en-US\n" + common + "ShortDescription: " + LOCALES.en.tagline + "\nDescription: " + LOCALES.en.lead + "\nTags:\n- claude\n- claude-code\n- dynamic-island\n- launcher\n- ai\nManifestType: defaultLocale\n" + tail,
+		[PACKAGE + ".locale.fr-FR.yaml"]: head + "PackageLocale: fr-FR\n" + common + "ShortDescription: " + LOCALES.fr.tagline + "\nDescription: " + LOCALES.fr.lead + "\nManifestType: locale\n" + tail
+	};
+}
+
+async function readUrl(url) {
+	const response = await fetch(url, { redirect: "follow" });
+	if (!response.ok) {
+		throw new Error(url + ": HTTP " + response.status);
+	}
+	return Buffer.from(await response.arrayBuffer());
+}
+
+async function main(args) {
+	const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+	const command = args[0];
+	if (command === "version") {
+		console.log(readVersion(root));
+	} else if (command === "prepare") {
+		console.log(prepare(root, args[1], args[2] || new Date().toISOString().slice(0, 10)));
+	} else if (command === "rewrite") {
+		rewrite(root);
+		console.log("[Claude Halo] patchnote rewritten for " + readVersion(root) + ": review CHANGELOG.md and CHANGELOG.fr.md");
+	} else if (command === "notes") {
+		const version = args[1] || readVersion(root);
+		if (section(changelog(root, "en"), version) === null || section(changelog(root, "fr"), version) === null) {
+			throw new Error("Both changelogs need a section for " + version);
+		}
+		process.stdout.write(releaseNotes(changelog(root, "en"), changelog(root, "fr"), version));
+	} else if (command === "site") {
+		const result = await site(root, readReleases(readFileSync(args[1], "utf8")), resolve(args[2]), async (url) => (await readUrl(url)).toString("utf8"));
+		console.log("[Claude Halo] site built: stable " + (result.stable || "none") + ", beta " + (result.beta || "none"));
+	} else if (command === "winget") {
+		const release = readReleases(readFileSync(args[1], "utf8")).find((candidate) => candidate.tag_name === args[2]);
+		const sha256 = createHash("sha256").update(await readUrl(installers(release).setup.browser_download_url)).digest("hex");
+		const output = resolve(args[3]);
+		mkdirSync(output, { recursive: true });
+		for (const [name, text] of Object.entries(winget(release, sha256))) {
+			writeFileSync(join(output, name), text);
+		}
+		console.log("[Claude Halo] winget manifests written to " + output);
+	} else {
+		throw new Error("Usage: node tools/release.mjs version | prepare <patch|minor|major|beta|x.y.z> [date] | rewrite | notes [version] | site <releases.jsonl> <dir> | winget <releases.jsonl> <tag> <dir>");
+	}
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+	main(process.argv.slice(2)).catch((error) => {
+		console.error("[Claude Halo] " + error.message);
+		process.exit(1);
+	});
+}

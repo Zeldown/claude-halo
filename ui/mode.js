@@ -20,7 +20,8 @@
 		voice: { w: 460, h: 38, r: 19 },
 		voiceConfirm: { w: 540, h: 0, r: 28, bounce: true },
 		reading: { w: 460, h: 38, r: 19 },
-		readOffer: { w: 500, h: 0, r: 26, bounce: true }
+		readOffer: { w: 500, h: 0, r: 26, bounce: true },
+		news: { w: 460, h: 0, r: 26 }
 	};
 
 	const RANK = ["blocking", "problem", "question", "working", "done", "idle"];

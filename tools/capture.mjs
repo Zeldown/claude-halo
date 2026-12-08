@@ -220,6 +220,32 @@ if (mode === "stills") {
 		await film(1300);
 	}
 	console.log("frames", index);
+} else if (mode === "news-video") {
+	const frames = join(output, "frames");
+	rmSync(frames, { recursive: true, force: true });
+	mkdirSync(frames, { recursive: true });
+	let index = 0;
+	const film = async (duration) => {
+		const end = Date.now() + duration;
+		while (Date.now() < end) {
+			await evaluate("window.HaloIsland.advance(" + (1 / 30) + ")");
+			await shot(join(frames, String(index++).padStart(5, "0") + ".png"));
+		}
+	};
+	await open(page + "?state=news&nocaption" + language, 900, 420, 1);
+	await evaluate("document.body.classList.add('demo'); window.HaloDemo.show(window.HaloIsland, 'hidden'); window.HaloIsland.settle(); true");
+	await film(400);
+	await evaluate("window.HaloDemo.show(window.HaloIsland, 'news'); true");
+	await film(2200);
+	const point = JSON.parse(await evaluate("(() => { const box = document.querySelector('#island [data-action=newsDone]').getBoundingClientRect(); return JSON.stringify({ x: box.left + box.width / 2, y: box.top + box.height / 2 }); })()"));
+	await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: point.x, y: point.y });
+	await film(300);
+	await send("Input.dispatchMouseEvent", { type: "mousePressed", x: point.x, y: point.y, button: "left", clickCount: 1 });
+	await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: point.x, y: point.y, button: "left", clickCount: 1 });
+	await film(400);
+	await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 450, y: 400 });
+	await film(1500);
+	console.log("frames", index);
 } else if (mode === "remote-video") {
 	const frames = join(output, "frames");
 	rmSync(frames, { recursive: true, force: true });

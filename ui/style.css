@@ -164,6 +164,9 @@ body.demo.light #caption { color: rgba(0, 0, 0, 0.6); }
 .pill.voice.reading .mic { color: var(--accent); }
 .read-stop { width: 28px; height: 28px; flex: none; }
 .alert .mic { display: inline-flex; color: var(--accent); }
+.news-list { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.news-list li { position: relative; padding-left: 14px; font-size: 13px; line-height: 19px; color: var(--text); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.news-list li::before { content: ""; position: absolute; left: 2px; top: 8px; width: 4px; height: 4px; border-radius: 2px; background: var(--text-tertiary); }
 .field { width: 100%; height: 28px; padding: 0 10px; border-radius: 8px; border: none; background: var(--surface); color: var(--text); font-family: inherit; font-size: 12.5px; outline: none; }
 .field::placeholder { color: var(--text-tertiary); }
 .field:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }

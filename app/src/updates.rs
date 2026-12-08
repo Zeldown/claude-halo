@@ -19,6 +19,9 @@ const CHECK_EVERY: Duration = Duration::from_secs(6 * 3_600);
 const PROVEN_AFTER: Duration = Duration::from_secs(30);
 const BINARIES: [&str; 2] = ["claude-halo.exe", "claude-halo-voice.exe"];
 const CURRENT: &str = env!("CARGO_PKG_VERSION");
+const CHANGELOG_EN: &str = include_str!("../../CHANGELOG.md");
+const CHANGELOG_FR: &str = include_str!("../../CHANGELOG.fr.md");
+const RELEASES: &str = "https://github.com/Zeldown/claude-halo/releases/tag/v";
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -29,6 +32,15 @@ pub struct Status {
 	restored: Option<update::Restored>,
 	current: String,
 	managed: bool,
+	news: Option<News>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct News {
+	version: String,
+	en: Vec<String>,
+	fr: Vec<String>,
 }
 
 #[derive(Default)]
@@ -248,6 +260,13 @@ async fn check(app: AppHandle, download: bool) {
 	}
 }
 
+fn news() -> Option<News> {
+	let (health, show) = update::news(&read_health(), CURRENT);
+	write_health(&health);
+	let news = News { version: CURRENT.to_owned(), en: update::notes(CHANGELOG_EN, CURRENT), fr: update::notes(CHANGELOG_FR, CURRENT) };
+	(show && !news.en.is_empty()).then_some(news)
+}
+
 pub fn setup(app: &tauri::App) {
 	let health = read_health();
 	let status = Status {
@@ -255,6 +274,7 @@ pub fn setup(app: &tauri::App) {
 		current: CURRENT.to_owned(),
 		managed: managed(),
 		restored: health.restored.clone().filter(|restored| restored.to == CURRENT),
+		news: if managed() { news() } else { None },
 		..Status::default()
 	};
 	app.manage(Arc::new(Updates { status: Mutex::new(status), busy: AtomicBool::new(false) }));
@@ -303,4 +323,23 @@ pub fn update_dismiss_restored() {
 	let mut health = read_health();
 	health.restored = None;
 	write_health(&health);
+}
+
+#[tauri::command]
+pub fn update_news_done(app: AppHandle, open: bool) {
+	let mut health = read_health();
+	health.seen = Some(CURRENT.to_owned());
+	write_health(&health);
+	if open {
+		crate::native::open_url(&format!("{RELEASES}{CURRENT}"));
+	}
+	let updates = app.state::<Arc<Updates>>();
+	let status = {
+		let Ok(mut status) = updates.status.lock() else {
+			return;
+		};
+		status.news = None;
+		status.clone()
+	};
+	let _ = app.emit("halo://update", status);
 }

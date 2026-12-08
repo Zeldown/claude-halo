@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
 
 const root = resolve(process.argv[2] || ".");
-const states = (process.argv[3] || "idle,compact,multi,expanded,permission,ask,problem,done,limit-warning,plugin-alert,plugin-expanded,plugin-compact,settings,ask-follow,permission-follow").split(",");
+const states = (process.argv[3] || "idle,compact,multi,expanded,permission,ask,problem,done,limit-warning,plugin-alert,plugin-expanded,plugin-compact,settings,ask-follow,permission-follow,news").split(",");
 const page = pathToFileURL(join(root, "ui", "index.html")).href + "?live-demo";
 const profile = join(tmpdir(), "claude-halo-click-" + process.pid);
 const port = 9500 + (process.pid % 300);
@@ -22,6 +22,7 @@ window.__TAURI__ = {
 		if (command === "locale_info") return Promise.resolve({ language: "fr", setting: null, languages: [{ code: "en", name: "English" }, { code: "fr", name: "Français" }] });
 		if (command === "set_language") return Promise.resolve({ language: "fr", setting: (args || {}).language || null, languages: [{ code: "en", name: "English" }, { code: "fr", name: "Français" }] });
 		if (command === "focus_session") return Promise.resolve(false);
+		if (command === "update_status") return Promise.resolve(window.HaloDemo.updateStatus);
 		if (command === "settings_info" || command === "set_setting") { const info = window.HaloDemo.settings; if (args && args.key) info[args.key] = args.value; return Promise.resolve(JSON.parse(JSON.stringify(info))); }
 		return Promise.resolve(null);
 	} },
@@ -59,7 +60,7 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: STUB });
 await send("Emulation.setDeviceMetricsOverride", { width: 900, height: 640, deviceScaleFactor: 1, mobile: false });
 
 async function load(state) {
-	await send("Page.navigate", { url: page });
+	await send("Page.navigate", { url: page + "&state=" + state });
 	for (let i = 0; i < 100 && !(await evaluate("window.__ready === true")); i++) {
 		await sleep(50);
 	}

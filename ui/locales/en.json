@@ -776,5 +776,11 @@
 			"finish": "Finish",
 			"next": "Next"
 		}
+	},
+	"news": {
+		"title": "What's new",
+		"version": "Version {version}",
+		"ok": "Got it",
+		"all": "See all"
 	}
 }

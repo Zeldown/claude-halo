@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="{lang}">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>{title}</title>
+	<meta name="description" content="{description}">
+	<link rel="canonical" href="{canonical}">
+	<link rel="alternate" hreflang="en" href="{alternateEn}">
+	<link rel="alternate" hreflang="fr" href="{alternateFr}">
+	<link rel="icon" type="image/png" href="{root}assets/icon.png">
+	<link rel="stylesheet" href="{root}assets/site.css">
+</head>
+<body>
+	<main>
+		<img class="icon" src="{root}assets/icon.png" alt="" width="72" height="72">
+		<h1>Claude Halo</h1>
+		<p class="tagline">{tagline}</p>
+		<p class="lead">{lead}</p>
+		<a class="download" href="{downloadUrl}">
+			<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 2v8m0 0L4.5 6.5M8 10l3.5-3.5M3 13h10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+			<span>{download}</span>
+		</a>
+		<p class="meta">{details} · {meta}</p>
+		<nav class="links">
+			<a href="{notesUrl}">{notes}</a>
+			{msiLink}
+			<a href="{releasesUrl}">{releases}</a>
+			<a href="{sourceUrl}">{source}</a>
+		</nav>
+		{beta}
+		<section class="note">
+			<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 1.75 2.75 3.9v3.6c0 3.2 2.2 5.6 5.25 6.75 3.05-1.15 5.25-3.55 5.25-6.75V3.9L8 1.75Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
+			<div>
+				<h2>{unsignedTitle}</h2>
+				<p>{unsigned}</p>
+			</div>
+		</section>
+		<p class="small">{requires}</p>
+		<p class="small">{soon}</p>
+	</main>
+	<footer>
+		<span>{footer}</span>
+		<a href="{otherPath}" hreflang="{otherLang}">{other}</a>
+	</footer>
+</body>
+</html>

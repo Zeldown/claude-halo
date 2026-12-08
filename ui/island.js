@@ -98,6 +98,7 @@
 		back: () => "<svg class=\"icon\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M10 3.5 L5.5 8 L10 12.5\"/></svg>",
 		close: () => "<svg class=\"icon\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\"><path d=\"M4.5 4.5 L11.5 11.5 M11.5 4.5 L4.5 11.5\"/></svg>",
 		gauge: (small) => "<svg class=\"icon" + (small ? " small" : "") + "\" viewBox=\"0 0 16 16\"><path d=\"M2.6 11.5 A5.75 5.75 0 1 1 13.4 11.5\" fill=\"none\" stroke=\"#F2B84B\" stroke-width=\"1.5\" stroke-linecap=\"round\"/><path d=\"M8 9.2 L11 6.2\" stroke=\"#F2B84B\" stroke-width=\"1.5\" stroke-linecap=\"round\"/><circle cx=\"8\" cy=\"9.4\" r=\"1.1\" fill=\"#F2B84B\"/></svg>",
+		update: () => "<svg class=\"icon\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"8\" cy=\"8\" r=\"6.25\"/><path d=\"M8 11 V5.2 M5.6 7.4 L8 5 L10.4 7.4\"/></svg>",
 		pause: (small) => "<svg class=\"icon" + (small ? " small" : "") + "\" viewBox=\"0 0 16 16\"><circle cx=\"8\" cy=\"8\" r=\"6.25\" fill=\"none\" stroke=\"#6B7079\" stroke-width=\"1.5\"/><path d=\"M6.5 6 V10 M9.5 6 V10\" stroke=\"#6B7079\" stroke-width=\"1.5\" stroke-linecap=\"round\"/></svg>"
 	};
 
@@ -409,6 +410,20 @@
 	function renderReadOffer() {
 		const minutes = Math.max(1, Math.round(ui.read.seconds / 60));
 		return "<div class=\"alert\"><div class=\"row head\"><span class=\"mic\">" + ICONS.speaker() + "</span><span class=\"label\">" + escape(t("read.longTitle")) + "</span><span class=\"meta dim\">· " + escape(t("read.minutes", { count: minutes })) + "</span></div><div class=\"question\">" + escape(t("read.longQuestion")) + "</div><div class=\"row actions\"><button class=\"btn ghost\" data-read-choice=\"cancel\">" + escape(t("read.cancel")) + "</button><span class=\"grow\"></span><button class=\"btn\" data-read-choice=\"all\">" + escape(t("read.all")) + "</button><button class=\"btn primary\" data-read-choice=\"summary\">" + escape(t("read.summary")) + "</button></div></div>";
+	}
+
+	function newsItems() {
+		const news = updateStatus && updateStatus.news;
+		if (!news) {
+			return [];
+		}
+		return (news[tr.language] && news[tr.language].length ? news[tr.language] : news.en) || [];
+	}
+
+	function renderNews() {
+		const items = newsItems();
+		const list = items.slice(0, 4).map((item) => "<li>" + escape(item) + "</li>").join("");
+		return "<div class=\"alert news\"><div class=\"row head\"><span class=\"mic\">" + ICONS.update() + "</span><span class=\"label\">" + escape(t("news.title")) + "</span><span class=\"meta dim\">· " + escape(t("news.version", { version: updateStatus.news.version })) + "</span></div><ul class=\"news-list\">" + list + "</ul><div class=\"row actions\"><span class=\"grow\"></span><button class=\"btn\" data-action=\"newsDone\">" + escape(t("news.ok")) + "</button><button class=\"btn primary\" data-action=\"newsOpen\">" + escape(t("news.all")) + "</button></div></div>";
 	}
 
 	function readEvent(update) {
@@ -1174,7 +1189,7 @@
 		return html + "</div></div>";
 	}
 
-	const RENDERERS = { compact: renderCompact, multi: renderMulti, done: renderDone, expanded: renderExpanded, permission: renderPermission, ask: renderAsk, notice: renderNotice, problem: renderProblem, game: renderGame, pluginAlert: renderPluginAlert, pluginNotice: renderPluginNotice, settings: renderSettings, voice: renderVoice, voiceConfirm: renderVoiceConfirm, reading: renderReading, readOffer: renderReadOffer, mini: renderMini, gamePrompt: renderGamePrompt, claude: renderClaude };
+	const RENDERERS = { compact: renderCompact, multi: renderMulti, done: renderDone, expanded: renderExpanded, permission: renderPermission, ask: renderAsk, notice: renderNotice, problem: renderProblem, game: renderGame, pluginAlert: renderPluginAlert, pluginNotice: renderPluginNotice, settings: renderSettings, voice: renderVoice, voiceConfirm: renderVoiceConfirm, reading: renderReading, readOffer: renderReadOffer, mini: renderMini, gamePrompt: renderGamePrompt, claude: renderClaude, news: renderNews };
 
 	function createLayer(current) {
 		const element = document.createElement("div");
@@ -1592,6 +1607,9 @@
 			});
 			return retract(deriveMode(snapshot, quiet));
 		}
+		if (ui.surface === "island" && !ui.pinned && newsItems().length && retract(deriveMode(snapshot, Object.assign({}, ui, { hover: false }))).name === "idle") {
+			return { name: "news" };
+		}
 		return retract(deriveMode(snapshot, ui));
 	}
 
@@ -1858,6 +1876,12 @@
 		}
 		if (action === "welcome") {
 			invoke("welcome_open");
+			return;
+		}
+		if (action === "newsDone" || action === "newsOpen") {
+			invoke("update_news_done", { open: action === "newsOpen" });
+			updateStatus = Object.assign({}, updateStatus, { news: null });
+			refresh();
 			return;
 		}
 		if (action === "updateCheck" || action === "updateInstall") {

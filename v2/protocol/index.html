@@ -720,6 +720,12 @@
 <td><code>{ code, stdout, stderr }</code></td>
 </tr>
 <tr>
+<td><code>host.open</code></td>
+<td>request</td>
+<td><code>{ url }</code></td>
+<td><code>{}</code>: opens an <code>http</code> or <code>https</code> address in the default browser</td>
+</tr>
+<tr>
 <td><code>host.store.get</code></td>
 <td>request</td>
 <td><code>{ key }</code></td>
@@ -752,6 +758,7 @@
 </tbody>
 </table>
 <p>Secrets (tokens, passwords) are kept in the system keychain (Windows Credential Manager), never in a file: a key is 1 to 64 characters among letters, digits, <code>-</code>, <code>_</code> and <code>.</code>, a value at most 4 KB. They are deleted with the plugin.</p>
+<p><code>host.exec</code> looks the command up on the <code>PATH</code> like a shell does on Windows, so a <code>.cmd</code> or <code>.bat</code> command works as well as an <code>.exe</code>. <code>host.exec</code> and <code>host.http</code> run in the background: a slow call never holds the plugin's other messages, and a plugin may have 4 of them in flight (Halo answers <code>busy</code> to a fifth). <code>host.open</code> is only accepted within 30 seconds after the user acted on the plugin (a command, a view action, an island button, a search result), once per action.</p>
 <p>At most 20 messages per second. Bodies, files and outputs are limited to 1 MB, text only. A refused call returns the error <code>-32001</code> (permission denied); a malformed one <code>-32602</code>; an unknown method <code>-32601</code>; a failed one <code>-32002</code>.</p>
 <h2 id="items">Items<a class="headerlink" href="#items" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><span class="p">{</span>

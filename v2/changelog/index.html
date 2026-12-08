@@ -595,6 +595,7 @@
 <p>Within an API version, Halo only adds optional fields and methods. A removal only comes with a new API number, and Halo keeps loading the older versions.</p>
 <h2 id="api-v2">API v2<a class="headerlink" href="#api-v2" title="Permanent link">&para;</a></h2>
 <ul>
+<li><strong>Host</strong>: <code>host.open</code>; <code>host.exec</code> finds <code>.cmd</code> and <code>.bat</code> commands; slow <code>host.exec</code> and <code>host.http</code> calls no longer hold the plugin's other messages.</li>
 <li><strong>Tools for Claude</strong>: <code>contributes.tools</code>, <code>tools.call</code>.</li>
 <li><strong>Secrets</strong>: <code>host.secret.get</code>, <code>host.secret.set</code>, <code>host.secret.delete</code>, kept in the system keychain.</li>
 <li><strong>Distribution</strong>: signed <code>.haloplugin</code> packages, pinned author keys, registries, automatic updates that ask for nothing more.</li>

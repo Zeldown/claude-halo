@@ -128,8 +128,11 @@ pub fn hook(wait_flag: bool) -> i32 {
 		(true, false) => Some("noWaitHook"),
 		(true, true) => skip_reason(&payload),
 	};
+	let mut payload = payload;
+	if let Some(object) = payload.as_object_mut() {
+		object.insert("halo_remote".to_owned(), Value::Bool(std::env::var("CLAUDE_CODE_BRIDGE_SESSION_ID").is_ok_and(|value| !value.is_empty())));
+	}
 	if !decides || skip.is_some() {
-		let mut payload = payload;
 		if let (Some(reason), Some(object)) = (skip, payload.as_object_mut()) {
 			object.insert("halo_skip".to_owned(), Value::String(reason.to_owned()));
 		}

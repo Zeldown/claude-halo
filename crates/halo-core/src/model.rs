@@ -163,6 +163,7 @@ pub struct Session {
 	pub pid: Option<u32>,
 	pub entrypoint: Option<String>,
 	pub permission_mode: Option<String>,
+	pub remote: bool,
 	pub account_uuid: Option<String>,
 	pub model: Option<String>,
 	pub context_percent: Option<f64>,
@@ -234,6 +235,7 @@ impl Session {
 			pid: None,
 			entrypoint: None,
 			permission_mode: None,
+			remote: false,
 			account_uuid: None,
 			model: None,
 			context_percent: None,
@@ -395,6 +397,9 @@ impl Model {
 		}
 		if let Some(mode) = &input.permission_mode {
 			session.permission_mode = Some(mode.clone());
+		}
+		if let Some(remote) = input.remote {
+			session.remote = remote;
 		}
 		if let Some(title) = &input.session_title {
 			session.name = Some(title.clone());

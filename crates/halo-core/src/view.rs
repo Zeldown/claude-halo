@@ -48,6 +48,7 @@ pub struct SessionView {
 	pub active_agents: usize,
 	pub pid: Option<u32>,
 	pub wsl: Option<String>,
+	pub remote: bool,
 	pub interrupted: bool,
 	pub ended: bool,
 }
@@ -199,6 +200,7 @@ pub fn snapshot(model: &Model, now: i64) -> Snapshot {
 				pid: session.pid,
 				wsl: crate::install::wsl_distro(&session.config_dir).map(str::to_owned),
 				interrupted: matches!(session.activity, Activity::Interrupted { .. }),
+				remote: session.remote,
 				ended: session.ended.is_some(),
 			}
 		})

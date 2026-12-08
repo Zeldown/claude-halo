@@ -9,6 +9,8 @@ pub struct HookInput {
 	pub transcript_path: Option<String>,
 	pub cwd: Option<String>,
 	pub permission_mode: Option<String>,
+	#[serde(default, rename = "halo_remote")]
+	pub remote: Option<bool>,
 	pub agent_id: Option<String>,
 	pub agent_type: Option<String>,
 	pub agent_transcript_path: Option<String>,

@@ -13,7 +13,7 @@ const chrome = spawn("C:/Program Files/Google/Chrome/Application/chrome.exe", [
 	"--headless=new", "--remote-debugging-port=" + port, "--user-data-dir=" + profile, "--allow-file-access-from-files", "--no-first-run", "about:blank"
 ], { windowsHide: true, stdio: "ignore" });
 
-const STUB = `
+const STUB = `if (location.pathname.endsWith("index.html")) {
 window.__invokes = [];
 window.__listeners = {};
 window.__TAURI__ = {
@@ -27,7 +27,8 @@ window.__TAURI__ = {
 		return Promise.resolve(null);
 	} },
 	event: { listen: (name, callback) => { window.__listeners[name] = callback; return Promise.resolve(() => {}); } }
-};`;
+};
+}`;
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 let target;
@@ -108,7 +109,29 @@ for (const state of states) {
 		console.log(state.padEnd(16), (before !== after || shaking || invokes !== "[]" ? "ok  " : "DEAD"), item.label, shaking ? "(shake)" : "", invokes !== "[]" ? invokes : "");
 	}
 }
-console.log("[Claude Halo] clicks tested: " + clicks + ", dead clicks: " + failures.length);
+const CLICKABLE = "[data-index], [data-action-index], [data-back], [data-copy-command], [data-decide], [data-effort-index], [data-folder-index], [data-follow], [data-mode-index], [data-model-index], [data-notice], [data-panel], [data-picker], [data-primary], [data-promote], [data-remote-toggle], [data-stop], [data-task-copy], [data-task-terminal], [data-terminal], button";
+const launcher = pathToFileURL(join(root, "ui", "launcher.html")).href;
+await send("Page.navigate", { url: launcher });
+await sleep(800);
+const launcherStates = (await evaluate("Object.keys(window.HaloLauncherDemo.STATES)")) || [];
+let launcherElements = 0;
+for (const state of launcherStates) {
+	await send("Page.navigate", { url: launcher + "?state=" + state });
+	for (let i = 0; i < 100 && !(await evaluate("window.__ready === true")); i++) {
+		await sleep(50);
+	}
+	await sleep(300);
+	const found = JSON.parse(await evaluate(`JSON.stringify([...document.querySelectorAll(${JSON.stringify(CLICKABLE)})].filter((element) => element.getBoundingClientRect().width > 0 && getComputedStyle(element).visibility !== 'hidden' && !element.disabled).map((element) => [getComputedStyle(element).cursor, (element.className || element.tagName) + ' ' + element.textContent.trim().slice(0, 30)]))`));
+	launcherElements += found.length;
+	for (const [cursor, label] of found.filter(([cursor]) => cursor !== "pointer")) {
+		failures.push("launcher " + state + " → clickable without pointer: " + label);
+		console.log(("bar " + state).padEnd(16), "NO CURSOR", cursor, label);
+	}
+}
+console.log("[Claude Halo] clicks tested: " + clicks + ", bar elements checked: " + launcherElements + ", problems: " + failures.length);
+if (failures.length) {
+	process.exitCode = 1;
+}
 socket.close();
 chrome.kill();
 await sleep(500);

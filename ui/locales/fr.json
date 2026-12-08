@@ -428,6 +428,11 @@
 			"acceptEdits": "Accepter les modifs",
 			"plan": "Plan",
 			"auto": "Auto"
+		},
+		"feedback": {
+			"copied": "Copié",
+			"copyFailed": "Impossible de copier : réessaie.",
+			"failed": "Action impossible : vérifie que le dossier existe toujours."
 		}
 	},
 	"claudeCode": {

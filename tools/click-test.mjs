@@ -67,7 +67,7 @@ async function load(state) {
 	await sleep(900);
 }
 
-const signature = `JSON.stringify([document.getElementById('island').innerHTML.replace(/style="[^"]*"/g, ''), window.__invokes.length, document.querySelectorAll('.shake').length, window.HaloIsland.state().mode])`;
+const signature = `JSON.stringify([document.getElementById('island').innerHTML.replace(/style="[^"]*"/g, ''), window.__invokes.length, document.querySelectorAll('.motion-shaking').length, window.HaloIsland.state().mode])`;
 const targets = `JSON.stringify([...document.querySelectorAll('#island *')].filter((element) => {
 	const style = getComputedStyle(element);
 	const box = element.getBoundingClientRect();
@@ -96,7 +96,7 @@ for (const state of states) {
 		await send("Input.dispatchMouseEvent", { type: "mousePressed", x: item.x, y: item.y, button: "left", clickCount: 1 });
 		await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: item.x, y: item.y, button: "left", clickCount: 1 });
 		await sleep(80);
-		const shaking = await evaluate("document.querySelectorAll('.shake').length");
+		const shaking = await evaluate("document.querySelectorAll('.motion-shaking').length");
 		await sleep(500);
 		const after = await evaluate(signature);
 		const invokes = await evaluate("JSON.stringify(window.__invokes.filter((entry) => !entry.startsWith('locale_info') && !entry.startsWith('plugin_locales') && !entry.startsWith('ready') && !entry.startsWith('shape')))");

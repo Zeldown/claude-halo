@@ -360,7 +360,7 @@
 			parts.push(since(session.since, "duration", "meta dim keep"));
 			middle = parts.join("");
 		}
-		return "<div class=\"row pill\" data-toggle>" + sessionIcon(session) + "<span class=\"title grow\">" + escape(titleOf(session)) + "</span>" + middle + "</div>";
+		return "<div class=\"row pill\" data-toggle>" + sessionIcon(session) + "<span class=\"title grow\" title=\"" + escape(titleOf(session)) + "\">" + escape(titleOf(session)) + "</span>" + middle + "</div>";
 	}
 
 	function renderMulti(current) {
@@ -503,7 +503,7 @@
 			const origin = ORIGINS[session.origin] ? t(ORIGINS[session.origin]) : session.origin;
 			const where = [session.project, session.branch, session.wsl ? t("origin.wsl", { distro: session.wsl }) : origin, session.account].filter(Boolean).join(" · ");
 			const second = session.urgency === "problem" && session.problem.message ? session.problem.message : where;
-			return "<div class=\"session" + (faded ? " faded" : "") + "\" data-row data-session=\"" + escape(session.id) + "\"><div class=\"row line1\">" + sessionIcon(session) + "<span class=\"title grow\">" + escape(titleOf(session)) + "</span>" + statusMeta(session) + time + "</div><div class=\"row line2\"><span class=\"meta dim\">" + escape(second) + "</span></div>" + renderAgents(session) + "</div>";
+			return "<div class=\"session" + (faded ? " faded" : "") + "\" data-row data-session=\"" + escape(session.id) + "\"><div class=\"row line1\">" + sessionIcon(session) + "<span class=\"title grow\" title=\"" + escape(titleOf(session)) + "\">" + escape(titleOf(session)) + "</span>" + statusMeta(session) + time + "</div><div class=\"row line2\"><span class=\"meta dim\" title=\"" + escape(second) + "\">" + escape(second) + "</span></div>" + renderAgents(session) + "</div>";
 		}).join("");
 		rows += renderPluginSection();
 		if (sessions.length > shown.length) {
@@ -528,7 +528,7 @@
 
 	function alertHead(icon, label, session, blocking) {
 		const origin = blocking.agentId ? " · " + t("island.subagent") : "";
-		return "<div class=\"row head\">" + icon + "<span class=\"label\" style=\"color: var(--amber);\">" + escape(label) + "</span><span class=\"meta dim\">· " + escape(titleOf(session) + origin) + "</span><span class=\"grow\"></span>" + since(blocking.at, "relative") + "</div>";
+		return "<div class=\"row head\">" + icon + "<span class=\"label\" style=\"color: var(--amber);\">" + escape(label) + "</span><span class=\"meta dim\" title=\"" + escape(titleOf(session) + origin) + "\">· " + escape(titleOf(session) + origin) + "</span><span class=\"grow\"></span>" + since(blocking.at, "relative") + "</div>";
 	}
 
 	function followOnlyActions(blocking) {
@@ -700,7 +700,7 @@
 		}
 		const color = alert.kind === "quotaHigh" ? "var(--amber)" : "var(--red)";
 		const title = usage ? limitTitle(alert) : problemTitle(alert.kind);
-		return "<div class=\"alert\"><div class=\"row\" style=\"gap: 12px;\">" + (alert.kind === "quotaHigh" ? ICONS.gauge() : ICONS.warn()) + "<div class=\"grow\"><div class=\"title\" style=\"color: " + color + ";\">" + escape(title) + "</div><div class=\"meta\" style=\"margin-top: 3px;\">" + parts.join(" · ") + "</div></div><button class=\"btn\" data-action=\"details\">" + escape(t("button.details")) + "</button></div></div>";
+		return "<div class=\"alert\"><div class=\"row\" style=\"gap: 12px;\">" + (alert.kind === "quotaHigh" ? ICONS.gauge() : ICONS.warn()) + "<div class=\"grow\"><div class=\"title\" style=\"color: " + color + ";\">" + escape(title) + "</div><div class=\"meta\" style=\"margin-top: 3px;\" title=\"" + escape(parts.join(" · ").replace(/<[^>]*>/g, "")) + "\">" + parts.join(" · ") + "</div></div><button class=\"btn\" data-action=\"details\">" + escape(t("button.details")) + "</button></div></div>";
 	}
 
 	function answerChoices(blocking) {
@@ -998,6 +998,12 @@
 
 	function render() {
 		const active = layers.find((layer) => layer.opacity.target === 1);
+		if (active && SIZES[active.name].h === 0) {
+			const tall = measure(active);
+			if (Math.abs(tall - height.target) > 0.5) {
+				height.target = tall;
+			}
+		}
 		if (active && SIZES[active.name].w === 0) {
 			const wanted = Math.max(height.target, measureWidth(active));
 			if (Math.abs(wanted - width.target) > 0.5) {
@@ -1374,10 +1380,7 @@
 	});
 
 	function shake(element) {
-		element.classList.remove("shake");
-		void element.offsetWidth;
-		element.classList.add("shake");
-		setTimeout(() => element.classList.remove("shake"), 400);
+		window.HaloMotion.shake(element);
 	}
 
 	function focusSession(sessionId, element) {
@@ -1486,6 +1489,10 @@
 		if (!blocking) {
 			return;
 		}
+		const layer = layers.find((entry) => entry.opacity.target === 1);
+		const scope = layer ? layer.element : island;
+		const chosen = action === "answer" ? scope.querySelector("[data-action=answer]") : scope.querySelector("[data-action=" + action + "]");
+		const others = [...scope.querySelectorAll(".actions .btn, .option")].filter((element) => element !== chosen && !(action === "answer" && element.classList.contains("selected")));
 		if (action === "answer") {
 			const question = blocking.toolInput.questions[0];
 			const labels = (ui.selections[blocking.id] || []).map((index) => question.options[index].label);
@@ -1493,8 +1500,10 @@
 		} else {
 			invoke("answer", { blockingId: blocking.id, decision: action, answers: null });
 		}
-		ui.dismissed.push(blocking.id);
-		refresh();
+		window.HaloMotion.confirm(chosen, others).then(() => {
+			ui.dismissed.push(blocking.id);
+			refresh();
+		});
 	}
 
 	window.HaloIsland = {

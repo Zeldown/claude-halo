@@ -428,6 +428,11 @@
 			"acceptEdits": "Accept edits",
 			"plan": "Plan",
 			"auto": "Auto"
+		},
+		"feedback": {
+			"copied": "Copied",
+			"copyFailed": "Could not copy: try again.",
+			"failed": "Could not do that: check that the folder still exists."
 		}
 	},
 	"claudeCode": {

@@ -129,6 +129,87 @@ if (mode === "stills") {
 	}
 	writeFileSync(join(output, "geometry.json"), JSON.stringify(geometry));
 	console.log("frames", index);
+} else if (mode === "bar-video") {
+	const frames = join(output, "frames");
+	rmSync(frames, { recursive: true, force: true });
+	mkdirSync(frames, { recursive: true });
+	await open(pathToFileURL(join(root, "ui", "launcher.html")).href + "?state=blank" + language, 900, 640, 1);
+	let index = 0;
+	const film = async (duration) => {
+		const end = Date.now() + duration;
+		while (Date.now() < end) {
+			await shot(join(frames, String(index++).padStart(5, "0") + ".png"));
+		}
+	};
+	const key = (key, ctrl) => evaluate("document.dispatchEvent(new KeyboardEvent('keydown', { key: '" + key + "', ctrlKey: " + Boolean(ctrl) + ", bubbles: true })); true");
+	const typeText = async (text) => {
+		for (const character of text) {
+			await evaluate("(() => { const input = document.getElementById('query'); input.value += " + JSON.stringify(character) + "; input.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
+			await film(70);
+		}
+	};
+	await evaluate("window.HaloLauncher.load(window.HaloLauncherDemo.STATES.open.data); window.HaloLauncher.reveal(); true");
+	await film(600);
+	await key("ArrowDown");
+	await film(250);
+	await key("ArrowDown");
+	await film(250);
+	await key("k", true);
+	await film(700);
+	await key("Escape");
+	await film(400);
+	await typeText("undo the last commit");
+	await film(500);
+	await key("m", true);
+	await film(700);
+	await key("ArrowDown");
+	await film(250);
+	await key("ArrowRight");
+	await film(250);
+	await key("ArrowRight");
+	await film(250);
+	await key("Enter");
+	await film(500);
+	await evaluate("window.HaloLauncher.simulate('How do I undo the last commit without losing my changes?', window.HaloLauncherDemo.STATES.answered.answer.events, { model: 'opus', effort: 'high' }); true");
+	await film(1400);
+	await key("p", true);
+	await film(900);
+	await key("Escape");
+	await film(400);
+	await key("Escape");
+	await film(700);
+	console.log("frames", index);
+} else if (mode === "confirm-video") {
+	const frames = join(output, "frames");
+	rmSync(frames, { recursive: true, force: true });
+	mkdirSync(frames, { recursive: true });
+	let index = 0;
+	const film = async (duration) => {
+		const end = Date.now() + duration;
+		while (Date.now() < end) {
+			await evaluate("window.HaloIsland.advance(" + (1 / 30) + ")");
+			await shot(join(frames, String(index++).padStart(5, "0") + ".png"));
+		}
+	};
+	const clickOn = async (selector) => {
+		const point = JSON.parse(await evaluate("(() => { const box = document.querySelector(" + JSON.stringify(selector) + ").getBoundingClientRect(); return JSON.stringify({ x: box.left + box.width / 2, y: box.top + box.height / 2 }); })()"));
+		await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: point.x, y: point.y });
+		await film(200);
+		await send("Input.dispatchMouseEvent", { type: "mousePressed", x: point.x, y: point.y, button: "left", clickCount: 1 });
+		await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: point.x, y: point.y, button: "left", clickCount: 1 });
+	};
+	for (const [state, selector] of [["permission", "#island [data-action=allow]"], ["ask", "#island [data-option]"]]) {
+		await open(page + "?state=" + state + "&nocaption" + language, 900, 420, 1);
+		await evaluate("document.body.classList.add('demo'); true");
+		await film(500);
+		await clickOn(selector);
+		if (state === "ask") {
+			await film(300);
+			await clickOn("#island [data-action=answer]");
+		}
+		await film(1300);
+	}
+	console.log("frames", index);
 } else if (mode === "calm") {
 	const frames = join(output, "frames");
 	rmSync(frames, { recursive: true, force: true });

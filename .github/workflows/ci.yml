@@ -21,6 +21,8 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Interface and locale checks
         run: node --test tests-ui/mode.test.js tests-ui/i18n.test.js
+      - name: Layout, contrast and text fit on every screen
+        run: node tools/check-layout.mjs . captures/layout
       - name: Every clickable element does something
         run: node tools/click-test.mjs .
       - name: Spinner phase

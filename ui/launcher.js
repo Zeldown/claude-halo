@@ -195,9 +195,9 @@
 		const selected = index === state.selected;
 		let html = "<div class=\"row" + (selected ? " selected" : "") + "\" role=\"option\" aria-selected=\"" + selected + "\" data-index=\"" + index + "\">";
 		html += item.keycol ? "<span class=\"keycol\">" + keys(item.keycol) + "</span>" : "<span class=\"ricon\">" + item.icon + "</span>";
-		html += "<span class=\"rtitle\">" + highlight(item.title, query) + "</span>";
+		html += "<span class=\"rtitle\" title=\"" + escape(item.title) + "\">" + highlight(item.title, query) + "</span>";
 		if (item.sub) {
-			html += "<span class=\"rsub\">" + highlight(item.sub, query) + "</span>";
+			html += "<span class=\"rsub\" title=\"" + escape(item.sub) + "\">" + highlight(item.sub, query) + "</span>";
 		}
 		html += "<span class=\"rspace\"></span>";
 		if (item.meta) {
@@ -241,7 +241,7 @@
 		if (data.limit !== null && data.limit !== undefined && data.limit >= 80) {
 			html += "<div class=\"head warn\">" + escape(t("bar.model.limit", { percent: Math.round(data.limit), time: data.limitResets ? tr.time(data.limitResets) : "—" })) + "</div>";
 		}
-		html += "<div class=\"list\">" + [{ value: null, displayName: t("bar.model.default"), description: t("bar.model.defaultHint") }].concat(models.filter((entry) => entry.value !== "default")).map((entry, index) => "<div class=\"row" + (index === state.pickerModel ? " selected" : "") + "\" data-model-index=\"" + index + "\"><span class=\"rtitle\">" + escape(entry.displayName) + "</span><span class=\"rsub\">" + escape(entry.description || "") + "</span></div>").join("") + "</div>";
+		html += "<div class=\"list\">" + [{ value: null, displayName: t("bar.model.default"), description: t("bar.model.defaultHint") }].concat(models.filter((entry) => entry.value !== "default")).map((entry, index) => "<div class=\"row" + (index === state.pickerModel ? " selected" : "") + "\" data-model-index=\"" + index + "\"><span class=\"rtitle\">" + escape(entry.displayName) + "</span><span class=\"rsub\" title=\"" + escape(entry.description || "") + "\">" + escape(entry.description || "") + "</span></div>").join("") + "</div>";
 		if (efforts.length && state.pickerModel > 0) {
 			html += "<div class=\"efforts\">" + [null].concat(efforts).map((level, index) => "<button class=\"" + (index === state.pickerEffort ? "on" : "") + "\" data-effort-index=\"" + index + "\">" + escape(level ? t(EFFORTS[level]) : t("bar.model.effortDefault")) + "</button>").join("") + "</div>";
 		}
@@ -316,6 +316,7 @@
 		if (stuck) {
 			content.scrollTop = content.scrollHeight;
 		}
+		afterRender();
 	}
 
 	function showAnswer() {
@@ -378,7 +379,7 @@
 	function promotionHtml() {
 		const folders = data.projects || [];
 		let html = "<div class=\"overlay promotion\" role=\"dialog\"><div class=\"head\">" + escape(t("bar.promote.title")) + "</div><div class=\"list\">";
-		html += folders.length ? folders.slice(0, 6).map((path, index) => "<div class=\"row" + (index === state.promotion.folder ? " selected" : "") + "\" data-folder-index=\"" + index + "\"><span class=\"ricon\">" + ICONS.folder() + "</span><span class=\"rtitle\">" + escape(folderName(path)) + "</span><span class=\"rsub\">" + escape(path) + "</span></div>").join("") : "<div class=\"empty-line\">" + escape(t("bar.promote.noFolder")) + "</div>";
+		html += folders.length ? folders.slice(0, 6).map((path, index) => "<div class=\"row" + (index === state.promotion.folder ? " selected" : "") + "\" data-folder-index=\"" + index + "\"><span class=\"ricon\">" + ICONS.folder() + "</span><span class=\"rtitle\">" + escape(folderName(path)) + "</span><span class=\"rsub\" title=\"" + escape(path) + "\">" + escape(path) + "</span></div>").join("") : "<div class=\"empty-line\">" + escape(t("bar.promote.noFolder")) + "</div>";
 		const terminal = (data.terminals || [])[state.promotion.terminal];
 		html += "</div><div class=\"terminal-row\"><span class=\"label\">" + escape(t("bar.promote.terminal")) + "</span><button class=\"chip\" data-terminal>" + ICONS.terminal() + "<span>" + escape(terminal ? terminal.name : t("bar.promote.noTerminal")) + "</span>" + keys([t("bar.key.tab")]) + "</button><span class=\"grow\"></span><button class=\"chip\" data-copy-command>" + ICONS.copy() + "<span>" + escape(t("bar.promote.copy")) + "</span></button></div><div class=\"efforts\">" + MODES.map(([mode, label], index) => "<button class=\"" + (index === state.promotion.mode ? "on" : "") + "\" data-mode-index=\"" + index + "\">" + escape(t(label)) + "</button>").join("") + "</div>";
 		return html + "<div class=\"hint\">" + keys(["↑", "↓"]) + "<span>" + escape(t("bar.promote.folder")) + "</span>" + keys(["←", "→"]) + "<span>" + escape(t("bar.promote.mode")) + "</span>" + keys(["↵"]) + "<span>" + escape(t("bar.promote.open")) + "</span></div></div>";
@@ -543,6 +544,7 @@
 			selectedRow.scrollIntoView({ block: "nearest" });
 			input.setAttribute("aria-activedescendant", "");
 		}
+		afterRender();
 	}
 
 	function currentItem() {
@@ -594,22 +596,80 @@
 		invoke("launcher_run", { action, target: target || null, folder: folder || null }).then((done) => {
 			if (done === false) {
 				shake();
+				toast(t("bar.feedback.failed"), "error");
 			}
 		});
 	}
 
 	function copy(text) {
-		if (navigator.clipboard) {
-			navigator.clipboard.writeText(text).then(close, shake);
+		if (!navigator.clipboard) {
+			shake();
+			return;
 		}
+		navigator.clipboard.writeText(text).then(() => toast(t("bar.feedback.copied"), "success"), () => toast(t("bar.feedback.copyFailed"), "error"));
 	}
 
+	const { MOTION } = window.HaloMotion;
+	const animate = (element, frames, duration, easing) => window.HaloMotion.play(element, frames, duration, easing);
+	let shown = { overlay: null, view: null, toast: null, items: null, glide: null };
+
 	function shake() {
-		bar.animate([{ transform: "translateX(0)" }, { transform: "translateX(-6px)" }, { transform: "translateX(5px)" }, { transform: "translateX(-3px)" }, { transform: "translateX(0)" }], { duration: 280, easing: "ease-out" });
+		window.HaloMotion.shake(bar);
+	}
+
+	function toast(text, tone) {
+		const existing = bar.querySelector(".toast");
+		if (existing) {
+			existing.remove();
+		}
+		const element = document.createElement("div");
+		element.className = "toast" + (tone ? " " + tone : "");
+		element.setAttribute("role", "status");
+		element.textContent = text;
+		bar.appendChild(element);
+		animate(element, [{ opacity: 0, transform: "translate(-50%, 6px)" }, { opacity: 1, transform: "translate(-50%, 0)" }], MOTION.base);
+		clearTimeout(shown.toast);
+		shown.toast = setTimeout(() => {
+			const fade = animate(element, [{ opacity: 1 }, { opacity: 0 }], MOTION.quick, MOTION.exit);
+			if (fade) {
+				fade.onfinish = () => element.remove();
+			} else {
+				element.remove();
+			}
+		}, 1600);
+	}
+
+	function afterRender() {
+		const overlay = bar.querySelector(".overlay");
+		const key = overlay ? overlay.className : null;
+		if (overlay && key !== shown.overlay) {
+			window.HaloMotion.appear(overlay);
+		}
+		shown.overlay = key;
+		const list = bar.querySelector(".content .list");
+		const rows = list ? [...list.querySelectorAll(":scope > .row")] : [];
+		const items = rows.map((row) => row.textContent).join("|");
+		if (items !== shown.items) {
+			window.HaloMotion.stagger(rows.slice(0, 12));
+			shown.glide = null;
+		}
+		shown.items = items;
+		shown.glide = window.HaloMotion.glide(list, list && list.querySelector(":scope > .row.selected"), shown.glide);
+		const view = state.view === "answer" && conversation ? "answer" : "list";
+		if (view !== shown.view && shown.view !== null) {
+			animate(bar.querySelector(".content"), [{ opacity: 0, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }], MOTION.base);
+		}
+		shown.view = view;
 	}
 
 	function close(restore) {
-		invoke("launcher_close", { restore: restore !== false });
+		const leaving = animate(bar, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(-6px) scale(0.98)" }], MOTION.quick, MOTION.exit);
+		const done = () => invoke("launcher_close", { restore: restore !== false });
+		if (leaving) {
+			leaving.onfinish = done;
+		} else {
+			done();
+		}
 	}
 
 	function move(delta) {
@@ -868,11 +928,14 @@
 
 	async function open() {
 		state = fresh();
+		shown = { overlay: null, view: null, toast: null, items: null, glide: null };
+		render();
+		animate(bar, [{ opacity: 0, transform: "translateY(-8px) scale(0.97)" }, { opacity: 1, transform: "none" }], MOTION.slow);
 		const fetched = await invoke("launcher_data");
 		if (fetched) {
 			data = fetched;
+			render();
 		}
-		render();
 	}
 
 	window.HaloLauncher = {
@@ -899,6 +962,10 @@
 		},
 		picker() {
 			openPicker();
+		},
+		reveal() {
+			shown = { overlay: null, view: null, toast: null, items: null, glide: null };
+			animate(bar, [{ opacity: 0, transform: "translateY(-8px) scale(0.97)" }, { opacity: 1, transform: "none" }], MOTION.slow);
 		}
 	};
 

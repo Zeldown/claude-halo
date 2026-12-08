@@ -474,6 +474,29 @@ mod imp {
 		}
 	}
 
+	pub fn clipboard_files() -> Vec<std::path::PathBuf> {
+		use windows_sys::Win32::System::DataExchange::{CloseClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard};
+		use windows_sys::Win32::UI::Shell::DragQueryFileW;
+		const CF_HDROP: u32 = 15;
+		let mut files = Vec::new();
+		unsafe {
+			if IsClipboardFormatAvailable(CF_HDROP) == 0 || OpenClipboard(null_mut()) == 0 {
+				return files;
+			}
+			let drop = GetClipboardData(CF_HDROP);
+			if !drop.is_null() {
+				for index in 0..DragQueryFileW(drop, u32::MAX, null_mut(), 0) {
+					let length = DragQueryFileW(drop, index, null_mut(), 0) as usize;
+					let mut buffer = vec![0u16; length + 1];
+					let copied = DragQueryFileW(drop, index, buffer.as_mut_ptr(), buffer.len() as u32) as usize;
+					files.push(std::path::PathBuf::from(String::from_utf16_lossy(&buffer[..copied])));
+				}
+			}
+			CloseClipboard();
+		}
+		files
+	}
+
 	pub fn foreground_processes_named(executable: &str) -> Vec<u32> {
 		let mut owner = 0;
 		unsafe {
@@ -934,6 +957,10 @@ mod imp {
 		parents().remove(&pid).map(|(_, name)| name)
 	}
 
+	pub fn clipboard_files() -> Vec<std::path::PathBuf> {
+		Vec::new()
+	}
+
 	pub fn set_clipboard(text: &str) -> bool {
 		let candidates: &[(&str, &[&str])] = if cfg!(target_os = "macos") { &[("pbcopy", &[])] } else { &[("wl-copy", &[]), ("xclip", &["-selection", "clipboard"]), ("xsel", &["--clipboard", "--input"])] };
 		candidates.iter().any(|(program, arguments)| {
@@ -1315,7 +1342,7 @@ pub fn trash_app() -> bool {
 	false
 }
 
-pub use imp::{activate, center_of, chime, clear_peek, dictation_key_down, foreground_processes_named, in_foreground, set_dictation_hotkey, set_read_hotkey, suspend_hotkeys, foreground_window, set_launcher_hotkey, focus_named, focus_process, fullscreen_on_primary, process_name, set_clipboard, open_url, parse_modifiers, parse_shortcut, prepare, set_answer_keys, set_hotkey, set_peek, set_keyboard, set_region, show, single_instance};
+pub use imp::{activate, center_of, chime, clear_peek, dictation_key_down, foreground_processes_named, in_foreground, set_dictation_hotkey, set_read_hotkey, suspend_hotkeys, foreground_window, set_launcher_hotkey, focus_named, focus_process, fullscreen_on_primary, process_name, clipboard_files, set_clipboard, open_url, parse_modifiers, parse_shortcut, prepare, set_answer_keys, set_hotkey, set_peek, set_keyboard, set_region, show, single_instance};
 
 pub fn listen(sink: impl Fn(NativeEvent) + Send + Sync + 'static) {
 	let _ = SINK.set(Box::new(sink));

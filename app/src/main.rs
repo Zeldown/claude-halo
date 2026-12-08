@@ -5,6 +5,7 @@ mod cli;
 mod console;
 mod engine;
 mod gui;
+mod images;
 mod launcher;
 mod manage;
 mod mcp;

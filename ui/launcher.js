@@ -7,12 +7,14 @@
 	const INSTALL_COMMAND = "irm https://claude.ai/install.ps1 | iex";
 	const UPDATE_COMMAND = "claude update";
 	const HISTORY_LIMIT = 50;
+	const IMAGES = { bytes: 5 * 1024 * 1024, count: 20, pixels: 8000, shown: 4 };
 	const EFFORTS = { low: "bar.effort.low", medium: "bar.effort.medium", high: "bar.effort.high", xhigh: "bar.effort.xhigh", max: "bar.effort.max" };
 
 	let tr = new Translator("en", {});
 	let data = { sessions: [], history: [], projects: [], claude: { state: "ready" }, shortcut: "", now: Date.now() };
 	let state = fresh();
 	let conversation = null;
+	let images = [];
 	let choice = { model: null, effort: null };
 	let catalog = [];
 	let pluginResults = { query: null, list: [] };
@@ -44,6 +46,7 @@
 		help: () => svg("<circle cx=\"8\" cy=\"8\" r=\"6.25\"/><path d=\"M6.3 6.4 C6.3 5.4 7.1 4.8 8 4.8 C8.9 4.8 9.7 5.4 9.7 6.3 C9.7 7.4 8 7.5 8 8.8\"/><circle cx=\"8\" cy=\"11\" r=\"0.4\" fill=\"currentColor\"/>"),
 		hash: () => svg("<path d=\"M6 2.5 L5 13.5 M11 2.5 L10 13.5 M2.75 6 H13.5 M2.5 10 H13.25\"/>"),
 		at: () => svg("<circle cx=\"8\" cy=\"8\" r=\"2.5\"/><path d=\"M10.5 8 V9 C10.5 10.1 11.15 10.75 12 10.75 C13.1 10.75 14 9.75 14 8 C14 4.69 11.31 2 8 2 C4.69 2 2 4.69 2 8 C2 11.31 4.69 14 8 14 C9.1 14 10.1 13.7 10.95 13.2\"/>"),
+		close: () => svg("<path d=\"M5 5 L11 11 M11 5 L5 11\"/>"),
 		copy: () => svg("<rect x=\"5\" y=\"5\" width=\"8.5\" height=\"8.5\" rx=\"1.75\"/><path d=\"M11 5 V3.75 C11 3.06 10.44 2.5 9.75 2.5 H3.75 C3.06 2.5 2.5 3.06 2.5 3.75 V9.75 C2.5 10.44 3.06 11 3.75 11 H5\"/>"),
 		remote: () => svg("<rect x=\"4.75\" y=\"1.75\" width=\"6.5\" height=\"12.5\" rx=\"1.6\"/><path d=\"M7.1 11.9 H8.9\"/>"),
 		mic: () => svg("<rect x=\"5.75\" y=\"1.75\" width=\"4.5\" height=\"8\" rx=\"2.25\" fill=\"currentColor\"/><path d=\"M3.5 7.5 C3.5 10 5.5 12 8 12 C10.5 12 12.5 10 12.5 7.5 M8 12 V14.25\"/>"),
@@ -140,11 +143,11 @@
 	function claudeItems(query) {
 		const ready = data.claude && data.claude.state === "ready";
 		const items = [];
-		if (query.trim()) {
-			items.push({ kind: "ask", icon: ICONS.chat(), title: t("bar.ask.title"), sub: query.trim(), primary: { label: t("bar.ask.action"), run: () => startQuestion(query.trim()), disabled: !ready }, more: [] });
+		if (query.trim() || images.length) {
+			items.push({ kind: "ask", icon: ICONS.chat(), title: t("bar.ask.title"), sub: query.trim() || t("bar.images.count", { count: images.length }), primary: { label: t("bar.ask.action"), run: () => startQuestion(query.trim()), disabled: !ready }, more: [] });
 		}
 		if (conversation) {
-			items.push({ kind: "answer", icon: conversation.status === "streaming" ? ICONS.spinner() : ICONS.chat(), title: conversation.turns[0].text, sub: t("bar.ask.current"), primary: { label: t("bar.ask.open"), run: () => showAnswer() }, more: [] });
+			items.push({ kind: "answer", icon: conversation.status === "streaming" ? ICONS.spinner() : ICONS.chat(), title: conversation.turns[0].text || t("bar.images.count", { count: (conversation.turns[0].images || []).length }), sub: t("bar.ask.current"), primary: { label: t("bar.ask.open"), run: () => showAnswer() }, more: [] });
 		}
 		return items;
 	}
@@ -530,15 +533,134 @@
 		return true;
 	}
 
+	function sniff(bytes) {
+		const starts = (signature, offset) => [...signature].every((character, index) => bytes[(offset || 0) + index] === (typeof character === "number" ? character : character.charCodeAt(0)));
+		if (starts([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])) {
+			return "image/png";
+		}
+		if (starts([0xFF, 0xD8, 0xFF])) {
+			return "image/jpeg";
+		}
+		if (starts("GIF87a") || starts("GIF89a")) {
+			return "image/gif";
+		}
+		if (starts("RIFF") && starts("WEBP", 8)) {
+			return "image/webp";
+		}
+		return null;
+	}
+
+	function encode(bytes) {
+		let binary = "";
+		for (let index = 0; index < bytes.length; index += 32768) {
+			binary += String.fromCharCode.apply(null, bytes.subarray(index, index + 32768));
+		}
+		return btoa(binary);
+	}
+
+	function decode(data) {
+		const binary = atob(data);
+		const bytes = new Uint8Array(binary.length);
+		for (let index = 0; index < binary.length; index++) {
+			bytes[index] = binary.charCodeAt(index);
+		}
+		return bytes;
+	}
+
+	async function readImage(entry) {
+		if (!(entry instanceof Blob)) {
+			return entry.error ? entry : Object.assign({ bytes: decode(entry.data) }, entry);
+		}
+		if (entry.size > IMAGES.bytes) {
+			return { name: entry.name, error: "size" };
+		}
+		const bytes = new Uint8Array(await entry.arrayBuffer().catch(() => new ArrayBuffer(0)));
+		const mediaType = sniff(bytes);
+		return mediaType ? { name: entry.name, mediaType, data: encode(bytes), bytes } : { name: entry.name, error: "format" };
+	}
+
+	async function prepareImage(entry) {
+		const image = await readImage(entry);
+		if (image.error) {
+			return image;
+		}
+		const url = URL.createObjectURL(new Blob([image.bytes], { type: image.mediaType }));
+		const element = new Image();
+		element.src = url;
+		const size = await element.decode().then(() => [element.naturalWidth, element.naturalHeight], () => null);
+		if (!size || Math.max(size[0], size[1]) > IMAGES.pixels) {
+			URL.revokeObjectURL(url);
+			return { name: image.name, error: size ? "pixels" : "format" };
+		}
+		return { name: image.name || "", mediaType: image.mediaType, data: image.data, url };
+	}
+
+	async function attachImages(entries) {
+		const refused = [];
+		for (const entry of entries) {
+			if (images.length >= IMAGES.count) {
+				refused.push("tooMany");
+				break;
+			}
+			const image = await prepareImage(entry);
+			if (image.error) {
+				refused.push(image.error);
+			} else {
+				images.push(image);
+			}
+		}
+		render();
+		if (refused.length) {
+			shake();
+			toast(t({ format: "bar.images.format", size: "bar.images.size", pixels: "bar.images.pixels", tooMany: "bar.images.tooMany" }[refused[0]]), "error");
+		}
+	}
+
+	function removeImage(index) {
+		const [removed] = images.splice(index, 1);
+		if (removed) {
+			URL.revokeObjectURL(removed.url);
+		}
+		render();
+	}
+
+	function takeImages() {
+		const taken = images;
+		images = [];
+		return taken;
+	}
+
+	function acceptsImages() {
+		return !state.form && !state.prefix && !state.source && !(state.view === "plugin" && state.pview) && !(state.view === "answer" && conversation && conversation.status === "promoted");
+	}
+
+	function imagesHtml() {
+		if (!images.length) {
+			return "";
+		}
+		const first = Math.max(0, images.length - IMAGES.shown);
+		const label = escape(t("bar.images.remove"));
+		let html = "<span class=\"thumbs\">";
+		if (first) {
+			html += "<span class=\"thumb-more\" title=\"" + escape(images.slice(0, first).map((image) => image.name).filter(Boolean).join("\n")) + "\">+" + first + "</span>";
+		}
+		html += images.slice(first).map((image, offset) => "<span class=\"thumb\"><img src=\"" + escape(image.url) + "\" alt=\"" + escape(image.name) + "\"><button class=\"thumb-remove\" data-image-remove=\"" + (first + offset) + "\" title=\"" + label + "\" aria-label=\"" + label + "\">" + ICONS.close() + "</button><span class=\"thumb-preview\"><img src=\"" + escape(image.url) + "\" alt=\"\"></span></span>").join("");
+		return html + "</span>";
+	}
+
+	function sentImages(list) {
+		return list.map((image) => ({ mediaType: image.mediaType, data: image.data }));
+	}
+
 	function renderAnswer() {
 		const statuses = { streaming: ["bar.answer.streaming", "accent"], done: ["bar.answer.done", "green"], error: ["bar.answer.error", "red"], stopped: ["bar.answer.stopped", "text-tertiary"], promoted: ["bar.promote.done", "green"] };
 		const [label, tone] = conversation.task && conversation.status === "streaming" ? [(conversation.permissions || []).length ? "bar.task.waiting" : "bar.task.working", (conversation.permissions || []).length ? "amber" : "accent"] : statuses[conversation.status];
-		let html = "<div class=\"input\"><span class=\"lead\">" + ICONS.chat() + "</span><input id=\"query\" type=\"text\" spellcheck=\"false\" autocomplete=\"off\" aria-label=\"" + escape(t("bar.answer.followUp")) + "\" placeholder=\"" + escape(t(conversation.status === "streaming" ? "bar.answer.wait" : "bar.answer.followUp")) + "\"><span class=\"trail\">" + dictateChip() + modelChip() + "</span></div><div class=\"divider\"></div>";
+		let html = "<div class=\"input\"><span class=\"lead\">" + ICONS.chat() + "</span>" + imagesHtml() + "<input id=\"query\" type=\"text\" spellcheck=\"false\" autocomplete=\"off\" aria-label=\"" + escape(t("bar.answer.followUp")) + "\" placeholder=\"" + escape(t(conversation.status === "streaming" ? "bar.answer.wait" : "bar.answer.followUp")) + "\"><span class=\"trail\">" + dictateChip() + modelChip() + "</span></div><div class=\"divider\"></div>";
 		html += correctionHtml();
 		html += "<div class=\"content answer\" id=\"answer\" aria-live=\"polite\"><div class=\"state\"><span class=\"status\" style=\"color: var(--" + tone + ");\">" + escape(t(label)) + "</span>" + (conversation.model ? "<span>" + escape(conversation.model) + "</span>" : "") + "</div>";
 		for (const turn of conversation.turns) {
 			if (turn.role === "user") {
-				html += "<div class=\"msg-user\">" + escape(turn.text) + "</div>";
+				html += "<div class=\"msg-user\">" + ((turn.images || []).length ? "<div class=\"msg-images\">" + turn.images.map((url) => "<img src=\"" + escape(url) + "\" alt=\"\">").join("") + "</div>" : "") + escape(turn.text) + "</div>";
 			} else {
 				html += "<div class=\"msg-ai\">" + turn.tools.map((tool) => "<div class=\"step\">" + ICONS.search() + "<span class=\"text\">" + escape(tool.name + (tool.detail ? " · " + tool.detail : "")) + "</span></div>").join("") + "<div class=\"prose\">" + markdown(turn.text) + (conversation.status === "streaming" && turn === conversation.turns[conversation.turns.length - 1] ? "<span class=\"cursor\"></span>" : "") + "</div>" + (turn.error ? "<div class=\"notice\"><span class=\"text\">" + escape(turn.error) + "</span></div>" : "") + "</div>";
 			}
@@ -588,9 +710,10 @@
 
 	function startQuestion(text) {
 		rememberInput();
-		conversation = { id: null, status: "streaming", model: null, turns: [{ role: "user", text }, { role: "assistant", text: "", tools: [] }] };
+		const attached = takeImages();
+		conversation = { id: null, status: "streaming", model: null, turns: [{ role: "user", text, images: attached.map((image) => image.url) }, { role: "assistant", text: "", tools: [] }] };
 		showAnswer();
-		invoke("ask_start", { text, model: choice.model, effort: choice.effort }).then((id) => {
+		invoke("ask_start", { text, images: sentImages(attached), model: choice.model, effort: choice.effort }).then((id) => {
 			if (id) {
 				conversation.id = id;
 			} else {
@@ -602,14 +725,15 @@
 	}
 
 	function followUp(text) {
-		if (!conversation || conversation.status === "streaming" || !text.trim()) {
+		if (!conversation || conversation.status === "streaming" || (!text.trim() && !images.length)) {
 			return;
 		}
+		const attached = takeImages();
 		conversation.status = "streaming";
-		conversation.turns.push({ role: "user", text: text.trim() }, { role: "assistant", text: "", tools: [] });
+		conversation.turns.push({ role: "user", text: text.trim(), images: attached.map((image) => image.url) }, { role: "assistant", text: "", tools: [] });
 		document.getElementById("query").value = "";
 		render();
-		invoke("ask_send", { id: conversation.id, text: text.trim() }).then((sent) => {
+		invoke("ask_send", { id: conversation.id, text: text.trim(), images: sentImages(attached) }).then((sent) => {
 			if (!sent) {
 				conversation.status = "error";
 				conversation.turns[conversation.turns.length - 1].error = t("bar.answer.failed");
@@ -682,12 +806,14 @@
 		const input = document.getElementById("query");
 		const text = input ? input.value.trim() : "";
 		const mode = MODES[state.promotion.mode][0];
-		invoke("ask_task", { id: conversation.id, folder, mode, text }).then((task) => {
+		const attached = images;
+		invoke("ask_task", { id: conversation.id, folder, mode, text, images: sentImages(attached) }).then((task) => {
 			if (!task) {
 				shake();
 				return;
 			}
-			conversation = { id: task, status: "streaming", model: conversation.model, task: { folder, mode }, permissions: [], turns: conversation.turns.concat([{ role: "user", text: text || t("bar.task.goAhead") }, { role: "assistant", text: "", tools: [] }]) };
+			images = images.filter((image) => !attached.includes(image));
+			conversation = { id: task, status: "streaming", model: conversation.model, task: { folder, mode }, permissions: [], turns: conversation.turns.concat([{ role: "user", text: text || t("bar.task.goAhead"), images: attached.map((image) => image.url) }, { role: "assistant", text: "", tools: [] }]) };
 			state.promotion = null;
 			if (input) {
 				input.value = "";
@@ -1734,7 +1860,7 @@
 		state.selected = Math.max(0, Math.min(state.selected, items.length - 1));
 		const current = items[state.selected];
 		const prefixChip = state.prefix ? "<span class=\"chip\">" + ({ ">": ICONS.command(), "@": ICONS.at(), "#": ICONS.hash(), "?": ICONS.help() })[state.prefix] + "<span>" + escape(t({ ">": "bar.prefix.commands", "@": "bar.prefix.projects", "#": "bar.prefix.history", "?": "bar.prefix.help" }[state.prefix])) + "</span></span>" : state.source ? "<span class=\"chip\">" + ICONS.search() + "<span>" + escape(state.source.title) + "</span></span>" : "";
-		let html = "<div class=\"input\"><span class=\"lead\">" + ICONS.search() + "</span>" + prefixChip + "<input id=\"query\" type=\"text\" spellcheck=\"false\" autocomplete=\"off\" role=\"combobox\" aria-expanded=\"true\" aria-controls=\"results\" aria-label=\"" + escape(t("bar.input.label")) + "\" placeholder=\"" + escape(t(state.prefix || state.source ? "bar.input.filter" : "bar.input.placeholder")) + "\"><span class=\"trail\">" + dictateChip() + (state.prefix ? "" : modelChip()) + "</span></div><div class=\"divider\"></div>";
+		let html = "<div class=\"input\"><span class=\"lead\">" + ICONS.search() + "</span>" + prefixChip + imagesHtml() + "<input id=\"query\" type=\"text\" spellcheck=\"false\" autocomplete=\"off\" role=\"combobox\" aria-expanded=\"true\" aria-controls=\"results\" aria-label=\"" + escape(t("bar.input.label")) + "\" placeholder=\"" + escape(t(state.prefix || state.source ? "bar.input.filter" : images.length ? "bar.images.placeholder" : "bar.input.placeholder")) + "\"><span class=\"trail\">" + dictateChip() + (state.prefix ? "" : modelChip()) + "</span></div><div class=\"divider\"></div>";
 		html += correctionHtml();
 		html += "<div class=\"content\" id=\"results\" role=\"listbox\">";
 		const notice = !state.prefix && claudeNotice();
@@ -2032,6 +2158,11 @@
 			pluginViewKey(event);
 			return;
 		}
+		if (event.key === "Backspace" && images.length && event.target.id === "query" && event.target.selectionStart === 0 && event.target.selectionEnd === 0) {
+			event.preventDefault();
+			removeImage(images.length - 1);
+			return;
+		}
 		if (event.key === "m" && event.ctrlKey) {
 			event.preventDefault();
 			openPicker();
@@ -2164,6 +2295,11 @@
 		if (state.view === "plugin" && state.pview && pluginViewClick(event)) {
 			return;
 		}
+		const removal = event.target.closest("[data-image-remove]");
+		if (removal) {
+			removeImage(Number(removal.dataset.imageRemove));
+			return;
+		}
 		if (event.target.closest("[data-picker]")) {
 			openPicker();
 			return;
@@ -2267,6 +2403,51 @@
 		}
 	});
 
+	document.addEventListener("paste", (event) => {
+		if (!acceptsImages()) {
+			return;
+		}
+		const clipboard = event.clipboardData;
+		const files = clipboard ? [...clipboard.files] : [];
+		if (files.length) {
+			event.preventDefault();
+			attachImages(files);
+			return;
+		}
+		if (clipboard && [...clipboard.types].some((type) => type.startsWith("text/"))) {
+			return;
+		}
+		invoke("launcher_clipboard_images").then((list) => {
+			if (list && list.length) {
+				attachImages(list);
+			}
+		});
+	});
+
+	const carriesFiles = (event) => Boolean(event.dataTransfer) && [...event.dataTransfer.types].includes("Files");
+
+	document.addEventListener("dragover", (event) => {
+		if (carriesFiles(event)) {
+			event.preventDefault();
+			event.dataTransfer.dropEffect = acceptsImages() ? "copy" : "none";
+			bar.classList.toggle("dropping", acceptsImages());
+		}
+	});
+
+	document.addEventListener("dragleave", (event) => {
+		if (!event.relatedTarget) {
+			bar.classList.remove("dropping");
+		}
+	});
+
+	document.addEventListener("drop", (event) => {
+		event.preventDefault();
+		bar.classList.remove("dropping");
+		if (acceptsImages() && event.dataTransfer && event.dataTransfer.files.length) {
+			attachImages([...event.dataTransfer.files]);
+		}
+	});
+
 	function pluginClick(event) {
 		const form = state.form;
 		if (event.target.closest("[data-plugin-cancel]")) {
@@ -2323,6 +2504,9 @@
 			invoke("plugin_view_close", { plugin: state.pview.plugin, view: state.pview.id });
 		}
 		state = fresh();
+		for (const image of takeImages()) {
+			URL.revokeObjectURL(image.url);
+		}
 		pluginResults = { query: null, list: [] };
 		shown = { overlay: null, view: null, toast: null, items: null, glide: null };
 		render();
@@ -2373,7 +2557,7 @@
 		},
 		simulate(question, events, picked) {
 			choice = picked || choice;
-			conversation = { id: 1, status: "streaming", model: null, turns: [{ role: "user", text: question }, { role: "assistant", text: "", tools: [] }] };
+			conversation = { id: 1, status: "streaming", model: null, turns: [{ role: "user", text: question, images: takeImages().map((image) => image.url) }, { role: "assistant", text: "", tools: [] }] };
 			state.view = "answer";
 			for (const event of events) {
 				receive({ id: 1, event });
@@ -2382,6 +2566,9 @@
 		},
 		picker() {
 			openPicker();
+		},
+		attach(entries) {
+			return attachImages(entries);
 		},
 		pluginView(pluginId, viewId) {
 			const plugin = catalog.find((entry) => entry.id === pluginId);

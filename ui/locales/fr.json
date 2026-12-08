@@ -532,6 +532,18 @@
 			"copyFailed": "Impossible de copier : réessaie.",
 			"failed": "Action impossible : vérifie que le dossier existe toujours."
 		},
+		"images": {
+			"count": {
+				"one": "{count} image",
+				"other": "{count} images"
+			},
+			"remove": "Retirer l'image",
+			"format": "Seules les images PNG, JPEG, GIF et WebP peuvent être jointes.",
+			"size": "Image trop lourde : 5 Mo au maximum.",
+			"pixels": "Image trop grande : 8 000 px de côté au maximum.",
+			"tooMany": "20 images au maximum par message.",
+			"placeholder": "Pose ta question sur ces images…"
+		},
 		"task": {
 			"context": "Tâche · {folder} · {mode}",
 			"working": "Claude travaille…",

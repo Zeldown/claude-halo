@@ -292,6 +292,39 @@ if (mode === "stills") {
 	await evaluate("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })); true");
 	await film(600);
 	console.log("frames", index);
+} else if (mode === "image-video") {
+	const frames = join(output, "frames");
+	rmSync(frames, { recursive: true, force: true });
+	mkdirSync(frames, { recursive: true });
+	await open(pathToFileURL(join(root, "ui", "launcher.html")).href + "?state=blank" + language, 900, 640, 1);
+	let index = 0;
+	const film = async (duration) => {
+		const end = Date.now() + duration;
+		while (Date.now() < end) {
+			await shot(join(frames, String(index++).padStart(5, "0") + ".png"));
+		}
+	};
+	const center = async (selector) => JSON.parse(await evaluate("(() => { const box = [...document.querySelectorAll('" + selector + "')].pop().getBoundingClientRect(); return JSON.stringify({ x: box.left + box.width / 2, y: box.top + box.height / 2 }); })()"));
+	await evaluate("window.placeholderFile = (width, height) => new Promise((resolve) => { const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height; const context = canvas.getContext('2d'); context.fillStyle = '#DDDDDD'; context.fillRect(0, 0, width, height); context.fillStyle = '#999999'; context.font = '600 ' + Math.round(Math.min(width, height) / 8) + 'px sans-serif'; context.textAlign = 'center'; context.textBaseline = 'middle'; context.fillText(width + ' × ' + height, width / 2, height / 2); canvas.toBlob((blob) => resolve(new File([blob], 'capture.png', { type: 'image/png' })), 'image/png'); }); true");
+	await evaluate("window.HaloLauncher.load(window.HaloLauncherDemo.STATES.open.data); window.HaloLauncher.reveal(); true");
+	await film(700);
+	await evaluate("window.placeholderFile(1280, 800).then((file) => { const transfer = new DataTransfer(); transfer.items.add(file); document.getElementById('query').dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true })); return true; })");
+	await film(700);
+	await evaluate("window.placeholderFile(600, 900).then((file) => { const transfer = new DataTransfer(); transfer.items.add(file); document.getElementById('bar').dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, bubbles: true, cancelable: true })); return true; })");
+	await film(700);
+	for (const word of "why is the header misaligned here".split(" ")) {
+		await evaluate("(() => { const input = document.getElementById('query'); input.value = (input.value + ' ' + " + JSON.stringify(word) + ").trim(); input.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
+		await film(120);
+	}
+	await film(300);
+	const thumb = await center(".thumb");
+	await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: thumb.x, y: thumb.y });
+	await film(1400);
+	await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 450, y: 600 });
+	await film(500);
+	await evaluate("window.HaloLauncher.simulate('Why is the header misaligned here?', [{ kind: 'init', model: 'claude-opus-5-5' }, { kind: 'text', text: 'The logo has a fixed height of 40 px while the menu grows with the font size, so their centers drift apart at 150 %.' }, { kind: 'result', error: false }]); true");
+	await film(1800);
+	console.log("frames", index);
 } else if (mode === "plugin-video") {
 	const frames = join(output, "frames");
 	rmSync(frames, { recursive: true, force: true });

@@ -1151,7 +1151,7 @@
 		if (!form.suggestions.length) {
 			return "";
 		}
-		return "<div class=\"list suggestions\" role=\"listbox\">" + form.suggestions.map((suggestion, index) => "<div class=\"row" + (index === form.suggestion ? " selected" : "") + "\" role=\"option\" data-suggestion-index=\"" + index + "\"><span class=\"ricon\">" + (ICONS[suggestion.icon] || ICONS.search)() + "</span><span class=\"rtitle\">" + escape(ptext(form.plugin, suggestion.title)) + "</span>" + (suggestion.subtitle ? "<span class=\"rsub\">" + escape(ptext(form.plugin, suggestion.subtitle)) + "</span>" : "") + "</div>").join("") + "</div>";
+		return "<div class=\"list suggestions\" role=\"listbox\">" + form.suggestions.map((suggestion, index) => "<div class=\"row" + (index === form.suggestion ? " selected" : "") + "\" role=\"option\" data-suggestion-index=\"" + index + "\"><span class=\"ricon\">" + (ICONS[suggestion.icon] || ICONS.search)() + "</span><span class=\"rtitle\" title=\"" + escape(ptext(form.plugin, suggestion.title)) + "\">" + escape(ptext(form.plugin, suggestion.title)) + "</span>" + (suggestion.subtitle ? "<span class=\"rsub\" title=\"" + escape(ptext(form.plugin, suggestion.subtitle)) + "\">" + escape(ptext(form.plugin, suggestion.subtitle)) + "</span>" : "") + "</div>").join("") + "</div>";
 	}
 
 	function renderSuggestions() {

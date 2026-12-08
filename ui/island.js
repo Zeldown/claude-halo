@@ -278,7 +278,7 @@
 
 	function itemPill(item) {
 		const meta = pt(item.plugin, item.meta);
-		return "<div class=\"row pill\" data-toggle>" + pluginIcon(item.icon || "dot", item.tone) + "<span class=\"title grow\">" + escape(pt(item.plugin, item.title)) + "</span>" + (meta ? "<span class=\"meta\" style=\"max-width: 140px;\">" + escape(meta) + "</span>" : "") + itemProgress(item) + "</div>";
+		return "<div class=\"row pill\" data-toggle>" + pluginIcon(item.icon || "dot", item.tone) + "<span class=\"title grow\" title=\"" + escape(pt(item.plugin, item.title)) + "\">" + escape(pt(item.plugin, item.title)) + "</span>" + (meta ? "<span class=\"meta\" style=\"max-width: 140px;\">" + escape(meta) + "</span>" : "") + itemProgress(item) + "</div>";
 	}
 
 	function itemActions(item, compact) {
@@ -305,12 +305,12 @@
 		}
 		return "<div class=\"divider\"></div>" + items.map((item) => {
 			const meta = pt(item.plugin, item.meta);
-			let html = "<div class=\"session\" data-row><div class=\"row line1\">" + pluginIcon(item.icon || "dot", item.tone) + "<span class=\"title grow\">" + escape(pt(item.plugin, item.title)) + "</span>" + itemProgress(item) + (meta ? "<span class=\"meta\">" + escape(meta) + "</span>" : "") + itemActions(item, true) + "</div><div class=\"row line2\"><span class=\"meta dim\">" + escape(item.pluginName) + "</span></div>";
+			let html = "<div class=\"session\" data-row><div class=\"row line1\">" + pluginIcon(item.icon || "dot", item.tone) + "<span class=\"title grow\" title=\"" + escape(pt(item.plugin, item.title)) + "\">" + escape(pt(item.plugin, item.title)) + "</span>" + itemProgress(item) + (meta ? "<span class=\"meta\">" + escape(meta) + "</span>" : "") + itemActions(item, true) + "</div><div class=\"row line2\"><span class=\"meta dim\">" + escape(item.pluginName) + "</span></div>";
 			const rows = (item.rows || []).slice(0, 8);
 			html += renderTree("plugin:" + item.plugin + ":" + item.id, rows.map(() => 0));
 			for (const row of rows) {
 				const rowMeta = pt(item.plugin, row.meta);
-				html += "<div class=\"row agent\">" + pluginIcon(row.icon || "dot", row.tone, true) + "<span class=\"desc grow\" style=\"color: var(--text);\">" + escape(pt(item.plugin, row.title)) + "</span>" + (rowMeta ? "<span class=\"time\">" + escape(rowMeta) + "</span>" : "") + "</div>";
+				html += "<div class=\"row agent\">" + pluginIcon(row.icon || "dot", row.tone, true) + "<span class=\"desc grow\" style=\"color: var(--text);\" title=\"" + escape(pt(item.plugin, row.title)) + "\">" + escape(pt(item.plugin, row.title)) + "</span>" + (rowMeta ? "<span class=\"time\">" + escape(rowMeta) + "</span>" : "") + "</div>";
 			}
 			return html + "</div>";
 		}).join("");

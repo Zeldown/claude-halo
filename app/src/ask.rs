@@ -131,12 +131,17 @@ pub(crate) fn base_command(arguments: &[String], folder: Option<&str>) -> Option
 		None => halo_core::wire::data_dir().join("questions"),
 	};
 	std::fs::create_dir_all(&directory).ok()?;
+	Some(internal_command(&claude, arguments, &directory))
+}
+
+fn internal_command(claude: &std::path::Path, arguments: &[String], directory: &std::path::Path) -> Command {
 	let mut command = Command::new(claude);
 	command.args(arguments).current_dir(directory).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).hidden();
 	for (name, _) in std::env::vars().filter(|(name, _)| name.starts_with("CLAUDE_CODE_") || name == "CLAUDECODE") {
 		command.env_remove(name);
 	}
-	Some(command)
+	command.env(crate::cli::INTERNAL, "1");
+	command
 }
 
 pub fn parse_models(response: &Value) -> Vec<ModelInfo> {
@@ -445,7 +450,13 @@ pub fn ask_stop(questions: State<'_, Arc<Questions>>, id: u64) -> bool {
 mod tests {
 	use serde_json::json;
 
-	use super::{arguments, event_of, parse_models, promote_arguments, Choice};
+	use super::{arguments, event_of, internal_command, parse_models, promote_arguments, Choice};
+
+	#[test]
+	fn every_claude_launched_by_halo_is_marked_internal() {
+		let command = internal_command(std::path::Path::new("claude"), &["-p".to_owned()], std::path::Path::new("."));
+		assert!(command.get_envs().any(|(name, value)| name == crate::cli::INTERNAL && value.is_some_and(|value| value == "1")));
+	}
 
 	#[test]
 	fn a_promotion_forks_the_question_with_its_choice_and_a_safe_mode() {

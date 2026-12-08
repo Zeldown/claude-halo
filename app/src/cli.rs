@@ -686,7 +686,7 @@ fn plugin_command(arguments: &[String]) -> i32 {
 			for (name, error) in crate::registry::refresh(true) {
 				locale::warn("extensions.registryFailed", &[("name", &name), ("error", &error)]);
 			}
-			for outcome in plugins::check_updates() {
+			for outcome in plugins::check_updates(&|_| {}) {
 				match outcome {
 					plugins::Checked::Updated(id, version) => locale::say("extensions.updated", &[("id", &id), ("version", &version)]),
 					plugins::Checked::Waiting(id, version) => locale::say("extensions.waiting", &[("id", &id), ("version", &version)]),

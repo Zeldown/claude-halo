@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
@@ -161,7 +162,12 @@ async fn act(app: AppHandle, shared: State<'_, Arc<Shared>>, work: impl FnOnce()
 
 #[tauri::command]
 pub async fn plugin_uninstall(app: AppHandle, shared: State<'_, Arc<Shared>>, id: String) -> Result<SettingsInfo, String> {
-	act(app, shared, move || plugins::remove(&id).map_err(|error| error.to_string()).and_then(|removed| if removed { Ok(()) } else { Err("plugin".to_owned()) })).await
+	let running = shared.plugins.clone();
+	act(app, shared, move || {
+		running.stop_plugin(&id);
+		plugins::remove(&id).map_err(|error| error.to_string()).and_then(|removed| if removed { Ok(()) } else { Err("plugin".to_owned()) })
+	})
+	.await
 }
 
 #[tauri::command]
@@ -171,14 +177,20 @@ pub async fn plugin_install(app: AppHandle, shared: State<'_, Arc<Shared>>, regi
 
 #[tauri::command]
 pub async fn plugin_update(app: AppHandle, shared: State<'_, Arc<Shared>>, id: String) -> Result<SettingsInfo, String> {
-	act(app, shared, move || plugins::apply_pending(&id).map(|_| ())).await
+	let running = shared.plugins.clone();
+	act(app, shared, move || {
+		running.stop_plugin(&id);
+		plugins::apply_pending(&id).map(|_| ())
+	})
+	.await
 }
 
 #[tauri::command]
 pub async fn plugin_check(app: AppHandle, shared: State<'_, Arc<Shared>>) -> Result<SettingsInfo, String> {
+	let running = shared.plugins.clone();
 	act(app, shared, move || {
 		let failed = registry::refresh(true);
-		let outcomes = plugins::check_updates();
+		let outcomes = plugins::check_updates(&|id| running.stop_plugin(id));
 		if failed.is_empty() && !outcomes.iter().any(|outcome| matches!(outcome, Checked::Failed(..))) {
 			Ok(())
 		} else {
@@ -190,14 +202,16 @@ pub async fn plugin_check(app: AppHandle, shared: State<'_, Arc<Shared>>) -> Res
 
 #[tauri::command]
 pub async fn plugin_developer_load(app: AppHandle, shared: State<'_, Arc<Shared>>, path: String) -> Result<SettingsInfo, String> {
+	let running = shared.plugins.clone();
 	act(app, shared, move || {
 		if !locale::settings().plugin_developer {
 			return Err("developer".to_owned());
 		}
 		let prepared = plugins::prepare(path.trim(), None)?;
-		if prepared.signer.is_some() || !std::path::Path::new(path.trim()).is_dir() {
+		if prepared.signer.is_some() || !Path::new(path.trim()).is_dir() {
 			return Err("folder".to_owned());
 		}
+		running.stop_plugin(&prepared.manifest.id);
 		plugins::commit(&prepared, path.trim(), None)
 	})
 	.await
@@ -238,7 +252,7 @@ pub fn schedule(app: AppHandle, shared: Arc<Shared>) {
 		thread::sleep(FIRST_CHECK);
 		loop {
 			let _ = registry::refresh(false);
-			let outcomes = plugins::check_updates();
+			let outcomes = plugins::check_updates(&|id| shared.plugins.stop_plugin(id));
 			if !outcomes.is_empty() {
 				for outcome in &outcomes {
 					if let (Checked::Updated(id, version), Some(sender)) = (outcome, gui::engine(&shared)) {

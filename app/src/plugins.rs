@@ -294,6 +294,7 @@ pub struct Handle {
 	used: Mutex<Instant>,
 	views: Mutex<HashMap<String, (Template, View)>>,
 	viewer: Viewer,
+	ended: AtomicBool,
 }
 
 impl Handle {
@@ -309,6 +310,7 @@ impl Handle {
 			used: Mutex::new(Instant::now()),
 			views: Mutex::new(HashMap::new()),
 			viewer,
+			ended: AtomicBool::new(false),
 		}
 	}
 
@@ -545,6 +547,18 @@ impl Plugins {
 			handle.send(&notification("shutdown", json!({})));
 		}
 		handles.clear();
+	}
+
+	pub fn stop_plugin(&self, id: &str) {
+		let Some(handle) = self.handles.lock().ok().and_then(|mut handles| handles.remove(id)) else {
+			return;
+		};
+		handle.stopped.store(true, Ordering::SeqCst);
+		handle.send(&notification("shutdown", json!({})));
+		let deadline = Instant::now() + Duration::from_secs(5);
+		while !handle.ended.load(Ordering::SeqCst) && Instant::now() < deadline {
+			thread::sleep(Duration::from_millis(50));
+		}
 	}
 
 	pub fn reload(&self, engine: Sender<Input>, language: String) {
@@ -1024,6 +1038,7 @@ fn run_once(manifest: &Manifest, handle: &Handle, engine: &Sender<Input>, langua
 	}
 	child.kill();
 	child.wait();
+	handle.ended.store(true, Ordering::SeqCst);
 	idle
 }
 
@@ -1220,7 +1235,7 @@ pub fn apply_pending(id: &str) -> Result<String, String> {
 	Ok(prepared.manifest.version.clone())
 }
 
-pub fn check_updates() -> Vec<Checked> {
+pub fn check_updates(before_install: &dyn Fn(&str)) -> Vec<Checked> {
 	let catalog = crate::registry::catalog();
 	let mut outcomes = Vec::new();
 	for record in Registry::load().plugins {
@@ -1235,6 +1250,7 @@ pub fn check_updates() -> Vec<Checked> {
 			Ok(prepared) if prepared.manifest.id == record.id => {
 				let same_key = package::trust(record.key.as_deref(), prepared.signer.as_ref()).is_ok();
 				if same_key && !consent_needed(&prepared.manifest, Some(&record)) {
+					before_install(&record.id);
 					match commit(&prepared, &offered.url, None) {
 						Ok(()) => Checked::Updated(record.id.clone(), offered.version.clone()),
 						Err(error) => Checked::Failed(record.id.clone(), error),
@@ -1486,8 +1502,7 @@ mod tests {
 		assert_eq!(translated["isError"], false);
 		assert!(plugins.call_tool("dev.claudehalo.hello", "unknown", json!({}), json!(null)).is_err());
 		assert!(plugins.prepare_action("dev.claudehalo.hello", "languages", "say", Some("hola"), json!({})).is_err());
-		plugins.broadcast("shutdown", json!({}));
-		std::thread::sleep(Duration::from_millis(500));
+		plugins.stop_plugin("dev.claudehalo.hello");
 		assert!(remove("dev.claudehalo.hello").unwrap());
 		assert!(!plugin_dir("dev.claudehalo.hello").exists());
 	}

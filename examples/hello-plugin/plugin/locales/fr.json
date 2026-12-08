@@ -3,6 +3,26 @@
 		"title": "Bonjour depuis un plugin",
 		"count": { "one": "{count} salut", "other": "{count} saluts" },
 		"wave": "Saluer",
-		"waved": "Salut rendu"
+		"waved": "Salut rendu",
+		"greeted": "Bonjour dit à {name}",
+		"forgotten": "Compteur remis à zéro"
+	},
+	"command": {
+		"greet": "Dire bonjour",
+		"greetHint": "Salue quelqu'un par son nom",
+		"count": "Afficher le compteur",
+		"forget": "Remettre le compteur à zéro",
+		"forgetHint": "Impossible à annuler"
+	},
+	"param": {
+		"name": "Nom",
+		"namePlaceholder": "Qui saluer"
+	},
+	"preview": {
+		"greet": "Dire bonjour à {name} et compter un salut de plus.",
+		"forget": "Remettre le compteur de {count} à 0."
+	},
+	"source": {
+		"greetings": "Salutations"
 	}
 }

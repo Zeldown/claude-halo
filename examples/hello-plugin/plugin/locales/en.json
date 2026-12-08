@@ -3,6 +3,26 @@
 		"title": "Hello from a plugin",
 		"count": { "one": "waved {count} time", "other": "waved {count} times" },
 		"wave": "Wave",
-		"waved": "Waved back"
+		"waved": "Waved back",
+		"greeted": "Said hello to {name}",
+		"forgotten": "Counter reset"
+	},
+	"command": {
+		"greet": "Say hello",
+		"greetHint": "Greets someone by name",
+		"count": "Show the counter",
+		"forget": "Reset the counter",
+		"forgetHint": "Cannot be undone"
+	},
+	"param": {
+		"name": "Name",
+		"namePlaceholder": "Who to greet"
+	},
+	"preview": {
+		"greet": "Say hello to {name} and count one more wave.",
+		"forget": "Reset the counter from {count} to 0."
+	},
+	"source": {
+		"greetings": "Greetings"
 	}
 }

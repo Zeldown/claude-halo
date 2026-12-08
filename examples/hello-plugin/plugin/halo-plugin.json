@@ -1,11 +1,20 @@
 {
-	"api": 1,
+	"api": 2,
 	"id": "dev.claudehalo.hello",
 	"name": "Hello",
-	"version": "1.0.0",
+	"version": "2.0.0",
 	"description": "A minimal Claude Halo plugin.",
 	"entry": { "command": "hello-plugin.exe" },
+	"activation": "startup",
 	"maxUrgency": "working",
 	"priority": 10,
-	"locales": { "en": "locales/en.json", "fr": "locales/fr.json" }
+	"locales": { "en": "locales/en.json", "fr": "locales/fr.json" },
+	"contributes": {
+		"commands": [
+			{ "id": "greet", "title": { "key": "command.greet" }, "subtitle": { "key": "command.greetHint" }, "risk": "medium" },
+			{ "id": "count", "title": { "key": "command.count" }, "risk": "read" },
+			{ "id": "forget", "title": { "key": "command.forget" }, "subtitle": { "key": "command.forgetHint" }, "risk": "high" }
+		],
+		"sources": [{ "id": "greetings", "title": { "key": "source.greetings" }, "keyword": "hello" }]
+	}
 }

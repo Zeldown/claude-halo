@@ -36,6 +36,59 @@
 		now: NOW
 	};
 
+	const PLUGIN = "dev.example.deploy";
+	const PLUGINS = [{
+		id: PLUGIN,
+		name: "Deploy",
+		commands: [
+			{ id: "scale", title: { key: "command.scale" }, subtitle: { key: "command.scaleHint" }, risk: "medium" },
+			{ id: "restart", title: { key: "command.restart" }, subtitle: { key: "command.restartHint" }, risk: "high" },
+			{ id: "status", title: { key: "command.status" }, risk: "read" }
+		],
+		sources: [{ id: "runbooks", title: { key: "source.runbooks" }, keyword: "doc" }]
+	}];
+	const PLUGIN_LOCALES = {
+		[PLUGIN]: {
+			en: { command: { scale: "Scale a service", scaleHint: "Changes the number of instances", restart: "Restart a service", restartHint: "Cuts the service for a few seconds", status: "Service status" }, param: { service: "Service", servicePlaceholder: "Which service", size: "Instances", dryRun: "Dry run" }, size: { one: "1", three: "3", five: "5" }, preview: { scale: "Scale {service} to {size} instances.", restart: "Restart {service} in production. Users are disconnected for about 10 seconds." }, source: { runbooks: "Runbooks" } },
+			fr: { command: { scale: "Redimensionner un service", scaleHint: "Change le nombre d'instances", restart: "Redémarrer un service", restartHint: "Coupe le service quelques secondes", status: "État des services" }, param: { service: "Service", servicePlaceholder: "Quel service", size: "Instances", dryRun: "À blanc" }, size: { one: "1", three: "3", five: "5" }, preview: { scale: "Passer {service} à {size} instances.", restart: "Redémarrer {service} en production. Les utilisateurs sont déconnectés une dizaine de secondes." }, source: { runbooks: "Procédures" } }
+		}
+	};
+	const SERVICES = ["api-gateway", "api-server", "auth", "billing", "web-app"];
+	const RUNBOOKS = [
+		{ id: "r1", title: "Roll back a deployment", snippet: "Revert to the previous release in two steps", meta: "deploy" },
+		{ id: "r2", title: "Rotate the database password", snippet: "Without downtime, using the secondary user", meta: "database" },
+		{ id: "r3", title: "Investigate a slow API", snippet: "Traces, slow queries and cache hit rate", meta: "api" },
+		{ id: "r4", title: "Scale before a launch", snippet: "Warm the caches, then add instances", meta: "deploy" },
+		{ id: "r5", title: "Restore a backup", snippet: "Point-in-time recovery from the nightly snapshot", meta: "database" }
+	];
+	const LONG_RUNBOOKS = [{ id: "l1", title: "Complete procedure to migrate every regional cluster to the new load balancer without interrupting the traffic", snippet: "Supercalifragilisticexpialidocious_identifier_without_any_space_at_all_in_the_snippet", meta: "infrastructure-and-networking" }];
+	const DETAILS = {
+		scale: { id: "scale", params: [{ name: "service", title: { key: "param.service" }, placeholder: { key: "param.servicePlaceholder" }, type: "text", required: true, complete: true, choices: [] }, { name: "size", title: { key: "param.size" }, type: "choice", required: true, complete: false, choices: [{ value: "1", title: { key: "size.one" } }, { value: "3", title: { key: "size.three" } }, { value: "5", title: { key: "size.five" } }] }, { name: "dryRun", title: { key: "param.dryRun" }, type: "toggle", required: false, complete: false, choices: [] }] },
+		restart: { id: "restart", params: [{ name: "service", title: { key: "param.service" }, placeholder: { key: "param.servicePlaceholder" }, type: "text", required: true, complete: true, choices: [] }] },
+		status: { id: "status", params: [] }
+	};
+	let runbooks = RUNBOOKS;
+
+	function call(command, args) {
+		const matching = (list, query) => list.filter((entry) => !query || (entry.title + " " + entry.snippet + " " + entry.meta).toLowerCase().includes(query.toLowerCase()));
+		switch (command) {
+			case "plugin_catalog": return PLUGINS;
+			case "plugin_locales": return PLUGIN_LOCALES;
+			case "plugin_command": return DETAILS[args.command] || null;
+			case "plugin_complete": return SERVICES.filter((service) => service.startsWith(String(args.value).toLowerCase())).map((service) => ({ value: service, title: service }));
+			case "plugin_prepare": return args.command === "status" ? { token: "t", risk: "read", preview: null } : { token: "t", risk: args.command === "restart" ? "high" : "medium", preview: { summary: { key: "preview." + args.command, params: args.params }, effect: args.command === "restart" ? "deploy restart " + args.params.service + " --env production" : "deploy scale " + args.params.service + " --replicas " + args.params.size, confirm: args.params.service } };
+			case "plugin_run": return true;
+			case "plugin_query": {
+				const results = matching(runbooks, args.query).slice(0, args.plugin ? 50 : 3);
+				return results.length ? [{ plugin: PLUGIN, source: "runbooks", results }] : [];
+			}
+			case "plugin_open": return true;
+			default: return null;
+		}
+	}
+
+	const settle = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds || 120));
+
 	const STATES = {
 		open: { data: DATA },
 		typing: { data: DATA, query: "web" },
@@ -62,6 +115,15 @@
 		dictating: { data: DATA, query: "Dans le dossier web, ", voice: [{ state: "listening", levels: [0.2, 0.5, 0.8, 0.4, 0.6, 0.9, 0.3, 0.5, 0.7, 0.2], text: "ajoute un test pour le cas où la liste est vide" }] },
 		correction: { data: DATA, query: "installe express avec p n p m dans le dossier web", correction: ["installe express avec p n p m dans le dossier web", "Installe express avec pnpm dans le dossier web."] },
 		"correction-rephrased": { data: DATA, query: "ajoute un test", correction: ["ajoute un test", "Ajoute un test unitaire complet qui couvre aussi la liste vide et les entrées nulles du module de configuration", true] },
+		"plugin-commands": { data: DATA, prefix: ">" },
+		"plugin-mixed": { data: DATA, query: "deploy" },
+		"plugin-source": { data: DATA, query: "doc database" },
+		"plugin-source-long": { data: DATA, query: "doc ", runbooks: LONG_RUNBOOKS },
+		"plugin-form": { data: DATA, plugin: { command: "scale", type: "api" } },
+		"plugin-form-empty": { data: DATA, plugin: { command: "restart" } },
+		"plugin-preview": { data: DATA, plugin: { command: "scale", type: "api-server", enter: 3 } },
+		"plugin-confirm": { data: DATA, plugin: { command: "restart", type: "auth", enter: 1, phrase: "au" } },
+		"plugin-confirm-ready": { data: DATA, plugin: { command: "restart", type: "auth", enter: 1, phrase: "auth" } },
 		failed: { data: DATA, answer: { question: "Summarize the release notes", events: [{ kind: "result", error: true, text: "Claude Code could not answer. Try again, or check that Claude Code is signed in." }] } }
 	};
 
@@ -75,16 +137,40 @@
 		document.dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey: Boolean(ctrl), bubbles: true }));
 	}
 
+	function fill(selector, text) {
+		const input = document.querySelector(selector);
+		input.value = text;
+		input.dispatchEvent(new Event("input", { bubbles: true }));
+	}
+
+	async function runPlugin(launcher, plugin) {
+		launcher.pluginCommand(PLUGIN, plugin.command);
+		await settle();
+		if (plugin.type) {
+			fill(".plugin-form .field.active .field-input", plugin.type);
+			await settle();
+		}
+		for (let step = 0; step < (plugin.enter || 0); step++) {
+			press("Enter");
+			await settle();
+		}
+		if (plugin.phrase) {
+			fill("#plugin-phrase", plugin.phrase);
+		}
+	}
+
 	window.HaloLauncherDemo = {
 		STATES,
-		start(launcher, params) {
+		call,
+		async start(launcher, params) {
 			document.body.classList.add("demo");
 			if (params.get("theme")) {
 				document.documentElement.dataset.theme = params.get("theme");
 				document.body.classList.toggle("light", params.get("theme") === "light");
 			}
 			const state = STATES[params.get("state") || "open"] || STATES.open;
-			launcher.load(state.data);
+			runbooks = state.runbooks || RUNBOOKS;
+			await launcher.load(state.data);
 			if (state.prefix) {
 				type(state.prefix);
 			}
@@ -120,6 +206,12 @@
 			}
 			if (state.task) {
 				launcher.task(state.task.folder, state.task.mode, state.task.permissions);
+			}
+			if (state.plugin) {
+				await runPlugin(launcher, state.plugin);
+			}
+			if (state.query) {
+				await settle();
 			}
 		}
 	};

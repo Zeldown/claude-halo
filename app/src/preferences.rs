@@ -21,16 +21,6 @@ const SHORTCUTS: [&str; 4] = ["launcherShortcut", "pinShortcut", "dictateShortcu
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct PluginInfo {
-	id: String,
-	name: String,
-	version: String,
-	enabled: bool,
-	crashed: bool,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct SettingsInfo {
 	#[serde(flatten)]
 	values: Settings,
@@ -39,7 +29,8 @@ pub struct SettingsInfo {
 	changed: Vec<String>,
 	launcher_active: String,
 	terminals: Vec<crate::terminals::TerminalInfo>,
-	plugins: Vec<PluginInfo>,
+	#[serde(flatten)]
+	plugins: crate::manage::PluginsInfo,
 	version: String,
 	repository: String,
 }
@@ -64,17 +55,7 @@ pub fn report(app: &AppHandle) -> SettingsInfo {
 		locale: gui::locale_info(),
 		launcher_active: crate::launcher::active_shortcut(app),
 		terminals,
-		plugins: plugins::Registry::load()
-			.plugins
-			.into_iter()
-			.map(|record| PluginInfo {
-				name: plugins::load_manifest(&plugins::plugin_dir(&record.id)).map(|manifest| manifest.name).unwrap_or_else(|_| record.id.clone()),
-				id: record.id,
-				version: record.version,
-				enabled: record.enabled,
-				crashed: record.crashed,
-			})
-			.collect(),
+		plugins: crate::manage::info(),
 		version: env!("CARGO_PKG_VERSION").to_owned(),
 		repository: gui::REPOSITORY.to_owned(),
 	}

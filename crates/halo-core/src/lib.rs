@@ -9,6 +9,7 @@ pub mod presence;
 pub mod question;
 pub mod registry;
 pub mod settings;
+pub mod signing;
 pub mod terminal;
 pub mod time;
 pub mod transcript;

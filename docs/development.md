@@ -128,7 +128,7 @@ Every text lives in `ui/locales/<language>.json`, one file per language, English
 
 Plugins add their own items to the island (a build, a review, a deployment, a metric) and their own buttons, in Halo's templates so they look native. On Windows, each plugin runs in its own process inside an AppContainer with no capabilities: it reaches the network, files and commands only through Halo, which allows exactly what its manifest declares and the user accepted. A plugin that crashes or uses too much is stopped without taking Halo down. Plugins are turned off on macOS and Linux until they have a sandbox there.
 
-Write your own with the [plugin API](plugins.md) and the [example](../examples/hello-plugin).
+Write your own with the [plugin API](plugins/index.md) and the [example](../examples/hello-plugin).
 
 ## Releases
 

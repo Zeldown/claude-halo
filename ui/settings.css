@@ -204,11 +204,42 @@ mark { background: none; color: var(--text); font-weight: 650; text-decoration: 
 .icon { width: 16px; height: 16px; display: block; flex: none; }
 .spin { animation: spin 0.8s steps(8) infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
-.plugin-list { display: flex; flex-direction: column; gap: 8px; width: 100%; }
-.plugin-row { display: flex; align-items: center; gap: 10px; min-height: 28px; }
-.plugin-row .name { font-size: 13px; font-weight: 560; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.plugin-row .meta { font-size: 12px; color: var(--text-tertiary); white-space: nowrap; flex: none; }
-.plugin-row .meta.bad { color: var(--red); }
+.btn.primary { background: var(--primary-bg); color: var(--primary-text); }
+.btn.primary:hover { background: var(--primary-bg); opacity: 0.9; }
+.pcards { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+.pcard { border-radius: 9px; background: var(--surface); min-width: 0; }
+.pcard-head { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 0 12px; min-width: 0; }
+.pcard-open { flex: 1; min-width: 0; min-height: 52px; display: flex; align-items: center; gap: 12px; border: none; background: transparent; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.pcard-open > .icon { color: var(--text-secondary); transition: transform 160ms; }
+.pcard.open .pcard-open > .icon { transform: rotate(180deg); }
+.ptext { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.pcard .name { font-size: 13px; font-weight: 560; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pcard .sub { font-size: 12px; line-height: 17px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sub .bad { color: var(--red); }
+.sub .warn { color: var(--amber); }
+.meta.mono, .reg-row .url { font-family: var(--mono); font-size: 11.5px; }
+.pcard > .pcard-text { margin: 0 12px 12px; }
+.pcard-body { padding: 0 12px 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.pcard-text { font-size: 12.5px; line-height: 18px; color: var(--text-secondary); overflow-wrap: anywhere; }
+.pcard-meta { font-size: 12px; line-height: 17px; color: var(--text-secondary); overflow-wrap: anywhere; }
+.pcard-title { font-size: 12px; font-weight: 600; line-height: 17px; padding-top: 4px; }
+.pcard-update { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 8px; background: var(--surface); }
+.pcard-actions { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 4px; }
+.perm-list { list-style: none; display: flex; flex-direction: column; gap: 4px; padding: 0; margin: 0; }
+.perm-list li { display: flex; align-items: baseline; gap: 8px; font-size: 12.5px; line-height: 18px; overflow-wrap: anywhere; min-width: 0; }
+.tag { flex: none; font-size: 11px; font-weight: 600; line-height: 16px; padding: 0 6px; border-radius: 5px; background: var(--surface-hover); }
+.tag.new { color: var(--amber); }
+.plog { max-height: 180px; overflow: auto; margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--stage); font-family: var(--mono); font-size: 11.5px; line-height: 17px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.reg-list { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+.reg-row { display: flex; align-items: center; gap: 10px; min-height: 32px; min-width: 0; }
+.reg-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.reg-row .name { font-size: 13px; font-weight: 560; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.reg-row .url { color: var(--text-secondary); line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.reg-row .meta { font-size: 12px; color: var(--text-secondary); flex: none; }
+.icon-gap { width: 28px; flex: none; }
+.reg-add { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; padding-top: 4px; }
+.reg-add .field { flex: 1 1 180px; min-width: 0; }
+[data-row="pluginFolder"] .field { flex: 1 1 200px; width: auto; }
 
 .preview-block { padding: 8px 0 16px; }
 .preview { position: relative; height: 196px; border-radius: 10px; background: var(--stage); overflow: hidden; }

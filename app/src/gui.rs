@@ -9,7 +9,7 @@ use halo_core::decision::Decision;
 use halo_core::i18n;
 use halo_core::presence::Surface;
 use serde::Serialize;
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 use crate::cli;
@@ -374,7 +374,7 @@ pub fn run(demo: bool, welcome: bool) -> i32 {
 	let result = tauri::Builder::default()
 		.manage(shared.clone())
 		.plugin(tauri_plugin_updater::Builder::new().build())
-		.invoke_handler(tauri::generate_handler![ready, shape, focus_session, answer, keyboard, locale_info, crate::preferences::settings_info, crate::preferences::set_setting, crate::preferences::reset_setting, crate::preferences::settings_schema, crate::preferences::settings_open, crate::preferences::settings_shown, crate::preferences::settings_recording, open_repository, uninstall, answer_keys, peek_zone, plugin_action, plugin_locales, crate::plugins::plugin_catalog, crate::plugins::plugin_command, crate::plugins::plugin_complete, crate::plugins::plugin_prepare, crate::plugins::plugin_run, crate::plugins::plugin_query, crate::plugins::plugin_open, crate::plugins::plugin_view_open, crate::plugins::plugin_view_close, crate::plugins::plugin_view_prepare, crate::launcher::launcher_data, crate::launcher::launcher_close, crate::launcher::launcher_run, crate::launcher::claude_status, crate::launcher::claude_help, crate::ask::ask_start, crate::ask::ask_send, crate::ask::ask_stop, crate::ask::ask_promote, crate::ask::ask_promote_command, crate::ask::ask_task, crate::ask::ask_task_command, crate::ask::ask_task_terminal, crate::voice::voice_correct, crate::voice::voice_send, crate::read::voice_read, crate::read::voice_read_choice, crate::read::voice_read_stop, crate::models::voice_status, crate::models::voice_install, crate::remote::remote_set, crate::remote::remote_cancel, crate::remote::remote_health, welcome_open, crate::welcome::welcome_state, crate::welcome::welcome_plan, crate::welcome::welcome_apply, crate::welcome::welcome_claude, crate::welcome::welcome_finish, crate::updates::update_status, crate::updates::update_check, crate::updates::update_install, crate::updates::update_dismiss_restored, crate::updates::update_news_done])
+		.invoke_handler(tauri::generate_handler![ready, shape, focus_session, answer, keyboard, locale_info, crate::preferences::settings_info, crate::preferences::set_setting, crate::preferences::reset_setting, crate::preferences::settings_schema, crate::preferences::settings_open, crate::preferences::settings_shown, crate::preferences::settings_recording, crate::manage::plugin_uninstall, crate::manage::plugin_install, crate::manage::plugin_update, crate::manage::plugin_check, crate::manage::plugin_developer_load, crate::manage::plugin_log, crate::manage::registry_add, crate::manage::registry_remove, crate::manage::registry_enable, open_repository, uninstall, answer_keys, peek_zone, plugin_action, plugin_locales, crate::plugins::plugin_catalog, crate::plugins::plugin_command, crate::plugins::plugin_complete, crate::plugins::plugin_prepare, crate::plugins::plugin_run, crate::plugins::plugin_query, crate::plugins::plugin_open, crate::plugins::plugin_view_open, crate::plugins::plugin_view_close, crate::plugins::plugin_view_prepare, crate::launcher::launcher_data, crate::launcher::launcher_close, crate::launcher::launcher_run, crate::launcher::claude_status, crate::launcher::claude_help, crate::ask::ask_start, crate::ask::ask_send, crate::ask::ask_stop, crate::ask::ask_promote, crate::ask::ask_promote_command, crate::ask::ask_task, crate::ask::ask_task_command, crate::ask::ask_task_terminal, crate::voice::voice_correct, crate::voice::voice_send, crate::read::voice_read, crate::read::voice_read_choice, crate::read::voice_read_stop, crate::models::voice_status, crate::models::voice_install, crate::remote::remote_set, crate::remote::remote_cancel, crate::remote::remote_health, welcome_open, crate::welcome::welcome_state, crate::welcome::welcome_plan, crate::welcome::welcome_apply, crate::welcome::welcome_claude, crate::welcome::welcome_finish, crate::updates::update_status, crate::updates::update_check, crate::updates::update_install, crate::updates::update_dismiss_restored, crate::updates::update_news_done])
 		.setup(move |app| {
 			let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(if demo { "index.html?live-demo".into() } else { "index.html".into() }))
 				.title("Claude Halo")
@@ -409,6 +409,7 @@ pub fn run(demo: bool, welcome: bool) -> i32 {
 			crate::models::setup(app);
 			crate::updates::setup(app);
 			if !demo {
+				crate::manage::schedule(app.handle().clone(), shared.clone());
 				let _ = crate::tray::setup(app);
 			}
 			if let Some(handle) = hwnd(&window) {
@@ -515,6 +516,15 @@ pub fn run(demo: bool, welcome: bool) -> i32 {
 							native::chime();
 						}
 						loop_shared.plugins.sessions_changed(&snapshot);
+						for (call, responder) in engine.take_tool_calls() {
+							let plugins = loop_shared.plugins.clone();
+							let token = engine.token();
+							thread::spawn(move || {
+								let text = |key: &str| call.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
+								let output = plugins.call_tool(&text("plugin"), &text("tool"), call.get("input").cloned().unwrap_or_else(|| json!({})), call.get("origin").cloned().unwrap_or(Value::Null)).unwrap_or_else(|error| json!({ "content": [{ "type": "text", "text": format!("The plugin did not answer: {error}.") }], "isError": true }));
+								let _ = responder.reply(&halo_core::wire::Reply { token, output: Some(output) });
+							});
+						}
 						for promotion in engine.take_promotions() {
 							let _ = app_handle.emit_to(crate::launcher::LABEL, "launcher://promote-offer", promotion);
 						}

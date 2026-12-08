@@ -29,6 +29,8 @@ pub const MAX_COLUMNS: usize = 6;
 pub const MAX_FIELDS: usize = 12;
 pub const MAX_LOG_LINES: usize = 500;
 pub const MAX_VIEW_ACTIONS: usize = 8;
+pub const MAX_TOOLS: usize = 16;
+pub const MAX_TOOL_OUTPUT: usize = 64 * 1024;
 
 pub const ICONS: [&str; 11] = ["spinner", "check", "question", "warn", "shield", "chat", "plan", "pause", "dot", "download", "clock"];
 pub const TONES: [&str; 5] = ["neutral", "accent", "success", "warning", "danger"];
@@ -127,11 +129,12 @@ pub struct Contributes {
 	pub commands: Vec<CommandSpec>,
 	pub sources: Vec<SourceSpec>,
 	pub views: Vec<ViewSpec>,
+	pub tools: Vec<ToolSpec>,
 }
 
 impl Contributes {
 	pub fn is_empty(&self) -> bool {
-		self.commands.is_empty() && self.sources.is_empty() && self.views.is_empty()
+		self.commands.is_empty() && self.sources.is_empty() && self.views.is_empty() && self.tools.is_empty()
 	}
 }
 
@@ -172,6 +175,21 @@ pub struct ViewSpec {
 	#[serde(default)]
 	pub subtitle: Option<Text>,
 	pub template: Template,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolSpec {
+	pub name: String,
+	pub description: String,
+	#[serde(default = "default_schema")]
+	pub input_schema: Value,
+	#[serde(default)]
+	pub risk: Risk,
+}
+
+fn default_schema() -> Value {
+	json!({ "type": "object", "properties": {} })
 }
 
 fn default_urgency() -> Urgency {
@@ -258,7 +276,7 @@ impl Manifest {
 		if self.api < 2 && (!contributes.is_empty() || self.activation.is_some()) {
 			return invalid("api");
 		}
-		if contributes.commands.len() > MAX_COMMANDS || contributes.sources.len() > MAX_SOURCES || contributes.views.len() > MAX_VIEWS {
+		if contributes.commands.len() > MAX_COMMANDS || contributes.sources.len() > MAX_SOURCES || contributes.views.len() > MAX_VIEWS || contributes.tools.len() > MAX_TOOLS {
 			return invalid("count");
 		}
 		let mut ids: Vec<&str> = Vec::new();
@@ -285,6 +303,15 @@ impl Manifest {
 			}
 			ids.push(&view.id);
 		}
+		ids.clear();
+		for tool in &contributes.tools {
+			let described = (1..=1000).contains(&tool.description.chars().count());
+			let schema = tool.input_schema.get("type").and_then(Value::as_str) == Some("object");
+			if !is_name(&tool.name, 32) || ids.contains(&tool.name.as_str()) || !described || !schema || tool.risk == Risk::High {
+				return invalid(&tool.name);
+			}
+			ids.push(&tool.name);
+		}
 		Ok(())
 	}
 
@@ -304,10 +331,15 @@ impl Manifest {
 		self.contributes.views.iter().find(|view| view.id == id)
 	}
 
+	pub fn tool(&self, name: &str) -> Option<&ToolSpec> {
+		self.contributes.tools.iter().find(|tool| tool.name == name)
+	}
+
 	pub fn contributes_more(&self, previous: &Contributes) -> bool {
 		self.contributes.commands.iter().any(|command| previous.commands.iter().find(|before| before.id == command.id).is_none_or(|before| command.risk > before.risk))
 			|| self.contributes.sources.iter().any(|source| !previous.sources.iter().any(|before| before.id == source.id))
 			|| self.contributes.views.iter().any(|view| !previous.views.iter().any(|before| before.id == view.id))
+			|| self.contributes.tools.iter().any(|tool| previous.tools.iter().find(|before| before.name == tool.name).is_none_or(|before| tool.risk > before.risk))
 	}
 
 	pub fn memory_mb(&self) -> u32 {
@@ -1041,6 +1073,19 @@ pub fn action_preview(action: &ViewAction) -> Option<Preview> {
 	sanitize_preview(Preview { summary: action.summary.clone().unwrap_or_else(|| action.title.clone()), effect: action.effect.clone(), confirm: action.confirm.clone() }, &action.id)
 }
 
+pub fn tool_result(answer: &Value) -> Value {
+	let mut text: String = answer.get("content").and_then(Value::as_array).map(|parts| parts.iter().filter(|part| part.get("type").and_then(Value::as_str) == Some("text")).filter_map(|part| part.get("text").and_then(Value::as_str)).collect::<Vec<_>>().join("
+")).unwrap_or_default();
+	if text.len() > MAX_TOOL_OUTPUT {
+		let mut end = MAX_TOOL_OUTPUT;
+		while !text.is_char_boundary(end) {
+			end -= 1;
+		}
+		text.truncate(end);
+	}
+	json!({ "content": [{ "type": "text", "text": text }], "isError": answer.get("isError").and_then(Value::as_bool).unwrap_or(false) })
+}
+
 pub fn request(id: u64, method: &str, params: Value) -> Value {
 	json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })
 }
@@ -1069,8 +1114,8 @@ pub fn plugins_dir(data: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
 	use super::{
-		confirmation_matches, exec_allowed, glob_match, host_allowed, params_valid, read_allowed, sanitize, sanitize_all, sanitize_commands, sanitize_preview, sanitize_results, sanitize_suggestions, Activation, CommandDetail, Item, Manifest, ManifestError, Permissions, Preview, Risk,
-		SourceResult, Suggestion, MAX_ITEMS, action_preview, append_lines, patch_view, sanitize_view, LogLine, Template, View, MAX_LOG_LINES,
+		confirmation_matches, exec_allowed, glob_match, host_allowed, params_valid, read_allowed, sanitize, sanitize_all, sanitize_commands, sanitize_preview, sanitize_results, sanitize_suggestions, Activation, CommandDetail, Contributes, Item, Manifest, ManifestError, Permissions, Preview, Risk,
+		SourceResult, Suggestion, MAX_ITEMS, MAX_TOOL_OUTPUT, tool_result, action_preview, append_lines, patch_view, sanitize_view, LogLine, Template, View, MAX_LOG_LINES,
 	};
 	use crate::model::Urgency;
 	use serde_json::json;
@@ -1240,6 +1285,33 @@ mod tests {
 		assert!(matches!(with(json!({ "commands": [{ "id": "a", "title": "A" }, { "id": "a", "title": "B" }] })), Err(ManifestError::InvalidContribution(_))));
 		assert!(matches!(with(json!({ "sources": [{ "id": "s", "title": "S", "keyword": "Doc" }] })), Err(ManifestError::InvalidContribution(_))));
 		assert!(matches!(with(json!({ "sources": [{ "id": "s", "title": "S", "keyword": "d" }, { "id": "t", "title": "T", "keyword": "d" }] })), Err(ManifestError::InvalidContribution(_))));
+		assert!(matches!(with(json!({ "tools": [{ "name": "wipe", "description": "Wipes", "risk": "high" }] })), Err(ManifestError::InvalidContribution(_))));
+		assert!(matches!(with(json!({ "tools": [{ "name": "status", "description": "" }] })), Err(ManifestError::InvalidContribution(_))));
+		assert!(matches!(with(json!({ "tools": [{ "name": "status", "description": "State", "inputSchema": { "type": "string" } }] })), Err(ManifestError::InvalidContribution(_))));
+		let tools = with(json!({ "tools": [{ "name": "status", "description": "State of the services", "risk": "read" }] })).unwrap();
+		assert_eq!(tools.tool("status").unwrap().input_schema["type"], "object");
+	}
+
+	#[test]
+	fn tool_results_keep_only_clipped_text() {
+		let answer = json!({ "content": [{ "type": "text", "text": "a" }, { "type": "image", "data": "x" }, { "type": "text", "text": "b" }], "isError": true });
+		assert_eq!(tool_result(&answer), json!({ "content": [{ "type": "text", "text": "a
+b" }], "isError": true }));
+		let long = tool_result(&json!({ "content": [{ "type": "text", "text": "é".repeat(MAX_TOOL_OUTPUT) }] }));
+		assert!(long["content"][0]["text"].as_str().unwrap().len() <= MAX_TOOL_OUTPUT);
+		assert_eq!(tool_result(&json!(null))["isError"], false);
+	}
+
+	#[test]
+	fn new_or_riskier_tools_need_a_new_consent() {
+		let mut value: serde_json::Value = serde_json::from_str(V2).unwrap();
+		value["contributes"] = json!({ "tools": [{ "name": "status", "description": "State", "risk": "medium" }] });
+		let manifest = Manifest::parse(&value.to_string()).unwrap();
+		assert!(manifest.contributes_more(&Contributes::default()));
+		let mut before = manifest.contributes.clone();
+		assert!(!manifest.contributes_more(&before));
+		before.tools[0].risk = Risk::Read;
+		assert!(manifest.contributes_more(&before));
 	}
 
 	#[test]

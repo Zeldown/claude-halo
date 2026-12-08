@@ -59,15 +59,24 @@ pub struct Engine {
 	toggle_pin: Cell<bool>,
 	toggle_bar: Cell<bool>,
 	promotions: std::cell::RefCell<Vec<Value>>,
+	tool_calls: std::cell::RefCell<Vec<(Value, Responder)>>,
 }
 
 impl Engine {
 	pub fn new(token: String, config_dirs: Vec<PathBuf>, sender: Sender<Input>, answers: bool) -> Engine {
-		Engine { model: Model::new(), presence: Presence::new(), token, config_dirs, waiting: HashMap::new(), watched: HashSet::new(), sender, answers, hold_ms: HOLD_MS, plugins: BTreeMap::new(), notices: Vec::new(), reload_plugins: Cell::new(false), toggle_pin: Cell::new(false), toggle_bar: Cell::new(false), promotions: std::cell::RefCell::new(Vec::new()) }
+		Engine { model: Model::new(), presence: Presence::new(), token, config_dirs, waiting: HashMap::new(), watched: HashSet::new(), sender, answers, hold_ms: HOLD_MS, plugins: BTreeMap::new(), notices: Vec::new(), reload_plugins: Cell::new(false), toggle_pin: Cell::new(false), toggle_bar: Cell::new(false), promotions: std::cell::RefCell::new(Vec::new()), tool_calls: std::cell::RefCell::new(Vec::new()) }
 	}
 
 	pub fn take_promotions(&self) -> Vec<Value> {
 		self.promotions.take()
+	}
+
+	pub fn take_tool_calls(&self) -> Vec<(Value, Responder)> {
+		self.tool_calls.take()
+	}
+
+	pub fn token(&self) -> String {
+		self.token.clone()
 	}
 
 	pub fn take_pin_toggle(&self) -> bool {
@@ -199,6 +208,12 @@ impl Engine {
 				if envelope.payload.get("ping").is_some() {
 					if let Some(responder) = responder {
 						let _ = responder.reply(&Reply { token: self.token.clone(), output: None });
+					}
+					return false;
+				}
+				if let Some(call) = envelope.payload.get("tool") {
+					if let Some(responder) = responder {
+						self.tool_calls.borrow_mut().push((call.clone(), responder));
 					}
 					return false;
 				}

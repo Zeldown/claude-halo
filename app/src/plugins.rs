@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use halo_core::model::Urgency;
 use halo_core::plugin::{
 	self, action_preview, append_lines, confirmation_matches, error, exec_allowed, host_allowed, notification, params_valid, patch_view, read_allowed, request, result, sanitize_all, sanitize_commands, sanitize_preview, sanitize_results,
-	sanitize_suggestions, sanitize_view, Activation, CommandDetail, Contributes, Item, LogLine, Manifest, Network, Permissions, Preview, Risk, SourceResult, Suggestion, Template, Text, View, ERROR_DENIED, ERROR_FAILED, ERROR_INVALID, ERROR_UNKNOWN_METHOD,
+	sanitize_suggestions, sanitize_view, tool_result, Activation, CommandDetail, Contributes, Item, LogLine, Manifest, Network, Permissions, Preview, Risk, SourceResult, Suggestion, Template, Text, View, ERROR_DENIED, ERROR_FAILED, ERROR_INVALID, ERROR_UNKNOWN_METHOD,
 	MANIFEST_FILE, MIXED_RESULTS,
 };
 use halo_core::wire::{data_dir, home_dir};
@@ -20,7 +20,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::engine::Input;
+use crate::package;
 use crate::sandbox::{self, Limits};
+use crate::secrets;
 
 const MAX_LINE: usize = 256 * 1024;
 const MAX_PAYLOAD: usize = 1024 * 1024;
@@ -37,6 +39,8 @@ const QUERY_WITHIN: Duration = Duration::from_millis(500);
 const PREVIEW_WITHIN: Duration = Duration::from_secs(5);
 const TOKEN_LIFETIME: Duration = Duration::from_secs(600);
 const VIEW_WITHIN: Duration = Duration::from_secs(5);
+const TOOL_WITHIN: Duration = Duration::from_secs(60);
+const MAX_SECRET: usize = 4096;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -51,6 +55,41 @@ pub struct Record {
 	pub crashed: bool,
 	#[serde(default)]
 	pub granted_contributes: Contributes,
+	#[serde(default)]
+	pub key: Option<String>,
+	#[serde(default)]
+	pub registry: Option<String>,
+	#[serde(default)]
+	pub pending: Option<Pending>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Pending {
+	pub version: String,
+	pub url: String,
+	pub sha256: String,
+	pub permissions: Permissions,
+	pub max_urgency: Urgency,
+	pub contributes: Contributes,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClaudeTool {
+	pub name: String,
+	pub plugin: String,
+	pub tool: String,
+	pub description: String,
+	pub input_schema: Value,
+	pub risk: Risk,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Checked {
+	Updated(String, String),
+	Waiting(String, String),
+	Failed(String, String),
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -133,6 +172,17 @@ pub fn host_call(manifest: &Manifest, method: &str, params: &Value, home: &Path,
 				return Err(denied());
 			}
 			http(params, &url)
+		}
+		"host.secret.get" | "host.secret.set" | "host.secret.delete" => {
+			let key = text("key").filter(|key| (1..=64).contains(&key.len()) && key.chars().all(|character| character.is_ascii_alphanumeric() || matches!(character, '-' | '_' | '.'))).ok_or_else(invalid)?;
+			match method {
+				"host.secret.get" => Ok(json!({ "value": secrets::get(&manifest.id, &key) })),
+				"host.secret.set" => {
+					let value = text("value").filter(|value| value.len() <= MAX_SECRET).ok_or_else(invalid)?;
+					secrets::set(&manifest.id, &key, &value, store).map(|_| json!({})).map_err(|error| (ERROR_FAILED, error))
+				}
+				_ => secrets::delete(&manifest.id, &key, store).map(|_| json!({})).map_err(|error| (ERROR_FAILED, error)),
+			}
 		}
 		"host.store.get" => {
 			let key = text("key").ok_or_else(invalid)?;
@@ -425,6 +475,25 @@ fn enabled_plugins() -> Vec<(Record, Manifest)> {
 	Registry::load().plugins.into_iter().filter(|record| record.enabled && !record.crashed).filter_map(|record| load_manifest(&plugin_dir(&record.id)).ok().map(|manifest| (granted_manifest(&manifest, &record), record))).map(|(manifest, record)| (record, manifest)).collect()
 }
 
+pub fn tool_name(plugin: &str, tool: &str) -> String {
+	let prefix = plugin.rsplit('.').next().unwrap_or(plugin);
+	format!("{prefix}_{tool}").chars().map(|character| if character.is_ascii_alphanumeric() || character == '_' { character } else { '_' }).take(64).collect()
+}
+
+pub fn claude_tools(read_only: bool) -> Vec<ClaudeTool> {
+	let mut tools: Vec<ClaudeTool> = Vec::new();
+	for (record, manifest) in enabled_plugins() {
+		for tool in manifest.contributes.tools.iter().filter(|tool| !read_only || tool.risk == Risk::Read) {
+			let name = tool_name(&record.id, &tool.name);
+			if tools.iter().any(|existing| existing.name == name) {
+				continue;
+			}
+			tools.push(ClaudeTool { name, plugin: record.id.clone(), tool: tool.name.clone(), description: tool.description.clone(), input_schema: tool.input_schema.clone(), risk: tool.risk });
+		}
+	}
+	tools
+}
+
 impl Plugins {
 	pub fn start(&self, engine: Sender<Input>, language: String) {
 		if let Ok(mut context) = self.context.lock() {
@@ -668,6 +737,14 @@ impl Plugins {
 		workers.into_iter().filter_map(|worker| worker.join().ok().flatten()).collect()
 	}
 
+	pub fn call_tool(&self, plugin: &str, tool: &str, input: Value, origin: Value) -> Result<Value, String> {
+		let (_, manifest) = enabled_plugins().into_iter().find(|(record, _)| record.id == plugin).ok_or("plugin")?;
+		manifest.tool(tool).ok_or("tool")?;
+		let handle = self.handle(plugin).ok_or("plugin")?;
+		let answer = handle.call("tools.call", json!({ "tool": tool, "input": input, "callId": halo_core::wire::new_token(), "origin": origin }), TOOL_WITHIN)?;
+		Ok(tool_result(&answer))
+	}
+
 	pub fn open(&self, plugin: &str, source: &str, result: &str) -> bool {
 		let Some(handle) = self.handle(plugin) else {
 			return false;
@@ -683,7 +760,7 @@ enum Event {
 	Closed,
 }
 
-fn granted_manifest(manifest: &Manifest, record: &Record) -> Manifest {
+pub fn granted_manifest(manifest: &Manifest, record: &Record) -> Manifest {
 	let keep = |asked: &[String], allowed: &[String]| asked.iter().filter(|value| allowed.contains(value)).cloned().collect::<Vec<_>>();
 	let mut effective = manifest.clone();
 	effective.permissions.network = if manifest.permissions.network.full() && record.granted.network.full() { Network::All(true) } else { Network::Hosts(keep(manifest.permissions.network.hosts(), record.granted.network.hosts())) };
@@ -697,6 +774,7 @@ fn granted_manifest(manifest: &Manifest, record: &Record) -> Manifest {
 	effective.contributes.commands.retain(|command| record.granted_contributes.commands.iter().any(|granted| granted.id == command.id && granted.risk >= command.risk));
 	effective.contributes.sources.retain(|source| record.granted_contributes.sources.iter().any(|granted| granted.id == source.id));
 	effective.contributes.views.retain(|view| record.granted_contributes.views.iter().any(|granted| granted.id == view.id));
+	effective.contributes.tools.retain(|tool| record.granted_contributes.tools.iter().any(|granted| granted.name == tool.name && granted.risk >= tool.risk));
 	effective
 }
 
@@ -1039,6 +1117,7 @@ fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
 pub struct Prepared {
 	pub directory: PathBuf,
 	pub manifest: Manifest,
+	pub signer: Option<package::Signer>,
 	staging: Option<PathBuf>,
 }
 
@@ -1085,27 +1164,108 @@ pub fn prepare(source: &str, expected: Option<&str>) -> Result<Prepared, String>
 	if !directory.join(&manifest.entry.command).is_file() {
 		return Err(manifest.entry.command.clone());
 	}
-	Ok(Prepared { directory, manifest, staging })
+	let signer = package::verify(&directory)?;
+	if archive.is_some() && signer.is_none() {
+		return Err("unsigned".to_owned());
+	}
+	Ok(Prepared { directory, manifest, signer, staging })
 }
 
-pub fn commit(prepared: &Prepared, source: &str) -> io::Result<()> {
+pub fn commit(prepared: &Prepared, source: &str, origin: Option<&str>) -> Result<(), String> {
+	let mut registry = Registry::load();
+	let previous = registry.get(&prepared.manifest.id).cloned();
+	package::trust(previous.as_ref().and_then(|record| record.key.as_deref()), prepared.signer.as_ref())?;
 	let target = plugin_dir(&prepared.manifest.id);
 	if target.exists() {
-		fs::remove_dir_all(&target)?;
+		fs::remove_dir_all(&target).map_err(|error| error.to_string())?;
 	}
-	copy_tree(&prepared.directory, &target)?;
-	let mut registry = Registry::load();
+	copy_tree(&prepared.directory, &target).map_err(|error| error.to_string())?;
 	registry.upsert(Record {
 		id: prepared.manifest.id.clone(),
 		version: prepared.manifest.version.clone(),
-		enabled: true,
+		enabled: previous.as_ref().is_none_or(|record| record.enabled),
 		source: source.to_owned(),
 		granted: prepared.manifest.permissions.clone(),
 		granted_urgency: prepared.manifest.max_urgency,
 		crashed: false,
 		granted_contributes: prepared.manifest.contributes.clone(),
+		key: prepared.signer.as_ref().map(|signer| signer.key.to_file()),
+		registry: origin.map(str::to_owned).or_else(|| previous.and_then(|record| record.registry)),
+		pending: None,
 	});
-	registry.save()
+	registry.save().map_err(|error| error.to_string())
+}
+
+pub fn consent_needed(manifest: &Manifest, previous: Option<&Record>) -> bool {
+	previous.is_none_or(|record| manifest.widens(&record.granted, record.granted_urgency) || manifest.contributes_more(&record.granted_contributes))
+}
+
+pub fn install_listing(registry: &str, id: &str) -> Result<String, String> {
+	let listing = crate::registry::catalog().into_iter().find(|listing| listing.registry == registry && listing.id == id).ok_or("plugin")?;
+	let prepared = prepare(&listing.version.url, Some(&listing.version.sha256))?;
+	if prepared.manifest.id != listing.id || prepared.signer.as_ref().map(|signer| signer.key.encoded()) != halo_core::signing::PublicKey::parse(&listing.version.key).map(|key| key.encoded()) {
+		return Err("index".to_owned());
+	}
+	commit(&prepared, &listing.version.url, Some(registry))?;
+	Ok(prepared.manifest.version.clone())
+}
+
+pub fn apply_pending(id: &str) -> Result<String, String> {
+	let pending = Registry::load().get(id).and_then(|record| record.pending.clone()).ok_or("pending")?;
+	let prepared = prepare(&pending.url, Some(&pending.sha256))?;
+	if prepared.manifest.id != id {
+		return Err("index".to_owned());
+	}
+	commit(&prepared, &pending.url, None)?;
+	Ok(prepared.manifest.version.clone())
+}
+
+pub fn check_updates() -> Vec<Checked> {
+	let catalog = crate::registry::catalog();
+	let mut outcomes = Vec::new();
+	for record in Registry::load().plugins {
+		let Some(listing) = catalog.iter().find(|listing| Some(&listing.registry) == record.registry.as_ref() && listing.id == record.id) else {
+			continue;
+		};
+		let offered = &listing.version;
+		if !halo_core::update::is_newer(&offered.version, &record.version) || record.pending.as_ref().is_some_and(|pending| pending.version == offered.version) {
+			continue;
+		}
+		let outcome = match prepare(&offered.url, Some(&offered.sha256)) {
+			Ok(prepared) if prepared.manifest.id == record.id => {
+				let same_key = package::trust(record.key.as_deref(), prepared.signer.as_ref()).is_ok();
+				if same_key && !consent_needed(&prepared.manifest, Some(&record)) {
+					match commit(&prepared, &offered.url, None) {
+						Ok(()) => Checked::Updated(record.id.clone(), offered.version.clone()),
+						Err(error) => Checked::Failed(record.id.clone(), error),
+					}
+				} else if same_key {
+					let mut registry = Registry::load();
+					let mut stored = record.clone();
+					stored.pending = Some(Pending { version: offered.version.clone(), url: offered.url.clone(), sha256: offered.sha256.clone(), permissions: prepared.manifest.permissions.clone(), max_urgency: prepared.manifest.max_urgency, contributes: prepared.manifest.contributes.clone() });
+					registry.upsert(stored);
+					match registry.save() {
+						Ok(()) => Checked::Waiting(record.id.clone(), offered.version.clone()),
+						Err(error) => Checked::Failed(record.id.clone(), error.to_string()),
+					}
+				} else {
+					Checked::Failed(record.id.clone(), "key".to_owned())
+				}
+			}
+			Ok(_) => Checked::Failed(record.id.clone(), "index".to_owned()),
+			Err(error) => Checked::Failed(record.id.clone(), error),
+		};
+		outcomes.push(outcome);
+	}
+	outcomes
+}
+
+pub fn log_tail(id: &str, count: usize) -> Vec<String> {
+	let directory = data_dir().join("logs");
+	let mut lines: Vec<String> = [directory.join(format!("{id}.1.log")), directory.join(format!("{id}.log"))].iter().filter_map(|path| fs::read_to_string(path).ok()).flat_map(|text| text.lines().map(str::to_owned).collect::<Vec<_>>()).collect();
+	let skip = lines.len().saturating_sub(count);
+	lines.drain(..skip);
+	lines
 }
 
 pub fn remove(id: &str) -> io::Result<bool> {
@@ -1115,6 +1275,11 @@ pub fn remove(id: &str) -> io::Result<bool> {
 	}
 	registry.plugins.retain(|record| record.id != id);
 	registry.save()?;
+	secrets::clear(id, &plugin_data_dir(id).join("store.json"));
+	let logs = data_dir().join("logs");
+	for path in [logs.join(format!("{id}.log")), logs.join(format!("{id}.1.log"))] {
+		let _ = fs::remove_file(path);
+	}
 	for directory in [plugin_dir(id), plugin_data_dir(id)] {
 		if directory.exists() {
 			fs::remove_dir_all(directory)?;
@@ -1255,7 +1420,7 @@ mod tests {
 		}
 		fs::copy(&exe, source.path().join("hello-plugin.exe")).unwrap();
 		let prepared = prepare(&source.path().display().to_string(), None).unwrap();
-		commit(&prepared, "test").unwrap();
+		commit(&prepared, "test", None).unwrap();
 		assert!(Registry::load().get("dev.claudehalo.hello").is_some_and(|record| record.enabled));
 		let (sender, receiver) = mpsc::channel();
 		let plugins = Plugins::default();
@@ -1313,6 +1478,13 @@ mod tests {
 		let update = views.recv_timeout(Duration::from_secs(10)).unwrap();
 		assert_eq!(update["content"]["status"]["text"]["params"]["word"], "hola");
 		assert!(plugins.close_view("dev.claudehalo.hello", "languages"));
+		let tools = super::claude_tools(true);
+		assert_eq!(tools.iter().map(|tool| tool.name.as_str()).collect::<Vec<_>>(), ["hello_translate"]);
+		assert_eq!(super::claude_tools(false).len(), 2);
+		let translated = plugins.call_tool("dev.claudehalo.hello", "translate", json!({ "language": "Español" }), json!({ "kind": "task", "id": 1 })).unwrap();
+		assert_eq!(translated["content"][0]["text"], "In Español: hola");
+		assert_eq!(translated["isError"], false);
+		assert!(plugins.call_tool("dev.claudehalo.hello", "unknown", json!({}), json!(null)).is_err());
 		assert!(plugins.prepare_action("dev.claudehalo.hello", "languages", "say", Some("hola"), json!({})).is_err());
 		plugins.broadcast("shutdown", json!({}));
 		std::thread::sleep(Duration::from_millis(500));

@@ -55,7 +55,7 @@ fn voice(kind: &str, folder: &Path, threads: i32) -> Option<OfflineTts> {
 }
 
 fn samples(encoded: &str) -> Vec<f32> {
-	base64::engine::general_purpose::STANDARD.decode(encoded).unwrap_or_default().chunks_exact(4).map(|bytes| f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])).collect()
+	base64::engine::general_purpose::STANDARD.decode(encoded).unwrap_or_default().as_chunks::<4>().0.iter().map(|bytes| f32::from_le_bytes(*bytes)).collect()
 }
 
 fn main() {

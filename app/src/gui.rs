@@ -108,8 +108,9 @@ fn place(window: &WebviewWindow) {
 }
 
 #[tauri::command]
-fn ready(app: AppHandle, window: WebviewWindow, shared: State<'_, Arc<Shared>>) {
+async fn ready(app: AppHandle, window: WebviewWindow) {
 	let _ = crate::launcher::create_window(&app);
+	let shared = app.state::<Arc<Shared>>();
 	let payload = shared.latest.lock().ok().and_then(|latest| latest.clone());
 	let hidden = payload.as_ref().is_none_or(|payload| payload.surface == Surface::Hidden);
 	if let Some(payload) = payload {

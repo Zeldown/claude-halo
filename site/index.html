@@ -8,6 +8,21 @@
 	<link rel="canonical" href="{canonical}">
 	<link rel="alternate" hreflang="en" href="{alternateEn}">
 	<link rel="alternate" hreflang="fr" href="{alternateFr}">
+	<link rel="alternate" hreflang="x-default" href="{alternateEn}">
+	<meta property="og:type" content="website">
+	<meta property="og:site_name" content="Claude Halo">
+	<meta property="og:title" content="{title}">
+	<meta property="og:description" content="{description}">
+	<meta property="og:url" content="{canonical}">
+	<meta property="og:locale" content="{locale}">
+	<meta property="og:image" content="{socialImage}">
+	<meta property="og:image:width" content="1280">
+	<meta property="og:image:height" content="640">
+	<meta name="twitter:card" content="summary_large_image">
+	<meta name="twitter:title" content="{title}">
+	<meta name="twitter:description" content="{description}">
+	<meta name="twitter:image" content="{socialImage}">
+	<script type="application/ld+json">{structuredData}</script>
 	<link rel="icon" type="image/png" href="{root}assets/icon.png">
 	<link rel="stylesheet" href="{root}assets/site.css">
 	<script>if (/Macintosh|Mac OS X/.test(navigator.userAgent)) document.documentElement.classList.add("on-mac"); else if (/Linux|X11/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent)) document.documentElement.classList.add("on-linux");</script>
@@ -58,6 +73,11 @@
 			</div>
 		</section>
 		<p class="small">{requires}</p>
+		<img class="hero" src="{hero}" alt="{heroAlt}" width="960" height="460">
+		<div class="features">
+			<h2>{featuresTitle}</h2>
+			{features}
+		</div>
 	</main>
 	<footer>
 		<span>{footer}</span>

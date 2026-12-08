@@ -25,6 +25,7 @@ JSON-RPC 2.0 over stdin and stdout, one JSON object per line, UTF-8. A line is a
 | `host.http` | request | `{ method, url, headers?, body?, timeoutMs? }` | `{ status, headers, body }` |
 | `host.read` | request | `{ path }` | `{ text }` |
 | `host.exec` | request | `{ command, args?, timeoutMs? }` | `{ code, stdout, stderr }` |
+| `host.open` | request | `{ url }` | `{}`: opens an `http` or `https` address in the default browser |
 | `host.store.get` | request | `{ key }` | `{ value }` |
 | `host.store.set` | request | `{ key, value }` | `{}` |
 | `host.secret.get` | request | `{ key }` | `{ value }` (`null` when absent) |
@@ -32,6 +33,8 @@ JSON-RPC 2.0 over stdin and stdout, one JSON object per line, UTF-8. A line is a
 | `host.secret.delete` | request | `{ key }` | `{}` |
 
 Secrets (tokens, passwords) are kept in the system keychain (Windows Credential Manager), never in a file: a key is 1 to 64 characters among letters, digits, `-`, `_` and `.`, a value at most 4 KB. They are deleted with the plugin.
+
+`host.exec` looks the command up on the `PATH` like a shell does on Windows, so a `.cmd` or `.bat` command works as well as an `.exe`. `host.exec` and `host.http` run in the background: a slow call never holds the plugin's other messages, and a plugin may have 4 of them in flight (Halo answers `busy` to a fifth). `host.open` is only accepted within 30 seconds after the user acted on the plugin (a command, a view action, an island button, a search result), once per action.
 
 At most 20 messages per second. Bodies, files and outputs are limited to 1 MB, text only. A refused call returns the error `-32001` (permission denied); a malformed one `-32602`; an unknown method `-32601`; a failed one `-32002`.
 

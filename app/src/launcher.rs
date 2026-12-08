@@ -108,6 +108,7 @@ pub fn create_window(app: &AppHandle) -> tauri::Result<()> {
 		.skip_taskbar(true)
 		.visible(false)
 		.inner_size(WIDTH, HEIGHT)
+		.disable_drag_drop_handler()
 		.additional_browser_args(gui::BROWSER_ARGUMENTS)
 		.build()?;
 	let handle = app.clone();

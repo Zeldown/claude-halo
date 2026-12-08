@@ -32,7 +32,7 @@ When Claude needs a permission or asks you a question, the island opens by itsel
 
 ## Ask Claude from anywhere
 
-Press **Alt+Space** (⌃⌥Space on a Mac, Ctrl+Alt+Space on Linux) and ask. Claude answers right in the bar, can search the web, and you choose the model and the effort. One more key turns the conversation into a full Claude Code session, in the terminal and project you want.
+Press **Alt+Space** (⌃⌥Space on a Mac, Ctrl+Alt+Space on Linux) and ask. Claude answers right in the bar, can search the web, and you choose the model and the effort. Paste a screenshot with **Ctrl+V** or drop images on the bar to show Claude what you mean. One more key turns the conversation into a full Claude Code session, in the terminal and project you want.
 
 ![An answer in the launch bar](docs/images/readme/en/bar.png)
 

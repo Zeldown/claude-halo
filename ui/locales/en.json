@@ -532,6 +532,18 @@
 			"copyFailed": "Could not copy: try again.",
 			"failed": "Could not do that: check that the folder still exists."
 		},
+		"images": {
+			"count": {
+				"one": "{count} image",
+				"other": "{count} images"
+			},
+			"remove": "Remove the image",
+			"format": "Only PNG, JPEG, GIF and WebP images can be attached.",
+			"size": "Image too heavy: 5 MB at most.",
+			"pixels": "Image too large: 8,000 px per side at most.",
+			"tooMany": "20 images at most per message.",
+			"placeholder": "Ask about these images…"
+		},
 		"task": {
 			"context": "Task · {folder} · {mode}",
 			"working": "Claude is working…",

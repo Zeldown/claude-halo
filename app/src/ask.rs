@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, State};
 
+use crate::images::{self, Image};
 use crate::launcher;
 use crate::platform::{self, Hidden};
 
@@ -310,7 +311,10 @@ fn start(app: &AppHandle, questions: &Arc<Questions>, id: u64, saved: Saved, for
 	Some(())
 }
 
-fn send(questions: &Questions, id: u64, text: &str) -> bool {
+fn send(questions: &Questions, id: u64, text: &str, images: &[Image]) -> bool {
+	let Some(content) = images::content(text, images) else {
+		return false;
+	};
 	let Ok(mut conversations) = questions.conversations.lock() else {
 		return false;
 	};
@@ -319,25 +323,25 @@ fn send(questions: &Questions, id: u64, text: &str) -> bool {
 	};
 	conversation.last_used = Instant::now();
 	conversation.busy = true;
-	writeln!(conversation.stdin, "{}", json!({ "type": "user", "message": { "role": "user", "content": text } })).is_ok() && conversation.stdin.flush().is_ok()
+	writeln!(conversation.stdin, "{}", json!({ "type": "user", "message": { "role": "user", "content": content } })).is_ok() && conversation.stdin.flush().is_ok()
 }
 
 #[tauri::command]
-pub fn ask_start(app: AppHandle, questions: State<'_, Arc<Questions>>, text: String, model: Option<String>, effort: Option<String>) -> Option<u64> {
+pub fn ask_start(app: AppHandle, questions: State<'_, Arc<Questions>>, text: String, images: Vec<Image>, model: Option<String>, effort: Option<String>) -> Option<u64> {
 	let id = questions.next.fetch_add(1, Ordering::SeqCst) + 1;
 	start(&app, &questions, id, Saved { session: String::new(), choice: Choice { model, effort }, task: None }, false)?;
-	send(&questions, id, &text).then_some(id)
+	send(&questions, id, &text, &images).then_some(id)
 }
 
 #[tauri::command]
-pub fn ask_send(app: AppHandle, questions: State<'_, Arc<Questions>>, id: u64, text: String) -> bool {
-	if send(&questions, id, &text) {
+pub fn ask_send(app: AppHandle, questions: State<'_, Arc<Questions>>, id: u64, text: String, images: Vec<Image>) -> bool {
+	if send(&questions, id, &text, &images) {
 		return true;
 	}
 	let Some(saved) = questions.sessions.lock().ok().and_then(|sessions| sessions.get(&id).cloned()) else {
 		return false;
 	};
-	start(&app, &questions, id, saved, false).is_some() && send(&questions, id, &text)
+	start(&app, &questions, id, saved, false).is_some() && send(&questions, id, &text, &images)
 }
 
 const MODES: [&str; 4] = ["default", "acceptEdits", "plan", "auto"];
@@ -396,7 +400,7 @@ fn finish_conversation(questions: &Questions, id: u64) {
 }
 
 #[tauri::command]
-pub fn ask_task(app: AppHandle, questions: State<'_, Arc<Questions>>, id: u64, folder: String, mode: String, text: String) -> Option<u64> {
+pub fn ask_task(app: AppHandle, questions: State<'_, Arc<Questions>>, id: u64, folder: String, mode: String, text: String, images: Vec<Image>) -> Option<u64> {
 	if !std::path::Path::new(&folder).is_dir() || !matches!(halo_core::terminal::place_of(&folder), halo_core::terminal::Place::Windows(_)) {
 		return None;
 	}
@@ -406,7 +410,7 @@ pub fn ask_task(app: AppHandle, questions: State<'_, Arc<Questions>>, id: u64, f
 	start(&app, &questions, task, saved, true)?;
 	finish_conversation(&questions, id);
 	let prompt = if text.trim().is_empty() { "Go ahead in this folder: do what you proposed." } else { text.trim() };
-	send(&questions, task, prompt).then_some(task)
+	send(&questions, task, prompt, &images).then_some(task)
 }
 
 fn task_resume_arguments(saved: &Saved) -> Option<(String, Vec<String>)> {
@@ -449,9 +453,54 @@ pub fn ask_stop(questions: State<'_, Arc<Questions>>, id: u64) -> bool {
 
 #[cfg(test)]
 mod tests {
-	use serde_json::json;
+	use std::io::{BufRead, BufReader, Write};
+	use std::path::PathBuf;
+
+	use serde_json::{json, Value};
 
 	use super::{arguments, event_of, internal_command, parse_models, promote_arguments, Choice};
+	use crate::images::{self, Image};
+
+	fn ask(claude: &std::path::Path, folder: &std::path::Path, resume: Option<&str>, text: &str, images: &[Image]) -> (String, String) {
+		let mut arguments: Vec<String> = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", "haiku"].iter().map(|argument| (*argument).to_owned()).collect();
+		if let Some(session) = resume {
+			arguments.extend(["--resume".to_owned(), session.to_owned(), "--fork-session".to_owned()]);
+		}
+		let mut child = internal_command(claude, &arguments, folder).spawn().unwrap();
+		let mut stdin = child.stdin.take().unwrap();
+		writeln!(stdin, "{}", json!({ "type": "user", "message": { "role": "user", "content": images::content(text, images).unwrap() } })).unwrap();
+		stdin.flush().unwrap();
+		let mut session = String::new();
+		let mut answer = String::new();
+		for line in BufReader::new(child.stdout.take().unwrap()).lines().map_while(Result::ok) {
+			let Ok(message) = serde_json::from_str::<Value>(&line) else {
+				continue;
+			};
+			if let Some(id) = message.get("session_id").and_then(Value::as_str) {
+				session = id.to_owned();
+			}
+			if message.get("type").and_then(Value::as_str) == Some("result") {
+				answer = message.get("result").and_then(Value::as_str).unwrap_or_default().to_owned();
+				break;
+			}
+		}
+		drop(stdin);
+		let _ = child.kill();
+		let _ = child.wait();
+		(session, answer)
+	}
+
+	#[test]
+	#[ignore = "asks a real Claude Code about an image, set HALO_CLAUDE to claude.exe and HALO_TEST_DIR to an empty trusted folder"]
+	fn an_image_reaches_claude_and_follows_the_resumed_session() {
+		let claude = PathBuf::from(std::env::var("HALO_CLAUDE").expect("HALO_CLAUDE"));
+		let folder = PathBuf::from(std::env::var("HALO_TEST_DIR").expect("HALO_TEST_DIR"));
+		let red = Image { media_type: "image/png".to_owned(), data: "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAT0lEQVR42u3PQQkAAAgEsIty/dMYyQi+hcEKLNO+FgEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQGBywI6LQEAwyG+sAAAAABJRU5ErkJggg==".to_owned() };
+		let (session, answer) = ask(&claude, &folder, None, "What is the main color of this image? Answer with one lowercase English word.", &[red]);
+		assert!(answer.to_lowercase().contains("red"), "first answer: {answer}");
+		let (_, answer) = ask(&claude, &folder, Some(&session), "What was the main color of the image I sent earlier? Answer with one lowercase English word.", &[]);
+		assert!(answer.to_lowercase().contains("red"), "answer after the fork: {answer}");
+	}
 
 	#[test]
 	fn every_claude_launched_by_halo_is_marked_internal() {

@@ -32,7 +32,7 @@ Quand Claude a besoin d'une permission ou vous pose une question, l'island s'ouv
 
 ## Interrogez Claude de partout
 
-Appuyez sur **Alt+Espace** (⌃⌥Espace sur Mac, Ctrl+Alt+Espace sous Linux) et posez votre question. Claude répond directement dans la barre, peut chercher sur le web, et vous choisissez le modèle et l'effort. Une touche de plus transforme la conversation en vraie session Claude Code, dans le terminal et le projet de votre choix.
+Appuyez sur **Alt+Espace** (⌃⌥Espace sur Mac, Ctrl+Alt+Espace sous Linux) et posez votre question. Claude répond directement dans la barre, peut chercher sur le web, et vous choisissez le modèle et l'effort. Collez une capture avec **Ctrl+V** ou déposez des images sur la barre pour montrer à Claude ce que vous voulez dire. Une touche de plus transforme la conversation en vraie session Claude Code, dans le terminal et le projet de votre choix.
 
 ![Une réponse dans la barre de lancement](docs/images/readme/fr/bar.png)
 

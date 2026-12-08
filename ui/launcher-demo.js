@@ -183,8 +183,27 @@
 		"plugin-log": { data: DATA, view: { id: "deploy-log" } },
 		"plugin-log-long": { data: DATA, view: { id: "deploy-log", variant: "deploy-log-long" } },
 		"plugin-form-view": { data: DATA, view: { id: "schedule" } },
+		images: { data: DATA, images: [[1280, 800], [600, 900]], query: "why is the header misaligned here" },
+		"images-many": { data: DATA, images: [[1280, 800], [600, 900], [800, 800], [1920, 1080], [400, 1200], [1024, 640], [900, 600]] },
+		"images-answer": { data: DATA, images: [[1280, 800], [600, 900]], answer: { question: "Why is the header misaligned here?", events: [{ kind: "init", model: "claude-opus-5-5" }, { kind: "text", text: "The logo has a fixed height of 40 px while the menu grows with the font size, so their centers drift apart at 150 %." }, { kind: "result", error: false }] } },
+		"images-refused": { data: DATA, images: [[1280, 800]], refused: true },
 		failed: { data: DATA, answer: { question: "Summarize the release notes", events: [{ kind: "result", error: true, text: "Claude Code could not answer. Try again, or check that Claude Code is signed in." }] } }
 	};
+
+	function placeholder(width, height) {
+		const canvas = document.createElement("canvas");
+		canvas.width = width;
+		canvas.height = height;
+		const context = canvas.getContext("2d");
+		context.fillStyle = "#DDDDDD";
+		context.fillRect(0, 0, width, height);
+		context.fillStyle = "#999999";
+		context.font = "600 " + Math.round(Math.min(width, height) / 8) + "px sans-serif";
+		context.textAlign = "center";
+		context.textBaseline = "middle";
+		context.fillText(width + " × " + height, width / 2, height / 2);
+		return new Promise((resolve) => canvas.toBlob((blob) => resolve(new File([blob], "capture-" + width + "x" + height + ".png", { type: "image/png" })), "image/png"));
+	}
 
 	function type(text) {
 		const input = document.getElementById("query");
@@ -255,6 +274,12 @@
 			const state = STATES[params.get("state") || "open"] || STATES.open;
 			runbooks = state.runbooks || RUNBOOKS;
 			await launcher.load(state.data);
+			if (state.images) {
+				await launcher.attach(await Promise.all(state.images.map(([width, height]) => placeholder(width, height))));
+			}
+			if (state.refused) {
+				await launcher.attach([new File(["plain text"], "notes.txt", { type: "text/plain" })]);
+			}
 			if (state.prefix) {
 				type(state.prefix);
 			}

@@ -22,6 +22,14 @@
 		"greet": "Say hello to {name} and count one more wave.",
 		"forget": "Reset the counter from {count} to 0."
 	},
+	"view": {
+		"languages": "Greetings by language",
+		"languagesHint": "Every greeting the plugin knows",
+		"word": "Greeting",
+		"language": "Language",
+		"say": "Say it",
+		"said": "Said {word}"
+	},
 	"source": {
 		"greetings": "Greetings"
 	}

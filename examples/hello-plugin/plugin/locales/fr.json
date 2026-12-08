@@ -22,6 +22,14 @@
 		"greet": "Dire bonjour à {name} et compter un salut de plus.",
 		"forget": "Remettre le compteur de {count} à 0."
 	},
+	"view": {
+		"languages": "Salutations par langue",
+		"languagesHint": "Toutes les salutations du plugin",
+		"word": "Salutation",
+		"language": "Langue",
+		"say": "Le dire",
+		"said": "{word} dit"
+	},
 	"source": {
 		"greetings": "Salutations"
 	}

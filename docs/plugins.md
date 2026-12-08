@@ -48,7 +48,7 @@ my-plugin/
 | `id` | required | reverse domain, lowercase letters, digits and `-` (`dev.example.builds`) |
 | `name`, `version` | required | `version` is `major.minor.patch` |
 | `entry.command` | required | a path inside the plugin folder |
-| `permissions.network` | | HTTPS hosts the plugin may call; `*.example.org` covers subdomains |
+| `permissions.network` | | a list of HTTPS hosts the plugin may call through `host.http` (`*.example.org` covers subdomains); in API v2, `true` gives the plugin full Internet access, directly and through `host.http`, and `false` none |
 | `permissions.read` | | file globs the plugin may read (`~` is the home folder, `**` any depth) |
 | `permissions.exec` | | command names the plugin may run, without a shell |
 | `permissions.sessions` | | `"read"` to receive the Claude sessions |
@@ -57,13 +57,13 @@ my-plugin/
 | `priority` | | 0 to 100, default 50: order between plugins at the same urgency |
 | `locales` | | language code to translation file |
 | `activation` | | API v2: `startup` (started with Halo, needed for island items) or `onDemand` (default in v2: started when the bar needs it, stopped after 5 minutes without use) |
-| `contributes` | | API v2: the commands and sources the plugin adds to the bar, see below |
+| `contributes` | | API v2: the commands, sources and views the plugin adds to the bar, see below |
 
-The user sees every permission, command and source in plain words and accepts them at install time. An update that asks for more permissions, adds a command or a source, or raises the risk of a command is accepted again.
+The user sees every permission, command, source and view in plain words and accepts them at install time. An update that asks for more permissions, adds a command, a source or a view, or raises the risk of a command is accepted again.
 
 ## Sandbox
 
-On Windows, the plugin runs in its own process inside an AppContainer with no capabilities: no network, no access to the user's files, only its own folder (read) and its data folder (read and write). Everything else goes through Halo with the `host.*` calls below, checked against the manifest. A Job Object caps its memory, limits it to 10% of the CPU and ends it with Halo.
+On Windows, the plugin runs in its own process inside an AppContainer with no capabilities: no network, no access to the user's files, only its own folder (read) and its data folder (read and write). The network is all or nothing: a plugin granted `"network": true` gets the `internetClient` capability and reaches the Internet directly (useful for a TypeScript or Python program packed as one executable); any other plugin has no network of its own. Everything else goes through Halo with the `host.*` calls below, checked against the manifest. A Job Object caps its memory, limits it to 10% of the CPU and ends it with Halo.
 
 A plugin that crashes, stops answering, sends too much or exceeds its memory is stopped. Halo restarts it after 1 s, 5 s, then 30 s, and disables it after 3 failures in 10 minutes. Halo itself never goes down with a plugin.
 
@@ -178,6 +178,45 @@ A parameter is `{ name, title, type, required?, complete?, placeholder?, choices
 
 The confirmation is enforced by Halo: `command.invoke` cannot be triggered by the plugin, by a script or by Claude, only by the user in the bar.
 
+## Views (API v2)
+
+A view is a screen of the bar filled by the plugin with data, never HTML. Halo draws it with one of five templates, so every plugin looks like the rest of Halo. Views are declared in the manifest, 16 at most, and appear with the commands:
+
+```json
+"contributes": {
+	"views": [{ "id": "services", "title": "Services", "subtitle": "Live state", "template": "table" }]
+}
+```
+
+| Template | Fields of the view | Shown |
+|---|---|---|
+| `table` | `columns` (6 at most: `{ id, title, align?: "start" \| "end", width?: 1 to 4 }`), `rows` (200 at most: `{ id, cells: { <column>: text or { text, tone?, icon? } } }`) | a table; the user moves with ↑ ↓ and filters by typing |
+| `list` | `items` (200 at most: `{ id, title, subtitle?, meta?, icon?, tone?, group?, detail? }`) | a list grouped by `group`; when items carry a `detail`, the selected one is shown on the right |
+| `detail` | `detail`: `{ title, subtitle?, status?, fields: [{ label, value, tone? }], body? }` | one record, fields on a grid |
+| `form` | `fields` (12 at most: a parameter, as for commands, plus its starting `value`) | a form; Tab moves, Ctrl+Enter sends |
+| `log` | `lines` (500 kept: `{ text, at?, icon?, tone? }`) | a live log that follows the last line |
+
+Every view may also carry `status` (`{ text, tone?, icon? }`, shown on top), `empty` (the text when there is nothing), `updatedAt` (Unix milliseconds, shown as "updated 12 s ago"), `busy` (a spinner) and `actions`.
+
+An action is `{ id, title, risk?, row?, summary?, effect?, confirm? }`. The first action that can run is the Enter key, the others are in Ctrl+K. `row: true` (tables and lists) applies the action to the selected row. The risk is confirmed like a command: `read` runs at once, `medium` shows `summary` and `effect` and waits for Enter, `high` also asks for the phrase `confirm` (the action id by default). A form sends its values with the action, checked by Halo against the fields.
+
+### Halo to plugin
+
+| Method | Kind | Params | Expected |
+|---|---|---|---|
+| `view.open` | request | `{ viewId, params }` | `{ view }` within 5 s: the content of the view |
+| `view.action` | notification | `{ viewId, actionId, rowId, values, confirmation }` | sent only after the user chose the action and confirmed as its risk requires |
+| `view.closed` | notification | `{ viewId }` | the user left the view: stop updating it |
+
+### Plugin to Halo
+
+| Method | Kind | Params | |
+|---|---|---|---|
+| `view.update` | notification | `{ viewId, patch }` | replaces the given fields of an open view (for example `rows`, `status` or `updatedAt`) |
+| `view.append` | notification | `{ viewId, lines }` | adds lines to an open `log` view |
+
+A plugin started on demand stays running while one of its views is open. If it stops, the view says so and the user can open it again.
+
 ## Translations
 
 Any text field may be a translation reference instead of plain text:
@@ -203,7 +242,7 @@ Installing validates the manifest, shows the permissions, asks for confirmation 
 
 ## Example
 
-[`examples/hello-plugin`](../examples/hello-plugin) is a minimal plugin in Rust: it publishes a translated status item with a button, reacts to the click with a confirmation and keeps its counter with `host.store.set`. In the bar it adds three commands (one per risk level, with a parameter that completes names) and a source of greetings under the keyword `hello`.
+[`examples/hello-plugin`](../examples/hello-plugin) is a minimal plugin in Rust: it publishes a translated status item with a button, reacts to the click with a confirmation and keeps its counter with `host.store.set`. In the bar it adds three commands (one per risk level, with a parameter that completes names), a source of greetings under the keyword `hello` and a table of greetings by language, whose row action updates the view.
 
 ```sh
 cargo build --release -p hello-plugin

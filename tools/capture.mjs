@@ -358,6 +358,86 @@ if (mode === "stills") {
 	await key("ArrowDown");
 	await film(800);
 	console.log("frames", index);
+} else if (mode === "view-video") {
+	const frames = join(output, "frames");
+	rmSync(frames, { recursive: true, force: true });
+	mkdirSync(frames, { recursive: true });
+	await open(pathToFileURL(join(root, "ui", "launcher.html")).href + "?state=blank" + language, 900, 640, 1);
+	let index = 0;
+	const film = async (duration) => {
+		const end = Date.now() + duration;
+		while (Date.now() < end) {
+			await shot(join(frames, String(index++).padStart(5, "0") + ".png"));
+		}
+	};
+	const key = (key, extra) => evaluate("document.dispatchEvent(new KeyboardEvent('keydown', Object.assign({ key: '" + key + "', bubbles: true }, " + JSON.stringify(extra || {}) + "))); true");
+	const typeInto = async (selector, text) => {
+		for (const character of text) {
+			await evaluate("(() => { const input = document.querySelector(" + JSON.stringify(selector) + "); input.value += " + JSON.stringify(character) + "; input.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
+			await film(80);
+		}
+	};
+	const update = (view, change) => evaluate("(() => { const opened = JSON.parse(JSON.stringify(window.HaloLauncherDemo.call('plugin_view_open', { view: " + JSON.stringify(view) + " }))); const content = opened.content; (" + change + ")(content); window.HaloLauncher.receiveView({ plugin: 'dev.example.deploy', view: " + JSON.stringify(view) + ", content, closed: false }); return true; })()");
+	await evaluate("window.HaloLauncher.load(window.HaloLauncherDemo.STATES.open.data).then(() => window.HaloLauncher.reveal()); true");
+	await film(600);
+	const words = process.env.HALO_LANG === "fr" ? { releases: "versions", log: "journal", schedule: "planif" } : { releases: "releases", log: "deployment log", schedule: "schedule" };
+	await typeInto("#query", ">services");
+	await film(500);
+	await key("Enter");
+	await film(900);
+	await key("ArrowDown");
+	await film(300);
+	await key("ArrowDown");
+	await film(500);
+	await update("services", "(content) => { content.rows[4].cells.state = { text: { key: 'view.ok' }, tone: 'success', icon: 'check' }; content.rows[4].cells.load = { text: '12 %' }; content.updatedAt = Date.UTC(2026, 11, 7, 16, 36, 0); }");
+	await film(900);
+	await typeInto("#query", "api");
+	await film(700);
+	await key("Escape");
+	await film(400);
+	await key("k", { ctrlKey: true });
+	await film(800);
+	await key("Escape");
+	await film(300);
+	await key("Enter");
+	await film(900);
+	await typeInto("#plugin-phrase", "restart");
+	await film(500);
+	await key("Enter");
+	await film(1400);
+	await key("Escape");
+	await film(500);
+	await typeInto("#query", words.releases);
+	await film(400);
+	await key("Enter");
+	await film(900);
+	await key("ArrowDown");
+	await film(700);
+	await key("Escape");
+	await film(300);
+	await typeInto("#query", words.log);
+	await film(300);
+	await key("Enter");
+	await film(800);
+	for (const [time, text] of [["02:06:41", "backup of db-primary done"], ["02:06:44", "cache-02 flushed"]]) {
+		await update("deploy-log", "(content) => { content.lines[5].icon = 'check'; content.lines[5].tone = 'success'; content.lines.push({ at: Date.UTC(2026, 11, 7, " + time.split(":").map(Number).join(", ") + ") + new Date().getTimezoneOffset() * 60000, icon: 'check', tone: 'success', text: " + JSON.stringify(text) + " }); }");
+		await film(700);
+	}
+	await key("Escape");
+	await film(300);
+	await typeInto("#query", words.schedule);
+	await film(300);
+	await key("Enter");
+	await film(800);
+	await key("Tab");
+	await film(300);
+	await key("ArrowLeft");
+	await film(500);
+	await key("Enter", { ctrlKey: true });
+	await film(1000);
+	await key("Enter");
+	await film(1400);
+	console.log("frames", index);
 } else if (mode === "remote-video") {
 	const frames = join(output, "frames");
 	rmSync(frames, { recursive: true, force: true });

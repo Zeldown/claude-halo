@@ -15,6 +15,7 @@
 			{ "id": "count", "title": { "key": "command.count" }, "risk": "read" },
 			{ "id": "forget", "title": { "key": "command.forget" }, "subtitle": { "key": "command.forgetHint" }, "risk": "high" }
 		],
-		"sources": [{ "id": "greetings", "title": { "key": "source.greetings" }, "keyword": "hello" }]
+		"sources": [{ "id": "greetings", "title": { "key": "source.greetings" }, "keyword": "hello" }],
+		"views": [{ "id": "languages", "title": { "key": "view.languages" }, "subtitle": { "key": "view.languagesHint" }, "template": "table" }]
 	}
 }

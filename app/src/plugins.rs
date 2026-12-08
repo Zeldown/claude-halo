@@ -11,8 +11,9 @@ use std::time::{Duration, Instant};
 
 use halo_core::model::Urgency;
 use halo_core::plugin::{
-	self, confirmation_matches, error, exec_allowed, host_allowed, notification, params_valid, read_allowed, request, result, sanitize_all, sanitize_commands, sanitize_preview, sanitize_results, sanitize_suggestions, Activation, CommandDetail,
-	Contributes, Item, Manifest, Permissions, Preview, Risk, SourceResult, Suggestion, Text, ERROR_DENIED, ERROR_FAILED, ERROR_INVALID, ERROR_UNKNOWN_METHOD, MANIFEST_FILE, MIXED_RESULTS,
+	self, action_preview, append_lines, confirmation_matches, error, exec_allowed, host_allowed, notification, params_valid, patch_view, read_allowed, request, result, sanitize_all, sanitize_commands, sanitize_preview, sanitize_results,
+	sanitize_suggestions, sanitize_view, Activation, CommandDetail, Contributes, Item, LogLine, Manifest, Network, Permissions, Preview, Risk, SourceResult, Suggestion, Template, Text, View, ERROR_DENIED, ERROR_FAILED, ERROR_INVALID, ERROR_UNKNOWN_METHOD,
+	MANIFEST_FILE, MIXED_RESULTS,
 };
 use halo_core::wire::{data_dir, home_dir};
 use serde::{Deserialize, Serialize};
@@ -35,6 +36,7 @@ const COMPLETE_WITHIN: Duration = Duration::from_millis(300);
 const QUERY_WITHIN: Duration = Duration::from_millis(500);
 const PREVIEW_WITHIN: Duration = Duration::from_secs(5);
 const TOKEN_LIFETIME: Duration = Duration::from_secs(600);
+const VIEW_WITHIN: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -229,6 +231,8 @@ fn http(params: &Value, url: &str) -> Result<Value, (i64, String)> {
 	Ok(json!({ "status": status, "headers": headers, "body": String::from_utf8_lossy(&body) }))
 }
 
+type Viewer = Arc<Mutex<Option<Arc<dyn Fn(Value) + Send + Sync>>>>;
+
 pub struct Handle {
 	writer: Arc<Mutex<Option<File>>>,
 	sessions: bool,
@@ -238,11 +242,24 @@ pub struct Handle {
 	ready: (Mutex<bool>, Condvar),
 	commands: Mutex<Vec<CommandDetail>>,
 	used: Mutex<Instant>,
+	views: Mutex<HashMap<String, (Template, View)>>,
+	viewer: Viewer,
 }
 
 impl Handle {
-	fn new(sessions: bool) -> Handle {
-		Handle { writer: Arc::new(Mutex::new(None)), sessions, stopped: AtomicBool::new(false), next_id: AtomicU64::new(1), replies: Mutex::new(HashMap::new()), ready: (Mutex::new(false), Condvar::new()), commands: Mutex::new(Vec::new()), used: Mutex::new(Instant::now()) }
+	fn new(sessions: bool, viewer: Viewer) -> Handle {
+		Handle {
+			writer: Arc::new(Mutex::new(None)),
+			sessions,
+			stopped: AtomicBool::new(false),
+			next_id: AtomicU64::new(1),
+			replies: Mutex::new(HashMap::new()),
+			ready: (Mutex::new(false), Condvar::new()),
+			commands: Mutex::new(Vec::new()),
+			used: Mutex::new(Instant::now()),
+			views: Mutex::new(HashMap::new()),
+			viewer,
+		}
 	}
 
 	fn id(&self) -> u64 {
@@ -256,7 +273,24 @@ impl Handle {
 	}
 
 	fn idle(&self) -> bool {
-		self.used.lock().map(|used| used.elapsed() > IDLE_STOP).unwrap_or(false)
+		self.views.lock().map(|views| views.is_empty()).unwrap_or(true) && self.used.lock().map(|used| used.elapsed() > IDLE_STOP).unwrap_or(false)
+	}
+
+	fn show(&self, plugin: &str, view: &str, content: Option<&View>) {
+		let viewer = self.viewer.lock().ok().and_then(|viewer| viewer.clone());
+		if let Some(viewer) = viewer {
+			viewer(json!({ "plugin": plugin, "view": view, "content": content, "closed": content.is_none() }));
+		}
+	}
+
+	fn change_view(&self, plugin: &str, view: &str, change: impl FnOnce(Template, &mut View) -> bool) {
+		let updated = self.views.lock().ok().and_then(|mut views| {
+			let (template, current) = views.get_mut(view)?;
+			change(*template, current).then(|| current.clone())
+		});
+		if let Some(content) = updated {
+			self.show(plugin, view, Some(&content));
+		}
 	}
 
 	fn set_ready(&self, ready: bool) {
@@ -312,7 +346,7 @@ type Context = (Sender<Input>, String);
 
 struct Invocation {
 	plugin: String,
-	command: String,
+	method: &'static str,
 	params: Value,
 	risk: Risk,
 	confirm: String,
@@ -325,6 +359,7 @@ pub struct Plugins {
 	context: Arc<Mutex<Option<Context>>>,
 	sessions_sent: Arc<Mutex<Option<(Instant, Value)>>>,
 	invocations: Arc<Mutex<HashMap<String, Invocation>>>,
+	viewer: Viewer,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -346,11 +381,28 @@ pub struct CatalogSource {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct CatalogView {
+	id: String,
+	title: Text,
+	subtitle: Option<Text>,
+	template: Template,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CatalogPlugin {
 	id: String,
 	name: String,
 	commands: Vec<CatalogCommand>,
 	sources: Vec<CatalogSource>,
+	views: Vec<CatalogView>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenedView {
+	template: Template,
+	content: View,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -385,7 +437,7 @@ impl Plugins {
 
 	fn launch(&self, record: Record, manifest: Manifest) -> Option<Arc<Handle>> {
 		let (engine, language) = self.context.lock().ok()?.clone()?;
-		let handle = Arc::new(Handle::new(manifest.reads_sessions() && record.granted.sessions.as_deref() == Some("read")));
+		let handle = Arc::new(Handle::new(manifest.reads_sessions() && record.granted.sessions.as_deref() == Some("read"), self.viewer.clone()));
 		self.handles.lock().ok()?.insert(record.id.clone(), handle.clone());
 		let plugins = self.clone();
 		let running = handle.clone();
@@ -406,6 +458,12 @@ impl Plugins {
 			if handles.get(id).is_some_and(|current| Arc::ptr_eq(current, handle)) {
 				handles.remove(id);
 			}
+		}
+	}
+
+	pub fn on_view(&self, viewer: impl Fn(Value) + Send + Sync + 'static) {
+		if let Ok(mut slot) = self.viewer.lock() {
+			*slot = Some(Arc::new(viewer));
 		}
 	}
 
@@ -469,6 +527,7 @@ impl Plugins {
 				name: manifest.name.clone(),
 				commands: manifest.contributes.commands.iter().map(|command| CatalogCommand { id: command.id.clone(), title: command.title.clone(), subtitle: command.subtitle.clone(), risk: command.risk }).collect(),
 				sources: manifest.contributes.sources.iter().map(|source| CatalogSource { id: source.id.clone(), title: source.title.clone(), keyword: source.keyword.clone() }).collect(),
+				views: manifest.contributes.views.iter().map(|view| CatalogView { id: view.id.clone(), title: view.title.clone(), subtitle: view.subtitle.clone(), template: view.template }).collect(),
 			})
 			.collect()
 	}
@@ -503,7 +562,7 @@ impl Plugins {
 		}
 		let detail = handle.command(command).unwrap_or(CommandDetail { id: command.to_owned(), params: Vec::new() });
 		let values = params.as_object().cloned().unwrap_or_default();
-		if !params_valid(&detail, &values) {
+		if !params_valid(&detail.params, &values) {
 			return Err("params".to_owned());
 		}
 		let preview = if spec.risk == Risk::Read {
@@ -513,13 +572,17 @@ impl Plugins {
 			let preview: Preview = serde_json::from_value(answer).map_err(|error| error.to_string())?;
 			Some(sanitize_preview(preview, command).ok_or("preview")?)
 		};
+		Ok(self.remember(plugin, "command.invoke", json!({ "commandId": command, "params": values }), spec.risk, preview))
+	}
+
+	fn remember(&self, plugin: &str, method: &'static str, params: Value, risk: Risk, preview: Option<Preview>) -> PreparedInvocation {
 		let token = halo_core::wire::new_token();
 		let confirm = preview.as_ref().and_then(|preview| preview.confirm.clone()).unwrap_or_default();
 		if let Ok(mut invocations) = self.invocations.lock() {
 			invocations.retain(|_, invocation| invocation.at.elapsed() < TOKEN_LIFETIME);
-			invocations.insert(token.clone(), Invocation { plugin: plugin.to_owned(), command: command.to_owned(), params: Value::Object(values), risk: spec.risk, confirm, at: Instant::now() });
+			invocations.insert(token.clone(), Invocation { plugin: plugin.to_owned(), method, params, risk, confirm, at: Instant::now() });
 		}
-		Ok(PreparedInvocation { token, risk: spec.risk, preview })
+		PreparedInvocation { token, risk, preview }
 	}
 
 	pub fn run(&self, token: &str, typed: Option<&str>) -> Result<(), String> {
@@ -534,8 +597,49 @@ impl Plugins {
 			Risk::Medium => json!("enter"),
 			Risk::High => json!("phrase"),
 		};
-		handle.send(&notification("command.invoke", json!({ "commandId": invocation.command, "params": invocation.params, "confirmation": confirmation })));
+		let mut params = invocation.params;
+		params["confirmation"] = confirmation;
+		handle.send(&notification(invocation.method, params));
 		Ok(())
+	}
+
+	pub fn open_view(&self, plugin: &str, view: &str) -> Result<OpenedView, String> {
+		let (_, manifest) = enabled_plugins().into_iter().find(|(record, _)| record.id == plugin).ok_or("plugin")?;
+		let template = manifest.view(view).ok_or("view")?.template;
+		let handle = self.handle(plugin).ok_or("plugin")?;
+		let answer = handle.call("view.open", json!({ "viewId": view, "params": {} }), VIEW_WITHIN)?;
+		let raw: View = serde_json::from_value(answer.get("view").cloned().unwrap_or(answer)).map_err(|error| error.to_string())?;
+		let content = sanitize_view(template, raw);
+		handle.views.lock().map_err(|error| error.to_string())?.insert(view.to_owned(), (template, content.clone()));
+		Ok(OpenedView { template, content })
+	}
+
+	pub fn close_view(&self, plugin: &str, view: &str) -> bool {
+		let Some(handle) = self.handles.lock().ok().and_then(|handles| handles.get(plugin).cloned()) else {
+			return false;
+		};
+		let open = handle.views.lock().ok().and_then(|mut views| views.remove(view)).is_some();
+		if open {
+			handle.touch();
+			handle.send(&notification("view.closed", json!({ "viewId": view })));
+		}
+		open
+	}
+
+	pub fn prepare_action(&self, plugin: &str, view: &str, action: &str, row: Option<&str>, values: Value) -> Result<PreparedInvocation, String> {
+		let handle = self.handles.lock().map_err(|error| error.to_string())?.get(plugin).cloned().ok_or("plugin")?;
+		let (template, content) = handle.views.lock().map_err(|error| error.to_string())?.get(view).cloned().ok_or("view")?;
+		let spec = content.action(action).ok_or("action")?.clone();
+		if spec.row && !row.is_some_and(|row| content.has_row(row)) {
+			return Err("row".to_owned());
+		}
+		let values = values.as_object().cloned().unwrap_or_default();
+		if template == Template::Form && !params_valid(&content.params(), &values) {
+			return Err("values".to_owned());
+		}
+		let preview = if spec.risk == Risk::Read { None } else { Some(action_preview(&spec).ok_or("preview")?) };
+		let params = json!({ "viewId": view, "actionId": action, "rowId": if spec.row { row } else { None }, "values": if template == Template::Form { Value::Object(values) } else { Value::Null } });
+		Ok(self.remember(plugin, "view.action", params, spec.risk, preview))
 	}
 
 	pub fn query(&self, text: &str, only: Option<(&str, &str)>) -> Vec<SourceResults> {
@@ -582,7 +686,7 @@ enum Event {
 fn granted_manifest(manifest: &Manifest, record: &Record) -> Manifest {
 	let keep = |asked: &[String], allowed: &[String]| asked.iter().filter(|value| allowed.contains(value)).cloned().collect::<Vec<_>>();
 	let mut effective = manifest.clone();
-	effective.permissions.network = keep(&manifest.permissions.network, &record.granted.network);
+	effective.permissions.network = if manifest.permissions.network.full() && record.granted.network.full() { Network::All(true) } else { Network::Hosts(keep(manifest.permissions.network.hosts(), record.granted.network.hosts())) };
 	effective.permissions.read = keep(&manifest.permissions.read, &record.granted.read);
 	effective.permissions.exec = keep(&manifest.permissions.exec, &record.granted.exec);
 	if record.granted.sessions.as_deref() != Some("read") {
@@ -592,6 +696,7 @@ fn granted_manifest(manifest: &Manifest, record: &Record) -> Manifest {
 	effective.max_urgency = manifest.max_urgency.max(record.granted_urgency);
 	effective.contributes.commands.retain(|command| record.granted_contributes.commands.iter().any(|granted| granted.id == command.id && granted.risk >= command.risk));
 	effective.contributes.sources.retain(|source| record.granted_contributes.sources.iter().any(|granted| granted.id == source.id));
+	effective.contributes.views.retain(|view| record.granted_contributes.views.iter().any(|granted| granted.id == view.id));
 	effective
 }
 
@@ -656,7 +761,7 @@ fn run_once(manifest: &Manifest, handle: &Handle, engine: &Sender<Input>, langua
 		&directory,
 		&data,
 		&environment,
-		&Limits { memory_mb: manifest.memory_mb(), cpu_percent: CPU_PERCENT },
+		&Limits { memory_mb: manifest.memory_mb(), cpu_percent: CPU_PERCENT, internet: manifest.permissions.network.full() },
 	) {
 		Ok(child) => child,
 		Err(error) => {
@@ -786,6 +891,28 @@ fn run_once(manifest: &Manifest, handle: &Handle, engine: &Sender<Input>, langua
 				items = sanitize_all(manifest, list);
 				publish(&items);
 			}
+			("view.update", _) => {
+				let view = params.get("viewId").and_then(Value::as_str).unwrap_or("");
+				let patch = params.get("patch").cloned().unwrap_or(Value::Null);
+				handle.change_view(&manifest.id, view, |template, current| match patch_view(template, current, &patch) {
+					Some(next) => {
+						*current = next;
+						true
+					}
+					None => false,
+				});
+			}
+			("view.append", _) => {
+				let view = params.get("viewId").and_then(Value::as_str).unwrap_or("");
+				let lines: Vec<LogLine> = params.get("lines").and_then(Value::as_array).map(|list| list.iter().filter_map(|value| serde_json::from_value(value.clone()).ok()).collect()).unwrap_or_default();
+				handle.change_view(&manifest.id, view, |template, current| {
+					let fits = template == Template::Log && !lines.is_empty();
+					if fits {
+						append_lines(current, lines);
+					}
+					fits
+				});
+			}
 			("items.remove", _) => {
 				let ids: Vec<&str> = params.get("ids").and_then(Value::as_array).map(|list| list.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
 				items.retain(|item| !ids.contains(&item.id.as_str()));
@@ -809,6 +936,10 @@ fn run_once(manifest: &Manifest, handle: &Handle, engine: &Sender<Input>, langua
 	handle.set_ready(false);
 	if let Ok(mut replies) = handle.replies.lock() {
 		replies.clear();
+	}
+	let closed: Vec<String> = handle.views.lock().map(|mut views| views.drain().map(|(view, _)| view).collect()).unwrap_or_default();
+	for view in closed {
+		handle.show(&manifest.id, &view, None);
 	}
 	if let Ok(mut writer) = handle.writer.lock() {
 		*writer = None;
@@ -1051,6 +1182,24 @@ pub async fn plugin_open(shared: tauri::State<'_, Arc<crate::gui::Shared>>, plug
 	blocking(move || Ok(plugins.open(&plugin, &source, &result))).await
 }
 
+#[tauri::command]
+pub async fn plugin_view_open(shared: tauri::State<'_, Arc<crate::gui::Shared>>, plugin: String, view: String) -> Result<OpenedView, String> {
+	let plugins = shared.plugins.clone();
+	blocking(move || plugins.open_view(&plugin, &view)).await
+}
+
+#[tauri::command]
+pub async fn plugin_view_close(shared: tauri::State<'_, Arc<crate::gui::Shared>>, plugin: String, view: String) -> Result<bool, String> {
+	let plugins = shared.plugins.clone();
+	blocking(move || Ok(plugins.close_view(&plugin, &view))).await
+}
+
+#[tauri::command]
+pub async fn plugin_view_prepare(shared: tauri::State<'_, Arc<crate::gui::Shared>>, plugin: String, view: String, action: String, row: Option<String>, values: Value) -> Result<PreparedInvocation, String> {
+	let plugins = shared.plugins.clone();
+	blocking(move || plugins.prepare_action(&plugin, &view, &action, row.as_deref(), values)).await
+}
+
 #[cfg(all(test, windows))]
 mod tests {
 	use std::fs;
@@ -1132,6 +1281,7 @@ mod tests {
 		let catalog = plugins.catalog();
 		assert_eq!(catalog[0].commands.len(), 3);
 		assert_eq!(catalog[0].sources[0].keyword, "hello");
+		assert_eq!(catalog[0].views[0].id, "languages");
 		assert_eq!(plugins.command_detail("dev.claudehalo.hello", "greet").unwrap().params[0].name, "name");
 		let suggestions = plugins.complete("dev.claudehalo.hello", "greet", "name", "gr", json!({})).unwrap();
 		assert_eq!(suggestions[0].value, "Grace");
@@ -1150,6 +1300,20 @@ mod tests {
 		assert_eq!(results[0].results[0].id, "bonjour");
 		assert_eq!(plugins.query("o", Some(("dev.claudehalo.hello", "greetings")))[0].results.len(), 7);
 		assert!(plugins.query("o", None)[0].results.len() <= 3);
+		let (shown, views) = mpsc::channel();
+		plugins.on_view(move |payload| {
+			let _ = shown.send(payload);
+		});
+		let opened = plugins.open_view("dev.claudehalo.hello", "languages").unwrap();
+		assert_eq!(opened.content.rows.len(), 8);
+		assert!(plugins.prepare_action("dev.claudehalo.hello", "languages", "say", Some("nope"), json!({})).is_err());
+		let say = plugins.prepare_action("dev.claudehalo.hello", "languages", "say", Some("hola"), json!({})).unwrap();
+		assert_eq!(say.risk, Risk::Read);
+		plugins.run(&say.token, None).unwrap();
+		let update = views.recv_timeout(Duration::from_secs(10)).unwrap();
+		assert_eq!(update["content"]["status"]["text"]["params"]["word"], "hola");
+		assert!(plugins.close_view("dev.claudehalo.hello", "languages"));
+		assert!(plugins.prepare_action("dev.claudehalo.hello", "languages", "say", Some("hola"), json!({})).is_err());
 		plugins.broadcast("shutdown", json!({}));
 		std::thread::sleep(Duration::from_millis(500));
 		assert!(remove("dev.claudehalo.hello").unwrap());

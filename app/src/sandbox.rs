@@ -6,6 +6,7 @@ use std::path::Path;
 pub struct Limits {
 	pub memory_mb: u32,
 	pub cpu_percent: u32,
+	pub internet: bool,
 }
 
 pub struct Child {
@@ -48,13 +49,16 @@ mod imp {
 		GetNamedSecurityInfoW, SetEntriesInAclW, SetNamedSecurityInfoW, EXPLICIT_ACCESS_W, GRANT_ACCESS, NO_MULTIPLE_TRUSTEE, SE_FILE_OBJECT, TRUSTEE_IS_SID, TRUSTEE_IS_WELL_KNOWN_GROUP, TRUSTEE_W,
 	};
 	use windows_sys::Win32::Security::Isolation::{CreateAppContainerProfile, DeleteAppContainerProfile, DeriveAppContainerSidFromAppContainerName};
-	use windows_sys::Win32::Security::{FreeSid, ACL, DACL_SECURITY_INFORMATION, PSID, SECURITY_ATTRIBUTES, SECURITY_CAPABILITIES, SUB_CONTAINERS_AND_OBJECTS_INHERIT};
+	use windows_sys::Win32::Security::{
+		CreateWellKnownSid, FreeSid, WinCapabilityInternetClientSid, ACL, DACL_SECURITY_INFORMATION, PSID, SECURITY_ATTRIBUTES, SECURITY_CAPABILITIES, SECURITY_MAX_SID_SIZE, SID_AND_ATTRIBUTES, SUB_CONTAINERS_AND_OBJECTS_INHERIT,
+	};
 	use windows_sys::Win32::System::JobObjects::{
 		AssignProcessToJobObject, CreateJobObjectW, JobObjectCpuRateControlInformation, JobObjectExtendedLimitInformation, SetInformationJobObject, JOBOBJECT_CPU_RATE_CONTROL_INFORMATION,
 		JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_CPU_RATE_CONTROL_ENABLE, JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP, JOB_OBJECT_LIMIT_ACTIVE_PROCESS, JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION,
 		JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_PROCESS_MEMORY,
 	};
 	use windows_sys::Win32::System::Pipes::CreatePipe;
+	use windows_sys::Win32::System::SystemServices::SE_GROUP_ENABLED;
 	use windows_sys::Win32::System::Threading::{
 		CreateProcessW, DeleteProcThreadAttributeList, GetExitCodeProcess, InitializeProcThreadAttributeList, ResumeThread, TerminateProcess, UpdateProcThreadAttribute, WaitForSingleObject,
 		CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, EXTENDED_STARTUPINFO_PRESENT, INFINITE, LPPROC_THREAD_ATTRIBUTE_LIST, PROCESS_INFORMATION, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
@@ -219,7 +223,13 @@ mod imp {
 			let (child_out, parent_out) = pipe(false)?;
 			let (child_err, parent_err) = pipe(false)?;
 			let job = job(limits)?;
-			let mut capabilities = SECURITY_CAPABILITIES { AppContainerSid: sid, Capabilities: null_mut(), CapabilityCount: 0, Reserved: 0 };
+			let mut internet = [0u8; SECURITY_MAX_SID_SIZE as usize];
+			let mut internet_size = SECURITY_MAX_SID_SIZE;
+			let mut granted = SID_AND_ATTRIBUTES { Sid: internet.as_mut_ptr() as PSID, Attributes: SE_GROUP_ENABLED as u32 };
+			if limits.internet && unsafe { CreateWellKnownSid(WinCapabilityInternetClientSid, null_mut(), granted.Sid, &mut internet_size) } == 0 {
+				return Err(last_error());
+			}
+			let mut capabilities = SECURITY_CAPABILITIES { AppContainerSid: sid, Capabilities: if limits.internet { &mut granted } else { null_mut() }, CapabilityCount: u32::from(limits.internet), Reserved: 0 };
 			let handles = [child_in, child_out, child_err];
 			let mut size = 0usize;
 			unsafe {
@@ -388,6 +398,10 @@ mod tests {
 	}
 
 	fn execute(exe: &str, arguments: &[&str], read: &Path, write: &Path) -> (String, String) {
+		execute_with(exe, arguments, read, write, false)
+	}
+
+	fn execute_with(exe: &str, arguments: &[&str], read: &Path, write: &Path, internet: bool) -> (String, String) {
 		let profile = Profile(format!("ClaudeHalo.Test.{}.{}", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst)));
 		let child = spawn(
 			&profile.0,
@@ -396,7 +410,7 @@ mod tests {
 			read,
 			write,
 			&[("SystemRoot".to_owned(), "C:/Windows".to_owned())],
-			&Limits { memory_mb: 64, cpu_percent: 10 },
+			&Limits { memory_mb: 64, cpu_percent: 10, internet },
 		)
 		.expect("sandbox spawn");
 		let mut stdout = Vec::new();
@@ -439,5 +453,12 @@ mod tests {
 		let data = tempfile::tempdir().unwrap();
 		let (output, _) = execute("C:/Windows/System32/curl.exe", &["-s", "-o", "NUL", "-w", "%{http_code}", "--max-time", "5", "https://example.com"], granted.path(), data.path());
 		assert_ne!(output.trim(), "200");
+	}
+	#[test]
+	fn a_sandboxed_process_with_internet_reaches_the_web() {
+		let granted = tempfile::tempdir().unwrap();
+		let data = tempfile::tempdir().unwrap();
+		let (output, error) = execute_with("C:/Windows/System32/curl.exe", &["-s", "-o", "NUL", "-w", "%{http_code}", "--max-time", "15", "https://example.com"], granted.path(), data.path(), true);
+		assert_eq!(output.trim(), "200", "{error}");
 	}
 }

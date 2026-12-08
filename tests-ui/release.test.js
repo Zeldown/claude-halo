@@ -24,7 +24,13 @@ function release(tag, extra) {
 			{ name: "Claude.Halo_" + version + "_x64_en-US.msi", size: 4100000, browser_download_url: base + "Claude.Halo_" + version + "_x64_en-US.msi" },
 			{ name: "Claude.Halo_" + version + "_universal.dmg", size: 9437184, browser_download_url: base + "Claude.Halo_" + version + "_universal.dmg" },
 			{ name: "Claude.Halo_" + version + "_universal.app.tar.gz", size: 8800000, browser_download_url: base + "Claude.Halo_" + version + "_universal.app.tar.gz" },
-			{ name: "Claude.Halo_" + version + "_universal.app.tar.gz.sig", size: 420, browser_download_url: base + "Claude.Halo_" + version + "_universal.app.tar.gz.sig" }
+			{ name: "Claude.Halo_" + version + "_universal.app.tar.gz.sig", size: 420, browser_download_url: base + "Claude.Halo_" + version + "_universal.app.tar.gz.sig" },
+			{ name: "Claude.Halo_" + version + "_amd64.AppImage", size: 92274688, browser_download_url: base + "Claude.Halo_" + version + "_amd64.AppImage" },
+			{ name: "Claude.Halo_" + version + "_amd64.AppImage.sig", size: 420, browser_download_url: base + "Claude.Halo_" + version + "_amd64.AppImage.sig" },
+			{ name: "Claude.Halo_" + version + "_amd64.deb", size: 4500000, browser_download_url: base + "Claude.Halo_" + version + "_amd64.deb" },
+			{ name: "Claude.Halo_" + version + "_amd64.deb.sig", size: 420, browser_download_url: base + "Claude.Halo_" + version + "_amd64.deb.sig" },
+			{ name: "Claude.Halo-" + version + "-1.x86_64.rpm", size: 4600000, browser_download_url: base + "Claude.Halo-" + version + "-1.x86_64.rpm" },
+			{ name: "Claude.Halo-" + version + "-1.x86_64.rpm.sig", size: 420, browser_download_url: base + "Claude.Halo-" + version + "-1.x86_64.rpm.sig" }
 		]
 	}, extra || {});
 }
@@ -100,6 +106,11 @@ test("each channel feed points to its newest published release", async () => {
 			assert.strictEqual(stable.platforms[platform].signature, "sig-of Claude.Halo_0.1.1_universal.app.tar.gz.sig");
 			assert.ok(stable.platforms[platform].url.endsWith("/v0.1.1/Claude.Halo_0.1.1_universal.app.tar.gz"));
 		}
+		for (const platform of ["linux-x86_64", "linux-x86_64-appimage"]) {
+			assert.strictEqual(stable.platforms[platform].signature, "sig-of Claude.Halo_0.1.1_amd64.AppImage.sig");
+		}
+		assert.ok(stable.platforms["linux-x86_64-deb"].url.endsWith("/v0.1.1/Claude.Halo_0.1.1_amd64.deb"));
+		assert.ok(stable.platforms["linux-x86_64-rpm"].url.endsWith("/v0.1.1/Claude.Halo-0.1.1-1.x86_64.rpm"));
 		assert.strictEqual(JSON.parse(fs.readFileSync(path.join(output, "updates", "beta.json"), "utf8")).version, "0.2.0-beta.1");
 		const english = fs.readFileSync(path.join(output, "index.html"), "utf8");
 		const french = fs.readFileSync(path.join(output, "fr", "index.html"), "utf8");
@@ -111,8 +122,15 @@ test("each channel feed points to its newest published release", async () => {
 			const text = fs.readFileSync(help, "utf8");
 			assert.ok(!/\{[a-zA-Z]+\}/.test(text) && text.includes("com.apple.quarantine"));
 		}
+		assert.ok(english.includes("Claude.Halo_0.1.1_amd64.AppImage\"") && english.includes("Claude.Halo_0.1.1_amd64.deb\"") && english.includes("Claude.Halo-0.1.1-1.x86_64.rpm\"") && english.includes("href=\"linux/\""));
+		assert.ok(french.includes("Télécharger pour Linux"));
+		for (const help of [path.join(output, "linux", "index.html"), path.join(output, "fr", "linux", "index.html")]) {
+			const text = fs.readFileSync(help, "utf8");
+			assert.ok(!/\{[a-zA-Z]+\}/.test(text) && text.includes("claude-halo bar") && text.includes("chmod +x"));
+		}
 		assert.ok(fs.readFileSync(path.join(output, "fr", "mac", "index.html"), "utf8").includes("Ouvrir quand même"));
-		assert.ok(!fs.existsSync(path.join(output, "assets", "mac.html")));
+		assert.ok(fs.readFileSync(path.join(output, "fr", "linux", "index.html"), "utf8").includes("Raccourcis personnalisés"));
+		assert.ok(!fs.existsSync(path.join(output, "assets", "mac.html")) && !fs.existsSync(path.join(output, "assets", "linux.html")));
 		assert.ok(fs.existsSync(path.join(output, "assets", "site.css")) && fs.existsSync(path.join(output, "assets", "InterVariable.ttf")));
 	} finally {
 		fs.rmSync(output, { recursive: true, force: true });

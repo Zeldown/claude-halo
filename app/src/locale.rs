@@ -33,13 +33,13 @@ pub struct Settings {
 	pub wsl: Vec<WslInstall>,
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(not(windows))]
 pub const DEFAULT_SHORTCUT: &str = "Ctrl+Alt+Shift+Space";
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
 pub const DEFAULT_SHORTCUT: &str = "Ctrl+Alt+Space";
-#[cfg(target_os = "macos")]
+#[cfg(not(windows))]
 pub const DEFAULT_LAUNCHER_SHORTCUT: &str = "Ctrl+Alt+Space";
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
 pub const DEFAULT_LAUNCHER_SHORTCUT: &str = "Alt+Space";
 pub const DEFAULT_ANSWER_MODIFIERS: &str = "Ctrl+Alt";
 

@@ -698,6 +698,7 @@
 			"answerKeysHint": "Répondre sans quitter ta fenêtre, quand une demande est affichée.",
 			"taken": "{wanted} est déjà pris par une autre application, souvent PowerToys Run : Halo utilise {used}.",
 			"none": "Aucune combinaison n'est libre : la barre s'ouvre depuis l'island.",
+			"wayland": "Sous Wayland, ajoute dans les réglages du bureau un raccourci qui lance claude-halo bar.",
 			"preview": "La barre s'ouvre où tu travailles et rend le focus en se fermant.",
 			"ask": "Demander à Claude",
 			"task": "Lancer une tâche",

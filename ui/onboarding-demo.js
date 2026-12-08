@@ -45,6 +45,7 @@
 		"answers-follow": (state) => { Object.assign(state, { page: "answers", info: INFO }); state.choices.answers = false; },
 		"shortcuts": (state) => Object.assign(state, { page: "shortcuts", info: INFO }),
 		"shortcut-taken": (state) => Object.assign(state, { page: "shortcuts", info: info({ launcherShortcut: "Alt+Shift+Space" }) }),
+		"shortcut-wayland": (state) => Object.assign(state, { page: "shortcuts", info: info({ launcherShortcut: "Ctrl+Alt+Space", launcherWanted: "Ctrl+Alt+Space", pinShortcut: "Ctrl+Alt+Shift+Space", wayland: true }) }),
 		"game": (state) => Object.assign(state, { page: "game", info: INFO }),
 		"game-essential": (state) => { Object.assign(state, { page: "game", info: INFO }); state.choices.gameFollowOnly = true; state.choices.gameSound = true; },
 		"system": (state) => { Object.assign(state, { page: "system", info: INFO }); state.choices.wsl = ["Ubuntu-24.04"]; },

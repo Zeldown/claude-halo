@@ -162,7 +162,8 @@ fn finish_runtime(folder: &Path) -> Result<(), &'static str> {
 	let library = fs::read_dir(folder).map_err(|_| "extract")?.flatten().map(|entry| entry.path().join("lib")).find(|lib| lib.is_dir()).ok_or("extract")?;
 	for entry in fs::read_dir(&library).map_err(|_| "extract")?.flatten() {
 		let path = entry.path();
-		if path.extension().and_then(|extension| extension.to_str()).is_some_and(|extension| ["dll", "dylib", "so"].contains(&extension)) {
+		let name = entry.file_name().to_string_lossy().into_owned();
+		if path.extension().and_then(|extension| extension.to_str()).is_some_and(|extension| ["dll", "dylib", "so"].contains(&extension)) || name.contains(".so.") {
 			fs::copy(&path, folder.join(entry.file_name())).map_err(|_| "disk")?;
 		}
 	}

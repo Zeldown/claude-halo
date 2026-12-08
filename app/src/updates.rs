@@ -13,6 +13,7 @@ use tauri::{AppHandle, Emitter, Manager, State, Url};
 use tauri_plugin_updater::UpdaterExt;
 
 use crate::locale;
+use crate::platform::{self, Package};
 
 const FIRST_CHECK: Duration = Duration::from_secs(60);
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 3_600);
@@ -75,7 +76,14 @@ fn health_path() -> PathBuf {
 }
 
 fn pending_installer() -> PathBuf {
-	updates_dir().join(if cfg!(target_os = "macos") { "pending-update.tar.gz" } else { "pending-setup.exe" })
+	let name = match (platform::package(), platform::appimage()) {
+		(Some(Package::Deb), _) => "pending-update.deb",
+		(Some(Package::Rpm), _) => "pending-update.rpm",
+		(None, Some(_)) => "pending-update.AppImage",
+		_ if cfg!(target_os = "macos") => "pending-update.tar.gz",
+		_ => "pending-setup.exe",
+	};
+	updates_dir().join(name)
 }
 
 fn read_health() -> Health {
@@ -105,7 +113,7 @@ pub fn managed() -> bool {
 
 #[cfg(not(any(windows, target_os = "macos")))]
 pub fn managed() -> bool {
-	false
+	!cfg!(debug_assertions) && (platform::appimage().is_some() || platform::package().is_some())
 }
 
 fn pending() -> Option<String> {
@@ -120,6 +128,8 @@ fn clear_pending() {
 fn backed_up(version: &str) -> bool {
 	if cfg!(target_os = "macos") {
 		rollback_dir().join(version).join(bundle::NAME).is_dir()
+	} else if cfg!(target_os = "linux") {
+		platform::appimage().is_some() && rollback_dir().join(version).join(linux::NAME).is_file()
 	} else {
 		rollback_dir().join(version).join(BINARIES[0]).is_file()
 	}
@@ -133,6 +143,10 @@ fn back_up_current() {
 	let _ = fs::remove_dir_all(rollback_dir());
 	if cfg!(target_os = "macos") {
 		bundle::back_up(&rollback_dir().join(CURRENT));
+		return;
+	}
+	if cfg!(target_os = "linux") {
+		linux::back_up(&rollback_dir().join(CURRENT));
 		return;
 	}
 	let Some(directory) = install_dir() else {
@@ -153,7 +167,13 @@ fn back_up_current() {
 fn run_installer(silent: bool) -> bool {
 	back_up_current();
 	let mode = if silent { "/S" } else { "/P" };
-	let started = if cfg!(target_os = "macos") { bundle::swap(&pending_installer(), true) } else { Command::new(pending_installer()).args([mode, "/UPDATE", "/R"]).spawn().is_ok() };
+	let started = if cfg!(target_os = "macos") {
+		bundle::swap(&pending_installer(), true)
+	} else if cfg!(target_os = "linux") {
+		linux::swap(&pending_installer(), silent)
+	} else {
+		Command::new(pending_installer()).args([mode, "/UPDATE", "/R"]).spawn().is_ok()
+	};
 	if started {
 		let _ = fs::remove_file(updates_dir().join("pending.json"));
 	}
@@ -163,6 +183,9 @@ fn run_installer(silent: bool) -> bool {
 fn restore(version: &str) -> bool {
 	if cfg!(target_os = "macos") {
 		return bundle::swap(&rollback_dir().join(version).join(bundle::NAME), true);
+	}
+	if cfg!(target_os = "linux") {
+		return linux::swap(&rollback_dir().join(version).join(linux::NAME), true);
 	}
 	let (Some(directory), source) = (install_dir(), rollback_dir().join(version)) else {
 		return false;
@@ -263,7 +286,7 @@ async fn check(app: AppHandle, download: bool) {
 		Err(_) => return publish(&app, "error", None),
 	};
 	let version = update.version.clone();
-	if !download && settings.update_mode == "manual" {
+	if !download && (settings.update_mode == "manual" || platform::package().is_some()) {
 		return publish(&app, "available", Some(version));
 	}
 	publish(&app, "downloading", Some(version.clone()));
@@ -437,6 +460,74 @@ if [ "$4" = open ]; then open "$3"; fi"#;
 			assert!(!root.path().join("Applications").join("Claude Halo.app.old").exists());
 			assert!(command(gone, &backup, &installed, false).status().unwrap().success());
 			assert_eq!(fs::read_to_string(installed.join("Contents/MacOS/claude-halo")).unwrap(), "0.1.0");
+		}
+	}
+}
+
+mod linux {
+	use std::path::Path;
+	use std::process::Command;
+
+	use crate::platform::{self, Package};
+
+	pub const NAME: &str = "Claude Halo.AppImage";
+	const SWAP: &str = r#"waited=0
+while kill -0 "$1" 2>/dev/null && [ "$waited" -lt 300 ]; do sleep 0.2; waited=$((waited + 1)); done
+case "$3" in
+	deb) pkexec /usr/bin/dpkg -i "$2" ;;
+	rpm) pkexec /usr/bin/rpm -U --force "$2" ;;
+	*) cp "$2" "$4.new" && chmod 755 "$4.new" && mv -f "$4.new" "$4" ;;
+esac
+if [ "$5" = open ]; then CLAUDE_HALO_RESTARTED=1 nohup "$4" >/dev/null 2>&1 & fi"#;
+
+	pub fn back_up(target: &Path) {
+		let Some(image) = platform::appimage() else {
+			return;
+		};
+		if std::fs::create_dir_all(target).is_ok() && std::fs::copy(&image, target.join(NAME)).is_err() {
+			let _ = std::fs::remove_dir_all(target);
+		}
+	}
+
+	pub fn command(waiting: u32, source: &Path, kind: &str, program: &Path, relaunch: bool) -> Command {
+		let mut command = Command::new("/bin/sh");
+		command.arg("-c").arg(SWAP).arg("halo-update").arg(waiting.to_string()).arg(source).arg(kind).arg(program).arg(if relaunch { "open" } else { "stay" });
+		command
+	}
+
+	pub fn swap(source: &Path, unattended: bool) -> bool {
+		let (kind, program) = match (platform::package(), platform::appimage()) {
+			(Some(_), _) if unattended => return false,
+			(Some(Package::Deb), _) => ("deb", platform::program()),
+			(Some(Package::Rpm), _) => ("rpm", platform::program()),
+			(None, Some(image)) => ("appimage", image),
+			(None, None) => return false,
+		};
+		command(std::process::id(), source, kind, &program, true).spawn().is_ok()
+	}
+
+	#[cfg(all(test, target_os = "linux"))]
+	mod tests {
+		use std::fs;
+		use std::os::unix::fs::PermissionsExt;
+		use std::process::Command;
+
+		use super::command;
+
+		#[test]
+		fn a_downloaded_appimage_replaces_the_installed_one() {
+			let root = tempfile::tempdir().unwrap();
+			let installed = root.path().join("Claude Halo.AppImage");
+			let fresh = root.path().join("pending-update.AppImage");
+			fs::write(&installed, "0.1.0").unwrap();
+			fs::write(&fresh, "0.2.0").unwrap();
+			let mut finished = Command::new("true").spawn().unwrap();
+			let gone = finished.id();
+			finished.wait().unwrap();
+			assert!(command(gone, &fresh, "appimage", &installed, false).status().unwrap().success());
+			assert_eq!(fs::read_to_string(&installed).unwrap(), "0.2.0");
+			assert_eq!(fs::metadata(&installed).unwrap().permissions().mode() & 0o777, 0o755);
+			assert!(!root.path().join("Claude Halo.AppImage.new").exists());
 		}
 	}
 }

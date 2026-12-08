@@ -54,6 +54,7 @@ pub struct WelcomeState {
 	pin_shortcut: String,
 	answer_modifiers: String,
 	version: String,
+	wayland: bool,
 }
 
 #[derive(Serialize)]
@@ -105,7 +106,7 @@ fn abbreviate(path: &Path) -> String {
 }
 
 fn exe() -> PathBuf {
-	std::env::current_exe().unwrap_or_else(|_| cli::installed_exe())
+	crate::platform::program()
 }
 
 fn target(choices: &Choices, wsl: &[WslInstall]) -> cli::Target {
@@ -135,6 +136,7 @@ pub async fn welcome_state(app: AppHandle) -> WelcomeState {
 			pin_shortcut: settings.shortcut().to_owned(),
 			answer_modifiers: settings.answer_modifiers().to_owned(),
 			version: env!("CARGO_PKG_VERSION").to_owned(),
+			wayland: crate::platform::wayland(),
 		}
 	})
 	.await
@@ -147,6 +149,7 @@ pub async fn welcome_state(app: AppHandle) -> WelcomeState {
 		pin_shortcut: String::new(),
 		answer_modifiers: String::new(),
 		version: env!("CARGO_PKG_VERSION").to_owned(),
+		wayland: crate::platform::wayland(),
 	})
 }
 

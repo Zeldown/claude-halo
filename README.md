@@ -83,9 +83,13 @@ The binary is `target/release/claude-halo.exe`.
 
 On macOS (11 or later), the Xcode command line tools and Rust are enough: the same commands give `target/release/claude-halo`, and `npx @tauri-apps/cli build --bundles app,dmg --target universal-apple-darwin` builds the app and its disk image for Apple silicon and Intel.
 
+On Linux, install the WebKitGTK 4.1, GTK 3 and ALSA development packages (`libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libasound2-dev` on Ubuntu), then `npx @tauri-apps/cli build --bundles appimage,deb,rpm` builds the AppImage and both packages.
+
 ## Install
 
 On macOS, open the `.dmg` from the [download page](https://zeldown.github.io/claude-halo/) and drag Claude Halo into Applications. It is not notarized by Apple yet: the [first launch page](https://zeldown.github.io/claude-halo/mac/) shows how to allow it once. The bar opens with ⌃⌥Space and ⌃⌥⇧Space pins the island, since macOS refuses shortcuts made of Option alone. "Uninstall" in the island settings removes the hooks, the login item and the data, then moves the app to the Trash.
+
+On Linux, take the AppImage, the `.deb` or the `.rpm` from the [download page](https://zeldown.github.io/claude-halo/); the [Linux page](https://zeldown.github.io/claude-halo/linux/) has the commands. The bar opens with Ctrl+Alt+Space, since Alt+Space is the window menu of Linux desktops. On Wayland, Halo runs through XWayland to stay on top without taking focus, and global shortcuts belong to the desktop: bind one to `claude-halo bar`. The AppImage updates itself; with a package, Halo offers the new version and asks for your password to install it.
 
 On Windows, build it, then let it install itself. Always look at the dry run first: it prints every change, including the diff of each `settings.json`.
 

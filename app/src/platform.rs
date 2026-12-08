@@ -213,6 +213,56 @@ mod imp {
 
 pub use imp::{attach_parent_console, local_stamp, set_startup, startup_command, system_languages};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(target_os = "linux"), expect(dead_code, reason = "packages only exist on Linux"))]
+pub enum Package {
+	Deb,
+	Rpm,
+}
+
+pub fn appimage() -> Option<std::path::PathBuf> {
+	if !cfg!(target_os = "linux") {
+		return None;
+	}
+	std::env::var_os("APPIMAGE").map(std::path::PathBuf::from).filter(|path| path.is_absolute() && path.is_file())
+}
+
+#[cfg(target_os = "linux")]
+pub fn package() -> Option<Package> {
+	match tauri::utils::platform::bundle_type() {
+		Some(tauri::utils::config::BundleType::Deb) => Some(Package::Deb),
+		Some(tauri::utils::config::BundleType::Rpm) => Some(Package::Rpm),
+		_ => None,
+	}
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn package() -> Option<Package> {
+	None
+}
+
+#[cfg(target_os = "linux")]
+pub fn package_removal() -> Option<[&'static str; 3]> {
+	match package()? {
+		Package::Deb => Some(["/usr/bin/dpkg", "--remove", "claude-halo"]),
+		Package::Rpm => Some(["/usr/bin/rpm", "-e", "claude-halo"]),
+	}
+}
+
+pub fn program() -> std::path::PathBuf {
+	appimage().or_else(|| std::env::current_exe().ok()).unwrap_or_else(crate::cli::installed_exe)
+}
+
+pub fn prepare_display() {
+	if cfg!(target_os = "linux") && std::env::var_os("WAYLAND_DISPLAY").is_some() && std::env::var_os("DISPLAY").is_some() && std::env::var_os("GDK_BACKEND").is_none() {
+		std::env::set_var("GDK_BACKEND", "x11");
+	}
+}
+
+pub fn wayland() -> bool {
+	cfg!(target_os = "linux") && (std::env::var_os("WAYLAND_DISPLAY").is_some() || std::env::var("XDG_SESSION_TYPE").is_ok_and(|session| session == "wayland"))
+}
+
 pub trait Hidden {
 	fn hidden(&mut self) -> &mut Self;
 }

@@ -22,9 +22,9 @@ const HEIGHT: f64 = 481.0;
 const MARGIN: f64 = 24.0;
 const MINIMUM_VERSION: (u32, u32, u32) = (2, 1, 223);
 const CLAUDE_REFRESH: Duration = Duration::from_secs(300);
-#[cfg(target_os = "macos")]
+#[cfg(not(windows))]
 const FALLBACK_SHORTCUT: &str = "Ctrl+Shift+Space";
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
 const FALLBACK_SHORTCUT: &str = "Alt+Shift+Space";
 const INSTALL_DOCS: &str = "https://code.claude.com/docs/en/setup";
 

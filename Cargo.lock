@@ -448,6 +448,7 @@ dependencies = [
  "base64 0.23.1",
  "cpal",
  "global-hotkey",
+ "gtk",
  "halo-core",
  "libc",
  "notify",
@@ -465,6 +466,7 @@ dependencies = [
  "webview2-com",
  "windows-core",
  "windows-sys 0.101.0",
+ "x11-dl",
  "zip 9.9.0",
 ]
 

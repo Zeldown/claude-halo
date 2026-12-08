@@ -38,7 +38,6 @@ const LOCALES = {
 		unsignedMac: "On a Mac, allow it once in System Settings.",
 		macHelp: "First launch on a Mac",
 		requires: "Requires Claude Code, installed and signed in. The setup checks it for you.",
-		soon: "Linux is coming.",
 		macTitle: "Open Claude Halo on a Mac",
 		macDescription: "Claude Halo is not notarized by Apple yet: here is how to allow it once on macOS.",
 		macLead: "Claude Halo is not notarized by Apple yet, so macOS asks you to allow it once. It takes a minute.",
@@ -56,6 +55,26 @@ const LOCALES = {
 		macTerminal: "If you prefer, this command removes the download mark from the app:",
 		macShortcutsTitle: "Shortcuts on a Mac",
 		macShortcuts: "⌃⌥Space opens the bar. ⌃⌥⇧Space pins or unpins the island.",
+		downloadLinux: "Download for Linux",
+		detailsLinux: "AppImage, .deb and .rpm, 64-bit",
+		linuxHelp: "Install on Linux",
+		linuxTitle: "Install Claude Halo on Linux",
+		linuxDescription: "Install Claude Halo on Linux with the AppImage, the .deb or the .rpm package, and set up its shortcuts on X11 and Wayland.",
+		linuxLead: "Pick the format of your distribution. The AppImage works everywhere and updates itself.",
+		linuxStep1Title: "AppImage, any distribution",
+		linuxStep1: "Make the file executable, then open it. Updates install on their own when Halo restarts.",
+		linuxStep2Title: "Ubuntu, Debian and derivatives",
+		linuxStep2: "Install the .deb package. Halo offers each new version and asks for your password to install it.",
+		linuxStep3Title: "Fedora, openSUSE and derivatives",
+		linuxStep3: "Install the .rpm package. Halo offers each new version and asks for your password to install it.",
+		linuxShortcutsTitle: "Shortcuts on Linux",
+		linuxShortcuts: "Ctrl+Alt+Space opens the bar. Ctrl+Alt+Shift+Space pins or unpins the island. Alt+Space stays free for your desktop's window menu.",
+		linuxWaylandTitle: "On Wayland",
+		linuxWayland: "Halo runs through XWayland to stay on top of your windows without taking focus. Global shortcuts belong to your desktop: add one that runs the command below. In GNOME, Settings, Keyboard, Custom Shortcuts; in KDE Plasma, System Settings, Shortcuts, Add Command. With an AppImage, put the path of the file before bar.",
+		linuxSwayTitle: "Sway and Hyprland",
+		linuxFallbackTitle: "If the island does not stay on top",
+		linuxFallback: "Without XWayland, the compositor does not let a window stay on top without focus: Halo then opens as a regular window. Install XWayland (the xwayland package), then restart Halo. On X11, transparency needs a compositor, which every major desktop has.",
+		linuxRequires: "Requires WebKitGTK 4.1, included with Ubuntu 22.04, Debian 12, Fedora 38 and later, and Claude Code, installed and signed in.",
 		back: "Back to download",
 		other: "Français",
 		otherPath: "fr/",
@@ -87,7 +106,6 @@ const LOCALES = {
 		unsignedMac: "Sur Mac, autorisez-le une fois dans Réglages Système.",
 		macHelp: "Premier lancement sur Mac",
 		requires: "Nécessite Claude Code, installé et connecté. L'installation le vérifie pour vous.",
-		soon: "Linux arrive.",
 		macTitle: "Ouvrir Claude Halo sur Mac",
 		macDescription: "Claude Halo n'est pas encore notarié par Apple : voici comment l'autoriser une fois sur macOS.",
 		macLead: "Claude Halo n'est pas encore notarié par Apple : macOS demande de l'autoriser une fois. Cela prend une minute.",
@@ -105,6 +123,26 @@ const LOCALES = {
 		macTerminal: "Si vous préférez, cette commande retire la marque de téléchargement de l'app :",
 		macShortcutsTitle: "Raccourcis sur Mac",
 		macShortcuts: "⌃⌥Espace ouvre la barre. ⌃⌥⇧Espace épingle ou libère l'island.",
+		downloadLinux: "Télécharger pour Linux",
+		detailsLinux: "AppImage, .deb et .rpm, 64 bits",
+		linuxHelp: "Installer sur Linux",
+		linuxTitle: "Installer Claude Halo sur Linux",
+		linuxDescription: "Installez Claude Halo sur Linux avec l'AppImage, le paquet .deb ou le paquet .rpm, et réglez ses raccourcis sous X11 et Wayland.",
+		linuxLead: "Choisissez le format de votre distribution. L'AppImage marche partout et se met à jour toute seule.",
+		linuxStep1Title: "AppImage, toutes distributions",
+		linuxStep1: "Rendez le fichier exécutable, puis ouvrez-le. Les mises à jour s'installent seules au redémarrage de Halo.",
+		linuxStep2Title: "Ubuntu, Debian et dérivées",
+		linuxStep2: "Installez le paquet .deb. Halo propose chaque nouvelle version et demande votre mot de passe pour l'installer.",
+		linuxStep3Title: "Fedora, openSUSE et dérivées",
+		linuxStep3: "Installez le paquet .rpm. Halo propose chaque nouvelle version et demande votre mot de passe pour l'installer.",
+		linuxShortcutsTitle: "Raccourcis sur Linux",
+		linuxShortcuts: "Ctrl+Alt+Espace ouvre la barre. Ctrl+Alt+Maj+Espace épingle ou libère l'island. Alt+Espace reste libre pour le menu des fenêtres de votre bureau.",
+		linuxWaylandTitle: "Sous Wayland",
+		linuxWayland: "Halo passe par XWayland pour rester au-dessus de vos fenêtres sans prendre le focus. Les raccourcis globaux appartiennent à votre bureau : ajoutez-en un qui lance la commande ci-dessous. Dans GNOME, Paramètres, Clavier, Raccourcis personnalisés ; dans KDE Plasma, Configuration du système, Raccourcis, Ajouter une commande. Avec une AppImage, mettez le chemin du fichier devant bar.",
+		linuxSwayTitle: "Sway et Hyprland",
+		linuxFallbackTitle: "Si l'island ne reste pas au-dessus",
+		linuxFallback: "Sans XWayland, le compositeur ne permet pas à une fenêtre de rester au-dessus sans prendre le focus : Halo s'ouvre alors comme une fenêtre normale. Installez XWayland (paquet xwayland), puis relancez Halo. Sous X11, la transparence demande un compositeur, présent sur tous les bureaux courants.",
+		linuxRequires: "Nécessite WebKitGTK 4.1, fourni avec Ubuntu 22.04, Debian 12, Fedora 38 et plus récents, et Claude Code, installé et connecté.",
 		back: "Retour au téléchargement",
 		other: "English",
 		otherPath: "../",
@@ -353,7 +391,10 @@ export function installers(release) {
 		setup: asset(release, (name) => name.endsWith("_x64-setup.exe")),
 		msi: asset(release, (name) => name.endsWith("_x64_en-US.msi")),
 		dmg: asset(release, (name) => name.endsWith("_universal.dmg")),
-		app: asset(release, (name) => name.endsWith("_universal.app.tar.gz"))
+		app: asset(release, (name) => name.endsWith("_universal.app.tar.gz")),
+		appimage: asset(release, (name) => name.endsWith("_amd64.AppImage")),
+		deb: asset(release, (name) => name.endsWith("_amd64.deb")),
+		rpm: asset(release, (name) => name.endsWith(".x86_64.rpm"))
 	};
 }
 
@@ -366,11 +407,14 @@ export async function feed(release, read) {
 	const files = installers(release);
 	const windows = await signed(release, files.setup, read);
 	const mac = await signed(release, files.app, read);
-	if (!windows && !mac) {
+	const appimage = await signed(release, files.appimage, read);
+	const deb = await signed(release, files.deb, read);
+	const rpm = await signed(release, files.rpm, read);
+	if (!windows && !mac && !appimage && !deb && !rpm) {
 		return null;
 	}
 	const platforms = {};
-	for (const [names, platform] of [[["windows-x86_64", "windows-x86_64-nsis"], windows], [["darwin-aarch64", "darwin-x86_64", "darwin-aarch64-app", "darwin-x86_64-app"], mac]]) {
+	for (const [names, platform] of [[["windows-x86_64", "windows-x86_64-nsis"], windows], [["darwin-aarch64", "darwin-x86_64", "darwin-aarch64-app", "darwin-x86_64-app"], mac], [["linux-x86_64", "linux-x86_64-appimage"], appimage], [["linux-x86_64-deb"], deb], [["linux-x86_64-rpm"], rpm]]) {
 		for (const name of platform ? names : []) {
 			platforms[name] = platform;
 		}
@@ -416,6 +460,13 @@ export function page(template, language, stable, beta) {
 		metaMac: stable ? t("version", { version }) + (files.dmg ? " · " + t("size", { size: (files.dmg.size / 1048576).toLocaleString(language, { maximumFractionDigits: 1 }) }) : "") : t("none"),
 		unsignedMac: t("unsignedMac"),
 		macHelp: t("macHelp"),
+		downloadLinux: t("downloadLinux"),
+		downloadLinuxUrl: files.appimage ? escapeHtml(files.appimage.browser_download_url) : "https://github.com/" + REPOSITORY + "/releases",
+		detailsLinux: t("detailsLinux"),
+		metaLinux: stable ? t("version", { version }) + (files.appimage ? " · " + t("size", { size: (files.appimage.size / 1048576).toLocaleString(language, { maximumFractionDigits: 1 }) }) : "") : t("none"),
+		linuxHelp: t("linuxHelp"),
+		debLink: files.deb ? "<a href=\"" + escapeHtml(files.deb.browser_download_url) + "\">.deb</a>" : "",
+		rpmLink: files.rpm ? "<a href=\"" + escapeHtml(files.rpm.browser_download_url) + "\">.rpm</a>" : "",
 		msiLink: files.msi ? "<a href=\"" + escapeHtml(files.msi.browser_download_url) + "\">" + t("msi") + "</a>" : "",
 		notesUrl: stable ? escapeHtml(stable.html_url) : "https://github.com/" + REPOSITORY + "/releases",
 		notes: t("notes"),
@@ -427,7 +478,6 @@ export function page(template, language, stable, beta) {
 		unsignedTitle: t("unsignedTitle"),
 		unsigned: t("unsigned"),
 		requires: t("requires"),
-		soon: t("soon"),
 		other: t("other"),
 		otherPath: strings.otherPath,
 		otherLang: language === "en" ? "fr" : "en",
@@ -436,10 +486,10 @@ export function page(template, language, stable, beta) {
 	return fill(template, values);
 }
 
-export function macPage(template, language) {
+export function helpPage(template, language, slug) {
 	const strings = LOCALES[language];
-	const values = { lang: strings.lang, root: language === "en" ? "../" : "../../", home: "../", otherHref: language === "en" ? "../fr/mac/" : "../../mac/", canonical: PAGES + strings.path + "mac/", alternateEn: PAGES + "mac/", alternateFr: PAGES + "fr/mac/", other: escapeHtml(strings.other), otherLang: language === "en" ? "fr" : "en", footer: escapeHtml(strings.footer) };
-	for (const key of Object.keys(strings).filter((name) => name.startsWith("mac") || name === "back")) {
+	const values = { lang: strings.lang, root: language === "en" ? "../" : "../../", home: "../", otherHref: language === "en" ? "../fr/" + slug + "/" : "../../" + slug + "/", canonical: PAGES + strings.path + slug + "/", alternateEn: PAGES + slug + "/", alternateFr: PAGES + "fr/" + slug + "/", other: escapeHtml(strings.other), otherLang: language === "en" ? "fr" : "en", footer: escapeHtml(strings.footer) };
+	for (const key of Object.keys(strings).filter((name) => name.startsWith(slug) || name === "back")) {
 		values[key] = escapeHtml(strings[key]);
 	}
 	return fill(template, values);
@@ -451,8 +501,6 @@ export async function site(root, releases, output, read) {
 	mkdirSync(join(output, "updates"), { recursive: true });
 	mkdirSync(join(output, "fr"), { recursive: true });
 	mkdirSync(join(output, "assets"), { recursive: true });
-	mkdirSync(join(output, "mac"), { recursive: true });
-	mkdirSync(join(output, "fr", "mac"), { recursive: true });
 	for (const [channel, release] of [["stable", stable], ["beta", beta]]) {
 		const entry = release && await feed(release, read);
 		if (entry) {
@@ -462,9 +510,13 @@ export async function site(root, releases, output, read) {
 	const template = readFileSync(join(root, "site", "index.html"), "utf8");
 	writeFileSync(join(output, "index.html"), page(template, "en", stable, beta));
 	writeFileSync(join(output, "fr", "index.html"), page(template, "fr", stable, beta));
-	const help = readFileSync(join(root, "site", "mac.html"), "utf8");
-	writeFileSync(join(output, "mac", "index.html"), macPage(help, "en"));
-	writeFileSync(join(output, "fr", "mac", "index.html"), macPage(help, "fr"));
+	for (const slug of ["mac", "linux"]) {
+		const help = readFileSync(join(root, "site", slug + ".html"), "utf8");
+		for (const [language, folder] of [["en", join(output, slug)], ["fr", join(output, "fr", slug)]]) {
+			mkdirSync(folder, { recursive: true });
+			writeFileSync(join(folder, "index.html"), helpPage(help, language, slug));
+		}
+	}
 	for (const name of readdirSync(join(root, "site")).filter((name) => !name.endsWith(".html"))) {
 		copyFileSync(join(root, "site", name), join(output, "assets", name));
 	}

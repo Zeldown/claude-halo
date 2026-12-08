@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="{lang}">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>{linuxTitle} · Claude Halo</title>
+	<meta name="description" content="{linuxDescription}">
+	<link rel="canonical" href="{canonical}">
+	<link rel="alternate" hreflang="en" href="{alternateEn}">
+	<link rel="alternate" hreflang="fr" href="{alternateFr}">
+	<link rel="icon" type="image/png" href="{root}assets/icon.png">
+	<link rel="stylesheet" href="{root}assets/site.css">
+</head>
+<body>
+	<main class="help">
+		<a class="back" href="{home}">{back}</a>
+		<img class="icon" src="{root}assets/icon.png" alt="" width="72" height="72">
+		<h1>{linuxTitle}</h1>
+		<p class="lead">{linuxLead}</p>
+		<ol class="steps">
+			<li><h2>{linuxStep1Title}</h2><p>{linuxStep1}</p><pre><code>chmod +x Claude.Halo_*_amd64.AppImage
+./Claude.Halo_*_amd64.AppImage</code></pre></li>
+			<li><h2>{linuxStep2Title}</h2><p>{linuxStep2}</p><pre><code>sudo apt install ./Claude.Halo_*_amd64.deb</code></pre></li>
+			<li><h2>{linuxStep3Title}</h2><p>{linuxStep3}</p><pre><code>sudo dnf install ./Claude.Halo-*.x86_64.rpm</code></pre></li>
+		</ol>
+		<section class="section">
+			<h2>{linuxShortcutsTitle}</h2>
+			<p>{linuxShortcuts}</p>
+		</section>
+		<section class="section">
+			<h2>{linuxWaylandTitle}</h2>
+			<p>{linuxWayland}</p>
+			<pre><code>claude-halo bar</code></pre>
+		</section>
+		<section class="section">
+			<h2>{linuxSwayTitle}</h2>
+			<pre><code>bindsym Ctrl+Mod1+space exec claude-halo bar
+bind = CTRL ALT, space, exec, claude-halo bar</code></pre>
+		</section>
+		<section class="section">
+			<h2>{linuxFallbackTitle}</h2>
+			<p>{linuxFallback}</p>
+		</section>
+		<p class="small">{linuxRequires}</p>
+	</main>
+	<footer>
+		<span>{footer}</span>
+		<a href="{otherHref}" hreflang="{otherLang}">{other}</a>
+	</footer>
+</body>
+</html>

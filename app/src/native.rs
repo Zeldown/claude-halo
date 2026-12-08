@@ -741,7 +741,7 @@ mod imp {
 	}
 
 	pub fn fullscreen_on_primary(_own: *mut c_void) -> bool {
-		false
+		system::fullscreen()
 	}
 
 	pub fn set_keyboard(window: *mut c_void, enabled: bool) {
@@ -787,7 +787,7 @@ mod imp {
 					PEEKING.store(false, Ordering::SeqCst);
 					return;
 				};
-				let inside = system::pointer().is_some_and(|(x, y)| y >= top - 1.0 && (x - center).abs() <= half);
+				let inside = system::pointer().is_some_and(|(x, y)| system::at_top(y, top) && (x - center).abs() <= half);
 				if inside {
 					let since = *inside_since.get_or_insert_with(Instant::now);
 					if !fired && since.elapsed() >= Duration::from_millis(250) {
@@ -1083,6 +1083,14 @@ mod imp {
 			Some((frame.origin.x + frame.size.width / 2.0, frame.origin.y + frame.size.height, half_width as f64 / scale))
 		}
 
+		pub fn fullscreen() -> bool {
+			false
+		}
+
+		pub fn at_top(pointer: f64, top: f64) -> bool {
+			pointer >= top - 1.0
+		}
+
 		pub fn pointer() -> Option<(f64, f64)> {
 			let point: NSPoint = unsafe { msg_send![class!(NSEvent), mouseLocation] };
 			Some((point.x, point.y))
@@ -1091,36 +1099,188 @@ mod imp {
 
 	#[cfg(not(target_os = "macos"))]
 	mod system {
-		use std::ffi::c_void;
+		use std::ffi::{c_void, CString};
+		use std::os::raw::{c_int, c_long, c_uchar, c_uint, c_ulong};
+		use std::process::{Command, Stdio};
+		use std::sync::Mutex;
 
-		pub fn prepare(_window: *mut c_void) {}
+		use gtk::gdk::WindowTypeHint;
+		use gtk::glib::translate::FromGlibPtrNone;
+		use gtk::prelude::{GtkWindowExt, WidgetExt};
+		use x11_dl::xlib::{self, Xlib};
 
-		pub fn set_keyboard(_window: *mut c_void, _enabled: bool) {}
+		const WINDOW: c_ulong = 33;
+		const CARDINAL: c_ulong = 6;
+		const ATOM: c_ulong = 4;
+		const FROM_PAGER: c_long = 2;
+
+		struct Connection {
+			xlib: Xlib,
+			display: *mut xlib::Display,
+		}
+
+		unsafe impl Send for Connection {}
+
+		static CONNECTION: Mutex<Option<Connection>> = Mutex::new(None);
+		static PREVIOUS: Mutex<Option<i32>> = Mutex::new(None);
+
+		fn with<T>(action: impl FnOnce(&Xlib, *mut xlib::Display) -> Option<T>) -> Option<T> {
+			let mut connection = CONNECTION.lock().ok()?;
+			if connection.is_none() {
+				let xlib = Xlib::open().ok()?;
+				let display = unsafe { (xlib.XOpenDisplay)(std::ptr::null()) };
+				if display.is_null() {
+					return None;
+				}
+				*connection = Some(Connection { xlib, display });
+			}
+			let connection = connection.as_ref()?;
+			action(&connection.xlib, connection.display)
+		}
+
+		fn atom(xlib: &Xlib, display: *mut xlib::Display, name: &str) -> c_ulong {
+			let name = CString::new(name).unwrap_or_default();
+			unsafe { (xlib.XInternAtom)(display, name.as_ptr(), 0) }
+		}
+
+		fn property(xlib: &Xlib, display: *mut xlib::Display, window: c_ulong, name: &str, kind: c_ulong) -> Vec<c_ulong> {
+			let (mut actual, mut format, mut count, mut after, mut data) = (0, 0, 0, 0, std::ptr::null_mut::<c_uchar>());
+			let status = unsafe { (xlib.XGetWindowProperty)(display, window, atom(xlib, display, name), 0, 4096, 0, kind, &mut actual, &mut format, &mut count, &mut after, &mut data) };
+			if status != 0 || data.is_null() {
+				return Vec::new();
+			}
+			let values = if format == 32 { unsafe { std::slice::from_raw_parts(data as *const c_ulong, count as usize) }.to_vec() } else { Vec::new() };
+			unsafe {
+				(xlib.XFree)(data.cast());
+			}
+			values
+		}
+
+		fn active(xlib: &Xlib, display: *mut xlib::Display) -> Option<c_ulong> {
+			let root = unsafe { (xlib.XDefaultRootWindow)(display) };
+			property(xlib, display, root, "_NET_ACTIVE_WINDOW", WINDOW).first().copied().filter(|window| *window != 0)
+		}
+
+		fn pid_of(xlib: &Xlib, display: *mut xlib::Display, window: c_ulong) -> Option<i32> {
+			property(xlib, display, window, "_NET_WM_PID", CARDINAL).first().and_then(|pid| i32::try_from(*pid).ok())
+		}
+
+		fn gtk_window(window: *mut c_void) -> Option<gtk::Window> {
+			(!window.is_null()).then(|| unsafe { gtk::Window::from_glib_none(window as *mut gtk::ffi::GtkWindow) })
+		}
+
+		pub fn prepare(window: *mut c_void) {
+			let Some(window) = gtk_window(window) else {
+				return;
+			};
+			window.set_type_hint(WindowTypeHint::Dock);
+			window.set_keep_above(true);
+			window.set_skip_taskbar_hint(true);
+			window.set_skip_pager_hint(true);
+			window.set_accept_focus(false);
+			window.set_focus_on_map(false);
+			window.stick();
+		}
+
+		pub fn set_keyboard(window: *mut c_void, enabled: bool) {
+			let Some(window) = gtk_window(window) else {
+				return;
+			};
+			if enabled {
+				if let Ok(mut previous) = PREVIOUS.lock() {
+					*previous = frontmost().filter(|pid| *pid != std::process::id() as i32);
+				}
+				window.set_accept_focus(true);
+				window.present();
+			} else {
+				window.set_accept_focus(false);
+				if let Some(pid) = PREVIOUS.lock().ok().and_then(|mut previous| previous.take()) {
+					activate(pid);
+				}
+			}
+		}
 
 		pub fn frontmost() -> Option<i32> {
-			None
+			with(|xlib, display| pid_of(xlib, display, active(xlib, display)?))
+		}
+
+		pub fn fullscreen() -> bool {
+			with(|xlib, display| {
+				let window = active(xlib, display)?;
+				if pid_of(xlib, display, window) == Some(std::process::id() as i32) {
+					return None;
+				}
+				let wanted = atom(xlib, display, "_NET_WM_STATE_FULLSCREEN");
+				Some(property(xlib, display, window, "_NET_WM_STATE", ATOM).contains(&wanted))
+			})
+			.unwrap_or(false)
 		}
 
 		pub fn screens() -> Vec<(i64, i64, i64, i64, usize)> {
-			Vec::new()
+			with(|xlib, display| {
+				let screen = unsafe { (xlib.XDefaultScreen)(display) };
+				let (width, height) = unsafe { ((xlib.XDisplayWidth)(display, screen), (xlib.XDisplayHeight)(display, screen)) };
+				Some(vec![(0, 0, width as i64, height as i64, width as usize)])
+			})
+			.unwrap_or_default()
 		}
 
-		pub fn activate(_pid: i32) -> bool {
-			false
+		pub fn activate(pid: i32) -> bool {
+			with(|xlib, display| {
+				let root = unsafe { (xlib.XDefaultRootWindow)(display) };
+				let target = property(xlib, display, root, "_NET_CLIENT_LIST_STACKING", WINDOW).into_iter().rev().find(|window| pid_of(xlib, display, *window) == Some(pid))?;
+				let mut data = xlib::ClientMessageData::new();
+				data.as_longs_mut()[0] = FROM_PAGER;
+				let message = xlib::XClientMessageEvent { type_: xlib::ClientMessage, serial: 0, send_event: 1, display, window: target, message_type: atom(xlib, display, "_NET_ACTIVE_WINDOW"), format: 32, data };
+				let mut event = xlib::XEvent { client_message: message };
+				let sent = unsafe { (xlib.XSendEvent)(display, root, 0, xlib::SubstructureRedirectMask | xlib::SubstructureNotifyMask, &mut event) } != 0;
+				unsafe {
+					(xlib.XFlush)(display);
+				}
+				Some(sent)
+			})
+			.unwrap_or(false)
 		}
 
-		pub fn beep() {}
+		pub fn beep() {
+			with(|xlib, display| {
+				unsafe {
+					(xlib.XBell)(display, 0);
+					(xlib.XFlush)(display);
+				}
+				Some(())
+			});
+		}
 
 		pub fn trash_app() -> bool {
-			false
+			if let Some(image) = crate::platform::appimage() {
+				return Command::new("gio").arg("trash").arg(image).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|status| status.success());
+			}
+			let Some(remove) = crate::platform::package_removal() else {
+				return false;
+			};
+			Command::new("pkexec").args(remove).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|status| status.success())
 		}
 
-		pub fn peek_zone(_window: *mut c_void, _half_width: i32) -> Option<(f64, f64, f64)> {
-			None
+		pub fn peek_zone(window: *mut c_void, half_width: i32) -> Option<(f64, f64, f64)> {
+			let window = gtk_window(window)?;
+			let (x, y) = window.position();
+			let (width, _) = window.size();
+			let scale = f64::from(window.scale_factor().max(1));
+			Some((f64::from(x * 2 + width) * scale / 2.0, f64::from(y) * scale, f64::from(half_width)))
+		}
+
+		pub fn at_top(pointer: f64, top: f64) -> bool {
+			pointer <= top + 1.0
 		}
 
 		pub fn pointer() -> Option<(f64, f64)> {
-			None
+			with(|xlib, display| {
+				let root = unsafe { (xlib.XDefaultRootWindow)(display) };
+				let (mut root_return, mut child, mut x, mut y, mut window_x, mut window_y, mut mask): (c_ulong, c_ulong, c_int, c_int, c_int, c_int, c_uint) = (0, 0, 0, 0, 0, 0, 0);
+				let found = unsafe { (xlib.XQueryPointer)(display, root, &mut root_return, &mut child, &mut x, &mut y, &mut window_x, &mut window_y, &mut mask) } != 0;
+				found.then_some((f64::from(x), f64::from(y)))
+			})
 		}
 	}
 }

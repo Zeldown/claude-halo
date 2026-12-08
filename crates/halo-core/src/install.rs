@@ -38,7 +38,7 @@ impl Change {
 
 	pub fn diff(&self, before: &str, after: &str) -> String {
 		let label = self.path.display().to_string();
-		TextDiff::from_lines(&self.before.replace("\r\n", "\n"), &self.after.replace("\r\n", "\n"))
+		TextDiff::from_lines(self.before.replace("\r\n", "\n"), self.after.replace("\r\n", "\n"))
 			.unified_diff()
 			.context_radius(3)
 			.header(&format!("{label} ({before})"), &format!("{label} ({after})"))

@@ -258,9 +258,9 @@ export function plainItems(body) {
 
 export function releaseNotes(english, french, version) {
 	const parsed = parseVersion(version);
-	const unsigned = "> This build is not code-signed yet: Windows SmartScreen may warn before the first launch (More info, then Run anyway). Updates are verified with Halo's own signature.";
+	const unsigned = "> This build is not code-signed yet: Windows SmartScreen may warn before the first launch (More info, then Run anyway), and a Mac asks for one approval ([first launch on a Mac](" + PAGES + "mac/)). Updates are verified with Halo's own signature.";
 	const beta = parsed && parsed.pre ? "> Beta: for the beta update channel (Settings, Updates).\n\n" : "";
-	return beta + (section(english, version) || "") + "\n\n" + unsigned + "\n\n<details>\n<summary>Français</summary>\n\n" + (section(french, version) || "") + "\n\n> Cette version n'est pas encore signée : Windows SmartScreen peut prévenir avant le premier lancement (Informations complémentaires, puis Exécuter quand même). Les mises à jour sont vérifiées par la signature propre à Halo.\n\n</details>\n";
+	return beta + (section(english, version) || "") + "\n\n" + unsigned + "\n\n<details>\n<summary>Français</summary>\n\n" + (section(french, version) || "") + "\n\n> Cette version n'est pas encore signée : Windows SmartScreen peut prévenir avant le premier lancement (Informations complémentaires, puis Exécuter quand même), et un Mac demande une autorisation ([premier lancement sur Mac](" + PAGES + "fr/mac/)). Les mises à jour sont vérifiées par la signature propre à Halo.\n\n</details>\n";
 }
 
 export function readVersion(root) {

@@ -73,12 +73,13 @@ test("a version section is inserted on top, replaced in place and read back", as
 });
 
 test("release notes carry both languages and the unsigned warning", async () => {
-	const { releaseNotes } = await load();
+	const { releaseNotes, PAGES } = await load();
 	const notes = releaseNotes("# Changelog\n\n## 0.2.0-beta.1 - 2026-12-08\n\n- New.\n", "# Journal\n\n## 0.2.0-beta.1 - 2026-12-08\n\n- Nouveau.\n", "0.2.0-beta.1");
 	assert.ok(notes.startsWith("> Beta"));
 	assert.ok(notes.includes("- New."));
 	assert.ok(notes.includes("<summary>Français</summary>\n\n- Nouveau."));
 	assert.ok(notes.includes("SmartScreen"));
+	assert.ok(notes.includes(PAGES + "mac/)") && notes.includes(PAGES + "fr/mac/)"));
 });
 
 test("Claude's rewrite is accepted only with both languages", async () => {

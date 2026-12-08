@@ -43,6 +43,7 @@
 		at: () => svg("<circle cx=\"8\" cy=\"8\" r=\"2.5\"/><path d=\"M10.5 8 V9 C10.5 10.1 11.15 10.75 12 10.75 C13.1 10.75 14 9.75 14 8 C14 4.69 11.31 2 8 2 C4.69 2 2 4.69 2 8 C2 11.31 4.69 14 8 14 C9.1 14 10.1 13.7 10.95 13.2\"/>"),
 		copy: () => svg("<rect x=\"5\" y=\"5\" width=\"8.5\" height=\"8.5\" rx=\"1.75\"/><path d=\"M11 5 V3.75 C11 3.06 10.44 2.5 9.75 2.5 H3.75 C3.06 2.5 2.5 3.06 2.5 3.75 V9.75 C2.5 10.44 3.06 11 3.75 11 H5\"/>"),
 		remote: () => svg("<rect x=\"4.75\" y=\"1.75\" width=\"6.5\" height=\"12.5\" rx=\"1.6\"/><path d=\"M7.1 11.9 H8.9\"/>"),
+		mic: () => svg("<rect x=\"5.75\" y=\"1.75\" width=\"4.5\" height=\"8\" rx=\"2.25\" fill=\"currentColor\"/><path d=\"M3.5 7.5 C3.5 10 5.5 12 8 12 C10.5 12 12.5 10 12.5 7.5 M8 12 V14.25\"/>"),
 		key: () => svg("<circle cx=\"5.5\" cy=\"10.5\" r=\"3\"/><path d=\"M7.6 8.4 L13.25 2.75 M11 5 L12.75 6.75 M9.5 6.5 L10.75 7.75\"/>"),
 		download: () => svg("<path d=\"M8 2.5 V10 M4.75 7 L8 10.25 L11.25 7 M3 13.25 H13\"/>"),
 		spinner: () => "<svg class=\"icon spin\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" style=\"color: var(--text)\" aria-hidden=\"true\"><path d=\"M8 4.8 L8 1.8\" stroke-opacity=\"1\"/><path d=\"M5.74 5.74 L3.62 3.62\" stroke-opacity=\"0.89\"/><path d=\"M4.8 8 L1.8 8\" stroke-opacity=\"0.78\"/><path d=\"M5.74 10.26 L3.62 12.38\" stroke-opacity=\"0.67\"/><path d=\"M8 11.2 L8 14.2\" stroke-opacity=\"0.56\"/><path d=\"M10.26 10.26 L12.38 12.38\" stroke-opacity=\"0.45\"/><path d=\"M11.2 8 L14.2 8\" stroke-opacity=\"0.34\"/><path d=\"M10.26 5.74 L12.38 3.62\" stroke-opacity=\"0.23\"/></svg>",
@@ -277,10 +278,131 @@
 		return escape(text).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1");
 	}
 
+	let dictation = null;
+	let dictated = [];
+	const SEND = /[\s,]*\b(envoie|envoyer|send it|send)[.!]?\s*$/i;
+
+	function dictateChip() {
+		if (!dictation) {
+			return "";
+		}
+		const bars = new Array(10).fill(0).concat(dictation.levels || []).slice(-10).map((level) => "<i style=\"transform: scaleY(" + Math.max(0.15, level).toFixed(3) + ");\"></i>").join("");
+		return "<span class=\"dictate" + (dictation.state === "transcribing" ? " busy" : "") + "\" title=\"" + escape(t(dictation.state === "transcribing" ? "bar.voice.transcribing" : "bar.voice.listening")) + "\">" + ICONS.mic() + "<span class=\"wave\">" + bars + "</span></span>";
+	}
+
+	function placeDictation(text) {
+		const input = document.getElementById("query");
+		if (!input || !dictation) {
+			return;
+		}
+		let value = input.value;
+		if (value.slice(dictation.start, dictation.start + dictation.placed.length) !== dictation.placed) {
+			const found = dictation.placed ? value.indexOf(dictation.placed) : -1;
+			if (found >= 0) {
+				dictation.start = found;
+			} else {
+				dictation.consumed = dictation.words;
+				dictation.start = input.selectionStart === null ? value.length : input.selectionStart;
+				dictation.placed = "";
+			}
+		}
+		const words = text.split(/\s+/).filter(Boolean);
+		const before = value.slice(0, dictation.start);
+		if (words.length && /[\p{L}\d,;:]\s*$/u.test(before) && /^\p{Lu}\p{Ll}/u.test(words[0])) {
+			words[0] = words[0].charAt(0).toLowerCase() + words[0].slice(1);
+		}
+		dictation.words = words.length;
+		const fresh = words.slice(dictation.consumed).join(" ");
+		const after = value.slice(dictation.start + dictation.placed.length);
+		const spaced = fresh && before && !/\s$/.test(before) ? " " + fresh : fresh;
+		const caret = input.selectionStart === null ? value.length : input.selectionStart;
+		const delta = spaced.length - dictation.placed.length;
+		value = before + spaced + after;
+		dictation.placed = spaced;
+		input.value = value;
+		const moved = caret >= dictation.start ? caret + delta : caret;
+		input.setSelectionRange(moved, moved);
+		if (state.view !== "answer") {
+			state.query = value;
+		}
+	}
+
+	function voiceUpdate(update) {
+		if (update.target !== "bar") {
+			return;
+		}
+		if (update.state === "unavailable") {
+			dictation = null;
+			toast(t({ model: "bar.voice.noModel", microphone: "bar.voice.noMicrophone" }[update.reason] || "bar.voice.noEngine"), "error");
+			render();
+			return;
+		}
+		const input = document.getElementById("query");
+		if (!dictation) {
+			if (update.state === "done") {
+				return;
+			}
+			dictation = { start: input && input.selectionStart !== null ? input.selectionStart : input ? input.value.length : 0, placed: "", words: 0, consumed: 0, levels: [], state: update.state };
+			render();
+		}
+		dictation.levels = update.levels || [];
+		const changed = dictation.state !== update.state;
+		dictation.state = update.state;
+		if (update.state === "done") {
+			const send = SEND.test(update.text || "");
+			placeDictation((update.text || "").replace(SEND, ""));
+			if (dictation.placed) {
+				dictated.push({ start: dictation.start, text: dictation.placed });
+			}
+			dictation = null;
+			const value = document.getElementById("query") ? document.getElementById("query").value : "";
+			render();
+			const restored = document.getElementById("query");
+			if (restored && restored.value !== value) {
+				restored.value = value;
+			}
+			if (send) {
+				document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+			}
+			return;
+		}
+		const moved = (update.text || "") !== dictation.text;
+		dictation.text = update.text || "";
+		placeDictation(update.text || "");
+		if (changed || (moved && state.view !== "answer")) {
+			const value = document.getElementById("query") ? document.getElementById("query").value : "";
+			render();
+			const restored = document.getElementById("query");
+			if (restored) {
+				restored.value = value;
+			}
+			return;
+		}
+		const bars = bar.querySelectorAll(".dictate .wave i");
+		new Array(bars.length).fill(0).concat(dictation.levels).slice(-bars.length).forEach((level, index) => {
+			bars[index].style.transform = "scaleY(" + Math.max(0.15, level).toFixed(3) + ")";
+		});
+	}
+
+	function undoDictation(event) {
+		const input = document.getElementById("query");
+		const last = dictated[dictated.length - 1];
+		if (!input || !last || input.value.slice(last.start, last.start + last.text.length) !== last.text) {
+			dictated = [];
+			return false;
+		}
+		event.preventDefault();
+		dictated.pop();
+		input.value = input.value.slice(0, last.start) + input.value.slice(last.start + last.text.length);
+		input.setSelectionRange(last.start, last.start);
+		input.dispatchEvent(new Event("input", { bubbles: true }));
+		return true;
+	}
+
 	function renderAnswer() {
 		const statuses = { streaming: ["bar.answer.streaming", "accent"], done: ["bar.answer.done", "green"], error: ["bar.answer.error", "red"], stopped: ["bar.answer.stopped", "text-tertiary"], promoted: ["bar.promote.done", "green"] };
 		const [label, tone] = conversation.task && conversation.status === "streaming" ? [(conversation.permissions || []).length ? "bar.task.waiting" : "bar.task.working", (conversation.permissions || []).length ? "amber" : "accent"] : statuses[conversation.status];
-		let html = "<div class=\"input\"><span class=\"lead\">" + ICONS.chat() + "</span><input id=\"query\" type=\"text\" spellcheck=\"false\" autocomplete=\"off\" aria-label=\"" + escape(t("bar.answer.followUp")) + "\" placeholder=\"" + escape(t(conversation.status === "streaming" ? "bar.answer.wait" : "bar.answer.followUp")) + "\"><span class=\"trail\">" + modelChip() + "</span></div><div class=\"divider\"></div>";
+		let html = "<div class=\"input\"><span class=\"lead\">" + ICONS.chat() + "</span><input id=\"query\" type=\"text\" spellcheck=\"false\" autocomplete=\"off\" aria-label=\"" + escape(t("bar.answer.followUp")) + "\" placeholder=\"" + escape(t(conversation.status === "streaming" ? "bar.answer.wait" : "bar.answer.followUp")) + "\"><span class=\"trail\">" + dictateChip() + modelChip() + "</span></div><div class=\"divider\"></div>";
 		html += "<div class=\"content answer\" id=\"answer\" aria-live=\"polite\"><div class=\"state\"><span class=\"status\" style=\"color: var(--" + tone + ");\">" + escape(t(label)) + "</span>" + (conversation.model ? "<span>" + escape(conversation.model) + "</span>" : "") + "</div>";
 		for (const turn of conversation.turns) {
 			if (turn.role === "user") {
@@ -615,7 +737,7 @@
 		state.selected = Math.max(0, Math.min(state.selected, items.length - 1));
 		const current = items[state.selected];
 		const prefixChip = state.prefix ? "<span class=\"chip\">" + ({ ">": ICONS.command(), "@": ICONS.at(), "#": ICONS.hash(), "?": ICONS.help() })[state.prefix] + "<span>" + escape(t({ ">": "bar.prefix.commands", "@": "bar.prefix.projects", "#": "bar.prefix.history", "?": "bar.prefix.help" }[state.prefix])) + "</span></span>" : "";
-		let html = "<div class=\"input\"><span class=\"lead\">" + ICONS.search() + "</span>" + prefixChip + "<input id=\"query\" type=\"text\" spellcheck=\"false\" autocomplete=\"off\" role=\"combobox\" aria-expanded=\"true\" aria-controls=\"results\" aria-label=\"" + escape(t("bar.input.label")) + "\" placeholder=\"" + escape(t(state.prefix ? "bar.input.filter" : "bar.input.placeholder")) + "\"><span class=\"trail\">" + (state.prefix ? "" : modelChip()) + "</span></div><div class=\"divider\"></div>";
+		let html = "<div class=\"input\"><span class=\"lead\">" + ICONS.search() + "</span>" + prefixChip + "<input id=\"query\" type=\"text\" spellcheck=\"false\" autocomplete=\"off\" role=\"combobox\" aria-expanded=\"true\" aria-controls=\"results\" aria-label=\"" + escape(t("bar.input.label")) + "\" placeholder=\"" + escape(t(state.prefix ? "bar.input.filter" : "bar.input.placeholder")) + "\"><span class=\"trail\">" + dictateChip() + (state.prefix ? "" : modelChip()) + "</span></div><div class=\"divider\"></div>";
 		html += "<div class=\"content\" id=\"results\" role=\"listbox\">";
 		const notice = !state.prefix && claudeNotice();
 		if (notice) {
@@ -849,6 +971,9 @@
 	}
 
 	document.addEventListener("keydown", (event) => {
+		if (event.key === "z" && event.ctrlKey && !event.shiftKey && dictated.length && undoDictation(event)) {
+			return;
+		}
 		if (event.key === "m" && event.ctrlKey) {
 			event.preventDefault();
 			openPicker();
@@ -1097,6 +1222,9 @@
 				render();
 			}
 		},
+		voice(update) {
+			voiceUpdate(Object.assign({ target: "bar", levels: [], text: "", reason: null }, update));
+		},
 		toggleRemote() {
 			if (state.promotion) {
 				toggleRemote();
@@ -1142,6 +1270,7 @@
 			tauri.event.listen("launcher://stream", (event) => receive(event.payload));
 			tauri.event.listen("launcher://promote-offer", (event) => receiveOffer(event.payload));
 			tauri.event.listen("launcher://task-permissions", (event) => receivePermissions(event.payload));
+			tauri.event.listen("halo://voice", (event) => voiceUpdate(event.payload));
 			render();
 		} else {
 			tr = await loadTranslator([params.get("lang"), navigator.language]);

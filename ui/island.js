@@ -374,6 +374,13 @@
 	}
 
 	function voiceEvent(update) {
+		if (update.target === "bar") {
+			if (ui.voice) {
+				ui.voice = null;
+				refresh();
+			}
+			return;
+		}
 		const previous = ui.voice;
 		ui.voice = Object.assign({}, update, { at: nowMs() });
 		const layer = layers.find((entry) => entry.opacity.target === 1);

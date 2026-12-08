@@ -283,6 +283,46 @@ if (mode === "stills") {
 		await frame();
 	}
 	console.log("frames", index);
+} else if (mode === "bar-voice-video") {
+	const frames = join(output, "frames");
+	rmSync(frames, { recursive: true, force: true });
+	mkdirSync(frames, { recursive: true });
+	await open(pathToFileURL(join(root, "ui", "launcher.html")).href + "?state=blank" + language, 900, 420, 1);
+	let index = 0;
+	const film = async (duration) => {
+		const end = Date.now() + duration;
+		while (Date.now() < end) {
+			await shot(join(frames, String(index++).padStart(5, "0") + ".png"));
+		}
+	};
+	const typeText = async (text) => {
+		for (const character of text) {
+			await evaluate("(() => { const input = document.getElementById('query'); const at = input.selectionStart; input.value = input.value.slice(0, at) + " + JSON.stringify(character) + " + input.value.slice(at); input.setSelectionRange(at + 1, at + 1); input.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
+			await film(60);
+		}
+	};
+	const say = (update) => evaluate("window.HaloLauncher.voice(" + JSON.stringify(update) + "); true");
+	await evaluate("window.HaloLauncher.load(window.HaloLauncherDemo.STATES.open.data); window.HaloLauncher.reveal(); true");
+	await film(500);
+	await typeText("Dans le dossier web, ");
+	await film(300);
+	const words = "ajoute un test pour le cas où la liste est vide".split(" ");
+	for (let step = 0; step < 60; step++) {
+		const levels = Array.from({ length: 28 }, (_, bar) => Math.abs(Math.sin((step + bar) / 3)) * 0.8);
+		await say({ state: "listening", levels, text: words.slice(0, Math.floor(step / 6)).join(" ") });
+		if (step === 30) {
+			await evaluate("(() => { const input = document.getElementById('query'); input.setSelectionRange(input.value.length, input.value.length); return true; })()");
+			await typeText(" (urgent)");
+		}
+		await film(50);
+	}
+	await say({ state: "transcribing", levels: [], text: words.join(" ") });
+	await film(500);
+	await say({ state: "done", levels: [], text: "Ajoute un test pour le cas où la liste est vide." });
+	await film(1500);
+	await evaluate("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true })); true");
+	await film(1200);
+	console.log("frames", index);
 } else if (mode === "calm") {
 	const frames = join(output, "frames");
 	rmSync(frames, { recursive: true, force: true });

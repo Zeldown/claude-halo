@@ -462,6 +462,13 @@
 			"terminal": "Open in terminal",
 			"goAhead": "Go ahead in this folder.",
 			"wsl": "WSL folder: the task opens in the terminal."
+		},
+		"voice": {
+			"listening": "Dictating: speak, you can also type",
+			"transcribing": "Transcribing…",
+			"noModel": "Voice model not installed: Settings, Voice",
+			"noMicrophone": "No microphone available",
+			"noEngine": "Voice engine unavailable"
 		}
 	},
 	"claudeCode": {

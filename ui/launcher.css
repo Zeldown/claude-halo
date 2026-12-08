@@ -194,3 +194,8 @@ input:focus-visible { box-shadow: none; }
 .permission .detail { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: var(--surface-hover); font-family: var(--mono, ui-monospace, monospace); font-size: 12px; line-height: 16px; color: var(--text); white-space: pre-wrap; word-break: break-all; max-height: 80px; overflow: hidden; }
 .permission .buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 .footer .act.icon-only { width: 28px; padding: 0; justify-content: center; }
+.dictate { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border-radius: 8px; background: var(--surface); color: var(--red); margin-right: 8px; }
+.dictate.busy { color: var(--text-tertiary); }
+.dictate .wave { display: inline-flex; align-items: center; gap: 2px; height: 14px; }
+.dictate .wave i { display: block; width: 2px; height: 14px; border-radius: 1px; background: var(--text); transform-origin: center; transition: transform 80ms linear; }
+.dictate.busy .wave i { background: var(--text-tertiary); }

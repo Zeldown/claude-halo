@@ -43,6 +43,7 @@ struct Engine {
 #[serde(rename_all = "camelCase")]
 struct Update {
 	state: &'static str,
+	target: &'static str,
 	levels: Vec<f32>,
 	text: String,
 	reason: Option<&'static str>,
@@ -131,8 +132,8 @@ fn hide(command: &mut Command) {
 #[cfg(not(windows))]
 fn hide(_command: &mut Command) {}
 
-fn emit(app: &AppHandle, state: &'static str, levels: Vec<f32>, text: &str, reason: Option<&'static str>) {
-	let _ = app.emit(EVENT, Update { state, levels, text: text.to_owned(), reason });
+fn emit(app: &AppHandle, target: &'static str, state: &'static str, levels: Vec<f32>, text: &str, reason: Option<&'static str>) {
+	let _ = app.emit(EVENT, Update { state, target, levels, text: text.to_owned(), reason });
 }
 
 fn levels(samples: &[f32], rate: u32) -> Vec<f32> {
@@ -239,8 +240,9 @@ pub fn pressed(app: &AppHandle) {
 	if voice.recording.lock().is_ok_and(|recording| recording.is_some()) {
 		return;
 	}
+	let target = if crate::launcher::is_open(app) { "bar" } else { "island" };
 	let Some(model) = model_folder("parakeet-v3") else {
-		emit(app, "unavailable", Vec::new(), "", Some("model"));
+		emit(app, target, "unavailable", Vec::new(), "", Some("model"));
 		return;
 	};
 	let stop = Arc::new(AtomicBool::new(false));
@@ -248,13 +250,13 @@ pub fn pressed(app: &AppHandle) {
 	let rate = Arc::new(AtomicU64::new(RATE as u64));
 	crate::gui::wake_island(app);
 	if !capture(stop.clone(), samples.clone(), rate.clone()) {
-		emit(app, "unavailable", Vec::new(), "", Some("microphone"));
+		emit(app, target, "unavailable", Vec::new(), "", Some("microphone"));
 		return;
 	}
 	if let Ok(mut recording) = voice.recording.lock() {
 		*recording = Some(Recording { stop: stop.clone(), toggled: false });
 	}
-	emit(app, "listening", vec![0.0; LEVELS], "", None);
+	emit(app, target, "listening", vec![0.0; LEVELS], "", None);
 	let warm = voice.clone();
 	let warm_model = model.clone();
 	thread::spawn(move || {
@@ -265,7 +267,7 @@ pub fn pressed(app: &AppHandle) {
 		}
 	});
 	let app = app.clone();
-	thread::spawn(move || run(app, voice, stop, samples, rate));
+	thread::spawn(move || run(app, target, voice, stop, samples, rate));
 }
 
 fn transcribe(voice: &Voice, samples: &[f32], rate: u32) -> Option<String> {
@@ -276,7 +278,7 @@ fn transcribe(voice: &Voice, samples: &[f32], rate: u32) -> Option<String> {
 	reply.get("text").and_then(Value::as_str).map(str::to_owned)
 }
 
-fn run(app: AppHandle, voice: Arc<Voice>, stop: Arc<AtomicBool>, samples: Arc<Mutex<Vec<f32>>>, rate: Arc<AtomicU64>) {
+fn run(app: AppHandle, target: &'static str, voice: Arc<Voice>, stop: Arc<AtomicBool>, samples: Arc<Mutex<Vec<f32>>>, rate: Arc<AtomicU64>) {
 	let started = Instant::now();
 	let mut released = false;
 	let mut last_partial = Instant::now();
@@ -304,19 +306,19 @@ fn run(app: AppHandle, voice: Arc<Voice>, stop: Arc<AtomicBool>, samples: Arc<Mu
 				partial = text;
 			}
 		}
-		emit(&app, "listening", levels(&snapshot, current), &partial, None);
+		emit(&app, target, "listening", levels(&snapshot, current), &partial, None);
 	}
 	let all = samples.lock().map(|buffer| buffer.clone()).unwrap_or_default();
 	let current = rate.load(Ordering::SeqCst) as u32;
-	emit(&app, "transcribing", levels(&all, current), &partial, None);
+	emit(&app, target, "transcribing", levels(&all, current), &partial, None);
 	let deadline = Instant::now() + Duration::from_secs(20);
 	while voice.engine.lock().is_ok_and(|engine| engine.is_none()) && Instant::now() < deadline {
 		thread::sleep(Duration::from_millis(100));
 	}
 	match transcribe(&voice, &all, current) {
-		Some(text) if !text.is_empty() => emit(&app, "done", Vec::new(), &text, None),
-		Some(_) => emit(&app, "done", Vec::new(), "", Some("silence")),
-		None => emit(&app, "unavailable", Vec::new(), "", Some("engine")),
+		Some(text) if !text.is_empty() => emit(&app, target, "done", Vec::new(), &text, None),
+		Some(_) => emit(&app, target, "done", Vec::new(), "", Some("silence")),
+		None => emit(&app, target, "unavailable", Vec::new(), "", Some("engine")),
 	}
 	if let Ok(mut recording) = voice.recording.lock() {
 		*recording = None;

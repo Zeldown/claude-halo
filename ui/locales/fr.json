@@ -462,6 +462,13 @@
 			"terminal": "Ouvrir au terminal",
 			"goAhead": "Vas-y dans ce dossier.",
 			"wsl": "Dossier WSL : la tâche s'ouvre au terminal."
+		},
+		"voice": {
+			"listening": "Dictée en cours : parle, tu peux aussi taper",
+			"transcribing": "Transcription…",
+			"noModel": "Modèle vocal non installé : Réglages, Voix",
+			"noMicrophone": "Aucun micro disponible",
+			"noEngine": "Moteur vocal indisponible"
 		}
 	},
 	"claudeCode": {

@@ -474,12 +474,6 @@ export async function site(root, releases, output, read) {
 	return { stable: stable && stable.tag_name, beta: beta && beta.tag_name };
 }
 
-export function cask(release, sha256) {
-	const version = release.tag_name.replace(/^v/, "");
-	const dmg = installers(release).dmg;
-	return "cask \"claude-halo\" do\n  version \"" + version + "\"\n  sha256 \"" + sha256 + "\"\n\n  url \"" + dmg.browser_download_url.split(version).join("#{version}") + "\"\n  name \"Claude Halo\"\n  desc \"" + LOCALES.en.tagline + "\"\n  homepage \"" + PAGES + "\"\n\n  depends_on macos: \">= :big_sur\"\n\n  app \"Claude Halo.app\"\n\n  uninstall_preflight do\n    system_command \"#{appdir}/Claude Halo.app/Contents/MacOS/claude-halo\", args: [\"teardown\", \"--keep-data\"], must_succeed: false\n  end\n\n  zap trash: [\n    \"~/Library/Application Support/ClaudeHalo\",\n    \"~/Library/LaunchAgents/dev.claudehalo.claude-halo.plist\",\n  ]\nend\n";
-}
-
 export function winget(release, sha256) {
 	const version = release.tag_name.replace(/^v/, "");
 	const setup = installers(release).setup;
@@ -521,12 +515,6 @@ async function main(args) {
 	} else if (command === "site") {
 		const result = await site(root, readReleases(readFileSync(args[1], "utf8")), resolve(args[2]), async (url) => (await readUrl(url)).toString("utf8"));
 		console.log("[Claude Halo] site built: stable " + (result.stable || "none") + ", beta " + (result.beta || "none"));
-	} else if (command === "cask") {
-		const release = readReleases(readFileSync(args[1], "utf8")).find((candidate) => candidate.tag_name === args[2]);
-		const sha256 = createHash("sha256").update(await readUrl(installers(release).dmg.browser_download_url)).digest("hex");
-		mkdirSync(dirname(resolve(args[3])), { recursive: true });
-		writeFileSync(resolve(args[3]), cask(release, sha256));
-		console.log("[Claude Halo] Homebrew cask written to " + resolve(args[3]));
 	} else if (command === "winget") {
 		const release = readReleases(readFileSync(args[1], "utf8")).find((candidate) => candidate.tag_name === args[2]);
 		const sha256 = createHash("sha256").update(await readUrl(installers(release).setup.browser_download_url)).digest("hex");
@@ -537,7 +525,7 @@ async function main(args) {
 		}
 		console.log("[Claude Halo] winget manifests written to " + output);
 	} else {
-		throw new Error("Usage: node tools/release.mjs version | prepare <patch|minor|major|beta|x.y.z> [date] | rewrite | notes [version] | site <releases.jsonl> <dir> | winget <releases.jsonl> <tag> <dir> | cask <releases.jsonl> <tag> <file>");
+		throw new Error("Usage: node tools/release.mjs version | prepare <patch|minor|major|beta|x.y.z> [date] | rewrite | notes [version] | site <releases.jsonl> <dir> | winget <releases.jsonl> <tag> <dir>");
 	}
 }
 

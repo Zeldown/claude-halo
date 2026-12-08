@@ -1,0 +1,197 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"$id": "https://github.com/Zeldown/claude-halo/blob/main/docs/settings.schema.json",
+	"title": "Claude Halo settings",
+	"type": "object",
+	"properties": {
+		"language": {
+			"type": [
+				"string",
+				"null"
+			],
+			"default": null,
+			"x-section": "general"
+		},
+		"startup": {
+			"type": "boolean",
+			"default": true,
+			"x-section": "general"
+		},
+		"answers": {
+			"type": "boolean",
+			"default": true,
+			"x-section": "general"
+		},
+		"holdSeconds": {
+			"type": "integer",
+			"minimum": 10,
+			"maximum": 600,
+			"multipleOf": 10,
+			"default": 90,
+			"x-section": "general"
+		},
+		"gameFollowOnly": {
+			"type": "boolean",
+			"default": false,
+			"x-section": "general"
+		},
+		"gameSound": {
+			"type": "boolean",
+			"default": false,
+			"x-section": "general"
+		},
+		"sounds": {
+			"type": "boolean",
+			"default": false,
+			"x-section": "general"
+		},
+		"theme": {
+			"enum": [
+				"system",
+				"dark",
+				"light"
+			],
+			"default": "system",
+			"x-section": "appearance"
+		},
+		"accent": {
+			"type": "string",
+			"pattern": "^#[0-9A-Fa-f]{6}$",
+			"default": "#7C86F2",
+			"x-section": "appearance"
+		},
+		"barBackground": {
+			"enum": [
+				"opaque",
+				"translucent"
+			],
+			"default": "opaque",
+			"x-section": "appearance"
+		},
+		"compactMode": {
+			"enum": [
+				"detailed",
+				"auto",
+				"hidden"
+			],
+			"default": "auto",
+			"x-section": "appearance"
+		},
+		"launcherShortcut": {
+			"type": "string",
+			"pattern": "^((Ctrl|Alt|Shift|Win)\\+)+([A-Z0-9]|F[0-9]{1,2}|Space)$",
+			"default": "Alt+Space",
+			"x-section": "shortcuts"
+		},
+		"pinShortcut": {
+			"type": "string",
+			"pattern": "^((Ctrl|Alt|Shift|Win)\\+)+([A-Z0-9]|F[0-9]{1,2}|Space)$",
+			"default": "Ctrl+Alt+Space",
+			"x-section": "shortcuts"
+		},
+		"dictateShortcut": {
+			"type": "string",
+			"pattern": "^((Ctrl|Alt|Shift|Win)\\+)+([A-Z0-9]|F[0-9]{1,2}|Space)$",
+			"default": "Ctrl+Alt+D",
+			"x-section": "shortcuts"
+		},
+		"readShortcut": {
+			"type": "string",
+			"pattern": "^((Ctrl|Alt|Shift|Win)\\+)+([A-Z0-9]|F[0-9]{1,2}|Space)$",
+			"default": "Ctrl+Alt+L",
+			"x-section": "shortcuts"
+		},
+		"answerModifiers": {
+			"enum": [
+				"Ctrl+Alt",
+				"Ctrl+Shift",
+				"Alt+Shift"
+			],
+			"default": "Ctrl+Alt",
+			"x-section": "shortcuts"
+		},
+		"voiceEngine": {
+			"enum": [
+				"parakeet",
+				"whisper"
+			],
+			"default": "parakeet",
+			"x-section": "voice"
+		},
+		"voiceCorrection": {
+			"enum": [
+				"preview",
+				"auto",
+				"off"
+			],
+			"default": "preview",
+			"x-section": "voice"
+		},
+		"voiceVocabulary": {
+			"type": "array",
+			"items": {
+				"type": "string",
+				"maxLength": 64
+			},
+			"maxItems": 200,
+			"default": [],
+			"x-section": "voice"
+		},
+		"terminal": {
+			"type": [
+				"string",
+				"null"
+			],
+			"default": "",
+			"x-section": "terminal"
+		},
+		"claudePath": {
+			"type": "string",
+			"maxLength": 400,
+			"default": "",
+			"x-section": "terminal"
+		},
+		"remoteAuto": {
+			"type": "boolean",
+			"default": false,
+			"x-section": "remote"
+		},
+		"updateMode": {
+			"enum": [
+				"auto",
+				"manual"
+			],
+			"default": "auto",
+			"x-section": "updates"
+		},
+		"updateChannel": {
+			"enum": [
+				"stable",
+				"beta"
+			],
+			"default": "stable",
+			"x-section": "updates"
+		},
+		"quietUntil": {
+			"type": "integer"
+		},
+		"remoteConfirmed": {
+			"type": "boolean"
+		},
+		"wsl": {
+			"type": "array",
+			"items": {
+				"type": "object",
+				"properties": {
+					"distro": {
+						"type": "string"
+					},
+					"config": {
+						"type": "string"
+					}
+				}
+			}
+		}
+	},
+	"additionalProperties": false
+}

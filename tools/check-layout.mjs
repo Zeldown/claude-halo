@@ -39,7 +39,7 @@ const send = (method, params = {}) => new Promise((done) => {
 const evaluate = async (expression) => (await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true })).result?.result?.value;
 
 const AUDIT = `(() => {
-	const root = document.querySelector("#island") || document.querySelector("#bar") || document.querySelector("#wizard");
+	const root = document.querySelector("#island") || document.querySelector("#bar") || document.querySelector("#wizard") || document.querySelector("#prefs");
 	if (!root) {
 		return [];
 	}
@@ -185,6 +185,10 @@ const setup = pathToFileURL(join(root, "ui", "onboarding.html")).href;
 await send("Page.navigate", { url: setup });
 await sleep(800);
 const setupStates = (await evaluate("Object.keys(window.HaloSetupDemo.STATES)")) || [];
+const preferences = pathToFileURL(join(root, "ui", "settings.html")).href;
+await send("Page.navigate", { url: preferences });
+await sleep(800);
+const preferenceStates = (await evaluate("Object.keys(window.HaloSettingsDemo.STATES)")) || [];
 const only = process.env.HALO_COMBO ? process.env.HALO_COMBO.split(",") : null;
 const combos = only ? [[only[0] === "light", only[1], Number(only[2])]] : quick ? [[false, "fr", 1]] : [false, true].flatMap((light) => ["fr", "en"].flatMap((language) => [1, 1.5, 1.75].map((scale) => [light, language, scale])));
 const problems = [];
@@ -193,7 +197,8 @@ for (const [light, language, scale] of combos) {
 	problems.push(...await audit(island, islandStates, light, language, scale));
 	problems.push(...await audit(launcher, launcherStates, light, language, scale));
 	problems.push(...await audit(setup, setupStates, light, language, scale));
-	screens += islandStates.length + launcherStates.length + setupStates.length;
+	problems.push(...await audit(preferences, preferenceStates, light, language, scale));
+	screens += islandStates.length + launcherStates.length + setupStates.length + preferenceStates.length;
 }
 writeFileSync(join(output, "layout.txt"), problems.join("\n"));
 console.log("[Claude Halo] screens checked: " + screens + ", layout issues: " + problems.length);

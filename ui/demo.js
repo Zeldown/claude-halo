@@ -136,9 +136,6 @@
 		"plugin-notice": { payload: { snapshot: snapshot([IDLE], { notices: [WAVED] }), surface: "island" }, caption: "demo.pluginNotice" },
 		"ask-follow": { payload: { snapshot: snapshot([Object.assign({}, ASK, { blocking: Object.assign({}, ASK.blocking, { answerable: false }) }), WORKING]), surface: "island" }, caption: "demo.askFollow" },
 		"permission-follow": { payload: { snapshot: snapshot([Object.assign({}, PERMISSION, { blocking: Object.assign({}, PERMISSION.blocking, { answerable: false }) }), ASKING]), surface: "island" }, caption: "demo.permissionFollow" },
-		settings: { payload: { snapshot: snapshot([WORKING]), surface: "island" }, settings: true, caption: "demo.settings" },
-		"settings-remote": { payload: { snapshot: snapshot([WORKING]), surface: "island" }, settings: true, remoteAuto: true, caption: "demo.settings" },
-		"settings-remote-broken": { payload: { snapshot: snapshot([WORKING]), surface: "island" }, settings: true, remoteAuto: true, remoteHealth: "prompt", caption: "demo.settings" },
 		remote: { payload: { snapshot: snapshot([Object.assign({}, WORKING, { remote: true }), Object.assign({}, ASKING, { urgency: "idle" }), REFACTO, DONE]), surface: "island" }, hover: true, remote: [{ sessionId: "b", enabled: true, state: "waiting", reason: null }, { sessionId: "c", enabled: true, state: "fallback", reason: "unrecognised" }, { sessionId: "d", enabled: true, state: "done", reason: null }], caption: "demo.remote" },
 		"voice-listening": { payload: { snapshot: snapshot([WORKING]), surface: "island" }, voice: { state: "listening", levels: [0.05, 0.1, 0.2, 0.42, 0.6, 0.35, 0.22, 0.5, 0.8, 0.66, 0.4, 0.3, 0.55, 0.7, 0.45, 0.25, 0.15, 0.3, 0.6, 0.9, 0.75, 0.5, 0.3, 0.2, 0.35, 0.5, 0.3, 0.12], text: "Ajoute un test pour le cas où la liste" }, caption: "demo.voice" },
 		"voice-start": { payload: { snapshot: snapshot([WORKING]), surface: "island" }, voice: { state: "listening", levels: [], text: "" }, caption: "demo.voice" },
@@ -200,11 +197,8 @@
 		}
 		current = name;
 		island.setHover(Boolean(state.hover));
-		island.openSettings(Boolean(state.settings));
 		const blocking = state.payload.snapshot.blocking > 0;
 		const surface = fullscreen && state.payload.surface !== "hidden" ? (blocking ? "gameAlert" : "hidden") : state.payload.surface;
-		window.HaloDemo.settings.remoteAuto = Boolean(state.remoteAuto);
-		island.setRemoteHealth(state.remoteHealth || "recognised");
 		island.update(Object.assign({}, state.payload, { surface }));
 		(state.remote || []).forEach((update) => island.remoteEvent(update));
 		if (state.read) {
@@ -232,9 +226,8 @@
 			news: { version: "0.2.0", en: ["Answer permissions from the launcher bar.", "Updates install the next time Halo starts.", "Dictation works in WSL sessions."], fr: ["Répondez aux permissions depuis la barre de lancement.", "Les mises à jour s'installent au prochain démarrage de Halo.", "La dictée fonctionne dans les sessions WSL."] },
 			"news-long": { version: "12.40.0-beta.12", en: ["The launcher bar answers questions about the current repository, opens a full Claude Code session in the terminal of your choice, and keeps the conversation when you switch.", "Updates are downloaded in the background, verified with Halo's own signature and installed the next time Halo starts, with an automatic return to the previous version after two failed starts.", "Configuration-directory-per-account-detection-without-any-space-in-the-name.", "Dictation works in WSL sessions.", "A fifth item that stays hidden behind See all."], fr: ["La barre de lancement répond aux questions sur le dépôt en cours, ouvre une vraie session Claude Code dans le terminal de votre choix et garde la conversation quand vous basculez.", "Les mises à jour sont téléchargées en arrière-plan, vérifiées par la signature propre à Halo et installées au prochain démarrage, avec un retour automatique à la version précédente après deux démarrages ratés.", "Détection-du-dossier-de-configuration-par-compte-sans-aucune-espace-dans-le-nom.", "La dictée fonctionne dans les sessions WSL.", "Un cinquième élément caché derrière Tout voir."] }
 		}[new URLSearchParams(location.search).get("state")] || null },
-		voiceStatus: [{ id: "runtime", installed: true, size: 20494724, installing: false }, { id: "parakeet-v3", installed: true, size: 487211443, installing: false }, { id: "piper-fr", installed: true, size: 20914888, installing: false }, { id: "kokoro-en", installed: true, size: 103248205, installing: false }, { id: "whisper-turbo", installed: false, size: 1036613791, installing: false }],
 		claude: { "claude-missing": { state: "missing", version: null }, "claude-signed-out": { state: "signedOut", version: "2.1.339 (Claude Code)" }, "claude-outdated": { state: "outdated", version: "2.0.9 (Claude Code)" } }[new URLSearchParams(location.search).get("state")] || { state: "ready", version: "2.1.339 (Claude Code)" },
-		settings: { locale: { language: "fr", setting: null, languages: [{ code: "en", name: "English" }, { code: "fr", name: "Français" }] }, startup: true, answers: false, quietUntil: 0, gameFollowOnly: false, gameSound: false, answerModifiers: "Ctrl+Alt", compactMode: new URLSearchParams(location.search).get("compact") || "auto", holdSeconds: 90, pinShortcut: "Ctrl+Alt+Space", shortcutError: false, terminal: "wt", terminals: [{ id: "wt", name: "Windows Terminal", shell: "powerShell" }, { id: "pwsh", name: "PowerShell 7", shell: "powerShell" }], repository: "https://github.com/Zeldown/claude-halo", plugins: [{ id: "dev.example.builds", name: "Builds", version: "1.0.0", enabled: true, crashed: false }, { id: "dev.example.reviews", name: "Reviews", version: "0.3.1", enabled: false, crashed: false }], version: "0.1.0" },
+		settings: { locale: { language: "fr", setting: null, languages: [{ code: "en", name: "English" }, { code: "fr", name: "Français" }] }, startup: true, answers: false, quietUntil: 0, gameFollowOnly: false, gameSound: false, answerModifiers: "Ctrl+Alt", compactMode: new URLSearchParams(location.search).get("compact") || "auto", holdSeconds: 90, pinShortcut: "Ctrl+Alt+Space", accent: "#7C86F2", accentLight: "#4E59C9", theme: "system", barBackground: "opaque", sounds: false, remoteConfirmed: false },
 		pluginLocales: {
 			"dev.example.builds": {
 				en: { build: { title: "Build #{number}", open: "Open", reviews: "Reviews waiting for you", coverage: "Coverage", failed: "Deploy failed", logs: "View logs", retry: "Retry", passed: "Build passed" } },

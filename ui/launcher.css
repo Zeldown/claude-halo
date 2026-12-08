@@ -56,13 +56,18 @@
 	--primary-bg: #1C1D21;
 	--primary-text: #FFFFFF;
 }
+:root.translucent { --bar-bg: rgba(0, 0, 0, 0.84); }
+@media (prefers-color-scheme: light) {
+	:root.translucent:not([data-theme="dark"]) { --bar-bg: rgba(255, 255, 255, 0.86); }
+}
+:root.translucent[data-theme="light"] { --bar-bg: rgba(255, 255, 255, 0.86); }
 * { box-sizing: border-box; margin: 0; padding: 0; outline: none; -webkit-tap-highlight-color: transparent; }
 html, body { width: 100%; height: 100%; background: transparent; }
 body { font-family: "Inter", "Segoe UI Variable Text", sans-serif; color: var(--text); overflow: hidden; -webkit-font-smoothing: antialiased; user-select: none; cursor: default; font-feature-settings: "cv11", "ss01"; }
 body.demo { background: #474B53; padding: 40px; }
 body.demo.light { background: #E4E5E8; }
 
-.bar { position: relative; width: 100%; height: 100%; background: var(--bg); border-radius: 16px; overflow: hidden; display: flex; flex-direction: column; transform-origin: 50% 0; }
+.bar { position: relative; width: 100%; height: 100%; background: var(--bar-bg, var(--bg)); border-radius: 16px; overflow: hidden; display: flex; flex-direction: column; transform-origin: 50% 0; }
 body.demo .bar { width: 720px; height: 481px; margin: 0 auto; }
 .bar::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--hairline); pointer-events: none; z-index: 5; }
 

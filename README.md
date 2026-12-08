@@ -87,7 +87,7 @@ On Linux, install the WebKitGTK 4.1, GTK 3 and ALSA development packages (`libwe
 
 ## Install
 
-On macOS, open the `.dmg` from the [download page](https://zeldown.github.io/claude-halo/) and drag Claude Halo into Applications. It is not notarized by Apple yet: the [first launch page](https://zeldown.github.io/claude-halo/mac/) shows how to allow it once. The bar opens with ⌃⌥Space and ⌃⌥⇧Space pins the island, since macOS refuses shortcuts made of Option alone. "Uninstall" in the island settings removes the hooks, the login item and the data, then moves the app to the Trash.
+On macOS, open the `.dmg` from the [download page](https://zeldown.github.io/claude-halo/) and drag Claude Halo into Applications. It is not notarized by Apple yet: the [first launch page](https://zeldown.github.io/claude-halo/mac/) shows how to allow it once. The bar opens with ⌃⌥Space and ⌃⌥⇧Space pins the island, since macOS refuses shortcuts made of Option alone. "Uninstall" in Settings, About, removes the hooks, the login item and the data, then moves the app to the Trash.
 
 On Linux, take the AppImage, the `.deb` or the `.rpm` from the [download page](https://zeldown.github.io/claude-halo/); the [Linux page](https://zeldown.github.io/claude-halo/linux/) has the commands. The bar opens with Ctrl+Alt+Space, since Alt+Space is the window menu of Linux desktops. On Wayland, Halo runs through XWayland to stay on top without taking focus, and global shortcuts belong to the desktop: bind one to `claude-halo bar`. The AppImage updates itself; with a package, Halo offers the new version and asks for your password to install it.
 

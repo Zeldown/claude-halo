@@ -119,10 +119,6 @@ if (mode === "stills") {
 			await record("hover", 900);
 			await click("#island [data-toggle]");
 			await record("pin", 1200);
-			await click("#island [data-action=settings]");
-			await record("settings", 1200);
-			await click("#island [data-action=back]");
-			await record("back", 1200);
 			await mouse("mouseMoved", { x: 20, y: 600 });
 			await record("leave", 1200);
 		}
@@ -496,21 +492,85 @@ if (mode === "stills") {
 		await frame();
 	}
 	console.log("frames", index);
-} else if (mode === "settings-voice") {
-	mkdirSync(output, { recursive: true });
-	for (const [name, components] of [["installed", null], ["missing", [{ id: "runtime", installed: false, size: 20494724, installing: false }, { id: "parakeet-v3", installed: false, size: 487211443, installing: false }, { id: "piper-fr", installed: false, size: 20914888, installing: false }, { id: "kokoro-en", installed: false, size: 103248205, installing: false }, { id: "whisper-turbo", installed: false, size: 1036613791, installing: false }]], ["downloading", [{ id: "runtime", installed: true, size: 20494724, installing: false }, { id: "parakeet-v3", installed: false, size: 487211443, installing: true }, { id: "piper-fr", installed: false, size: 20914888, installing: true }, { id: "kokoro-en", installed: false, size: 103248205, installing: true }, { id: "whisper-turbo", installed: false, size: 1036613791, installing: false }]]]) {
-		await open(page + "?state=settings&nocaption" + language, 900, 640, 2);
-		if (components) {
-			await evaluate("window.HaloIsland.setVoiceStatus(" + JSON.stringify(components) + "); true");
-		}
-		if (name === "downloading") {
-			await evaluate("window.HaloIsland.installEvent({ id: 'parakeet-v3', received: 213000000, total: 487211443, state: 'downloading' }); true");
-		}
-		await evaluate("new Promise((done) => setTimeout(done, 600))");
-		await evaluate("(() => { const body = document.querySelector('.settings-body'); const rows = [...body.querySelectorAll('.prop')]; const engine = rows.findIndex((entry) => entry.querySelector('[data-setting=voiceEngine]')); body.scrollTop += rows[engine - 1].getBoundingClientRect().top - body.getBoundingClientRect().top - 8; return true; })()");
-		await evaluate("new Promise((done) => setTimeout(done, 300))");
+} else if (mode === "settings-stills") {
+	const settings = pathToFileURL(join(root, "ui", "settings.html")).href;
+	const theme = process.env.HALO_THEME ? "&theme=" + process.env.HALO_THEME : "";
+	await open(settings + "?state=general", 1000, 720, 1);
+	const names = process.argv[5] ? process.argv[5].split(",") : await evaluate("Object.keys(window.HaloSettingsDemo.STATES)");
+	for (const name of names) {
+		await open(settings + "?state=" + name + theme + language, 1000, 720, Number(process.env.HALO_SCALE || 1));
+		await sleep(250);
 		await shot(join(output, name + ".png"));
 	}
+} else if (mode === "settings-video") {
+	const frames = join(output, "frames");
+	rmSync(frames, { recursive: true, force: true });
+	mkdirSync(frames, { recursive: true });
+	const settings = pathToFileURL(join(root, "ui", "settings.html")).href;
+	const theme = process.env.HALO_THEME ? "&theme=" + process.env.HALO_THEME : "";
+	await send("Emulation.setFocusEmulationEnabled", { enabled: true });
+	await open(settings + "?state=general" + theme + language, 1000, 720, Number(process.env.HALO_SCALE || 1));
+	let index = 0;
+	const started = Date.now();
+	const film = async (duration) => {
+		const end = Date.now() + duration;
+		while (Date.now() < end) {
+			await shot(join(frames, String(index++).padStart(5, "0") + ".png"));
+		}
+	};
+	const point = async (selector) => JSON.parse(await evaluate("(() => { const element = document.querySelector(" + JSON.stringify(selector) + "); element.scrollIntoView({ block: 'nearest' }); const box = element.getBoundingClientRect(); return JSON.stringify({ x: box.left + box.width / 2, y: box.top + box.height / 2 }); })()"));
+	const hover = async (selector, duration) => {
+		const at = await point(selector);
+		await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y });
+		await film(duration);
+		return at;
+	};
+	const clickOn = async (selector, duration) => {
+		const at = await hover(selector, 250);
+		await send("Input.dispatchMouseEvent", { type: "mousePressed", x: at.x, y: at.y, button: "left", clickCount: 1 });
+		await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: at.x, y: at.y, button: "left", clickCount: 1 });
+		await film(duration);
+	};
+	const press = async (key, code, modifiers, keyCode, duration) => {
+		await send("Input.dispatchKeyEvent", { type: "keyDown", key, code, modifiers, windowsVirtualKeyCode: keyCode });
+		await send("Input.dispatchKeyEvent", { type: "keyUp", key, code, modifiers, windowsVirtualKeyCode: keyCode });
+		await film(duration);
+	};
+	const type = async (text) => {
+		for (const character of text) {
+			await send("Input.insertText", { text: character });
+			await film(70);
+		}
+	};
+	await film(900);
+	await press("f", "KeyF", 2, 70, 300);
+	await type(process.env.HALO_LANG === "en" ? "shortcut" : "raccourci");
+	await film(1400);
+	await press("Escape", "Escape", 0, 27, 600);
+	await clickOn("#n-appearance", 900);
+	for (const swatch of [1, 2, 4, 5]) {
+		await hover("#c-accent-" + swatch, 450);
+	}
+	await clickOn("#c-accent-2", 700);
+	await clickOn("#c-theme-2", 900);
+	await clickOn("#c-barBackground-1", 900);
+	await clickOn("#c-compactMode-0", 900);
+	await clickOn("#n-shortcuts", 800);
+	await clickOn("#c-dictateShortcut", 600);
+	await press("Control", "ControlLeft", 2, 17, 150);
+	await press("l", "KeyL", 3, 76, 1500);
+	await clickOn("#c-dictateShortcut", 500);
+	await press("k", "KeyK", 3, 75, 1300);
+	await clickOn("#r-dictateShortcut", 900);
+	await clickOn("#n-voice", 600);
+	await clickOn("#c-voiceVocabulary", 200);
+	await type("Tauri");
+	await press("Enter", "Enter", 0, 13, 900);
+	await clickOn("#reset-all", 900);
+	await clickOn("#reset-all", 1600);
+	const seconds = (Date.now() - started) / 1000;
+	writeFileSync(join(output, "fps.txt"), String(Math.round(index / seconds)));
+	console.log("frames", index, "fps", Math.round(index / seconds));
 } else if (mode === "install-video") {
 	const frames = join(output, "frames");
 	rmSync(frames, { recursive: true, force: true });

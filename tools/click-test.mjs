@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
 
 const root = resolve(process.argv[2] || ".");
-const states = (process.argv[3] || "idle,compact,multi,expanded,permission,ask,problem,done,limit-warning,plugin-alert,plugin-expanded,plugin-compact,settings,ask-follow,permission-follow,news").split(",");
+const states = (process.argv[3] || "idle,compact,multi,expanded,permission,ask,problem,done,limit-warning,plugin-alert,plugin-expanded,plugin-compact,ask-follow,permission-follow,news").split(",");
 const page = pathToFileURL(join(root, "ui", "index.html")).href + "?live-demo";
 const profile = join(tmpdir(), "claude-halo-click-" + process.pid);
 const port = 9500 + (process.pid % 300);
@@ -126,6 +126,52 @@ for (const state of launcherStates) {
 	for (const [cursor, label] of found.filter(([cursor]) => cursor !== "pointer")) {
 		failures.push("launcher " + state + " → clickable without pointer: " + label);
 		console.log(("bar " + state).padEnd(16), "NO CURSOR", cursor, label);
+	}
+}
+const preferences = pathToFileURL(join(root, "ui", "settings.html")).href;
+await send("Page.navigate", { url: preferences + "?state=general" });
+await sleep(800);
+const preferenceStates = (await evaluate("Object.keys(window.HaloSettingsDemo.STATES)")) || [];
+const READS = ["settings_info", "settings_schema", "voice_status", "update_status", "claude_status", "remote_health"];
+const preferenceTargets = (reveal) => `JSON.stringify([...document.querySelectorAll('#prefs *')].filter((element) => {
+	const style = getComputedStyle(element);
+	const box = element.getBoundingClientRect();
+	return style.cursor === 'pointer' && box.width > 0 && style.visibility !== 'hidden' && !element.disabled && !(element.parentElement && getComputedStyle(element.parentElement).cursor === 'pointer');
+}).map((element, index) => { if (index === ${reveal}) { element.scrollIntoView({ block: 'center' }); } const box = element.getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2, label: (element.id || element.className || element.tagName) + ' ' + element.textContent.trim().slice(0, 30) }; }))`;
+const preferenceSignature = `JSON.stringify([document.getElementById('prefs').innerHTML, (window.__invokes || []).filter((entry) => !${JSON.stringify(READS)}.includes(entry.split(' ')[0])).length, document.activeElement && document.activeElement.id, document.querySelectorAll('.motion-shaking').length])`;
+const loadPreferences = async (state) => {
+	await send("Emulation.setDeviceMetricsOverride", { width: 1000, height: 720, deviceScaleFactor: 1, mobile: false });
+	await send("Page.navigate", { url: preferences + "?state=" + state });
+	for (let i = 0; i < 100 && !(await evaluate("window.__ready === true")); i++) {
+		await sleep(50);
+	}
+	await sleep(250);
+};
+for (const state of preferenceStates) {
+	await loadPreferences(state);
+	const lookalikes = JSON.parse(await evaluate(`JSON.stringify([...document.querySelectorAll('#prefs button, #prefs select, #prefs [role=radio], #prefs [role=switch]')].filter((element) => !element.disabled && element.getBoundingClientRect().width > 0 && getComputedStyle(element).cursor !== 'pointer').map((element) => (element.id || element.className) + ' ' + element.textContent.trim().slice(0, 30)))`));
+	for (const lookalike of lookalikes) {
+		failures.push("settings " + state + " → clickable without pointer: " + lookalike);
+		console.log(("settings " + state).padEnd(24), "NO CURSOR", lookalike);
+	}
+	const count = JSON.parse(await evaluate(preferenceTargets(-1))).length;
+	for (let index = 0; index < count; index++) {
+		await loadPreferences(state);
+		const item = JSON.parse(await evaluate(preferenceTargets(index)))[index];
+		if (!item) {
+			continue;
+		}
+		const before = await evaluate(preferenceSignature);
+		await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: item.x, y: item.y });
+		await send("Input.dispatchMouseEvent", { type: "mousePressed", x: item.x, y: item.y, button: "left", clickCount: 1 });
+		await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: item.x, y: item.y, button: "left", clickCount: 1 });
+		await sleep(250);
+		const after = await evaluate(preferenceSignature);
+		clicks++;
+		if (before === after) {
+			failures.push("settings " + state + " → " + item.label);
+		}
+		console.log(("settings " + state).padEnd(24), before !== after ? "ok  " : "DEAD", item.label);
 	}
 }
 console.log("[Claude Halo] clicks tested: " + clicks + ", bar elements checked: " + launcherElements + ", problems: " + failures.length);

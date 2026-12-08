@@ -24,7 +24,7 @@ const WINDOW_HEIGHT: f64 = 600.0;
 pub(crate) const LABEL: &str = "island";
 const PUBLISH_EVERY_MS: u64 = 250;
 const PEEK_HALF_WIDTH: f64 = 120.0;
-const REPOSITORY: &str = "https://github.com/Zeldown/claude-halo";
+pub(crate) const REPOSITORY: &str = "https://github.com/Zeldown/claude-halo";
 pub(crate) const BROWSER_ARGUMENTS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,Translate,msEdgeTranslate,AutofillServerCommunication,OptimizationHints,MediaRouter,SpareRendererForSitePerProcess --disable-extensions --disable-sync --disable-background-networking --disable-component-update --no-first-run --renderer-process-limit=1 --disk-cache-size=1";
 
 #[derive(Clone, Serialize)]
@@ -41,10 +41,10 @@ pub(crate) struct Shared {
 	shown: AtomicBool,
 	pending: AtomicBool,
 	suspended: AtomicBool,
-	game_follow_only: AtomicBool,
+	pub(crate) game_follow_only: AtomicBool,
 	chimed: std::sync::atomic::AtomicU64,
 	sent: Mutex<String>,
-	plugins: Plugins,
+	pub(crate) plugins: Plugins,
 }
 
 #[cfg(windows)]
@@ -91,22 +91,18 @@ fn wake_webview(app: &AppHandle, shared: &Shared) {
 	}
 }
 
-fn hwnd_of(app: &AppHandle) -> Option<*mut c_void> {
-	app.get_webview_window(LABEL).and_then(|window| hwnd(&window))
-}
-
 #[cfg(windows)]
-fn hwnd(window: &WebviewWindow) -> Option<*mut c_void> {
+pub(crate) fn hwnd(window: &WebviewWindow) -> Option<*mut c_void> {
 	window.hwnd().ok().map(|handle| handle.0)
 }
 
 #[cfg(target_os = "macos")]
-fn hwnd(window: &WebviewWindow) -> Option<*mut c_void> {
+pub(crate) fn hwnd(window: &WebviewWindow) -> Option<*mut c_void> {
 	window.ns_window().ok()
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
-fn hwnd(window: &WebviewWindow) -> Option<*mut c_void> {
+pub(crate) fn hwnd(window: &WebviewWindow) -> Option<*mut c_void> {
 	window.gtk_window().ok().map(|window| gtk::glib::object::ObjectType::as_ptr(&window).cast())
 }
 
@@ -208,8 +204,8 @@ fn answer(shared: State<'_, Arc<Shared>>, blocking_id: u64, decision: Decision, 
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct LocaleInfo {
-	language: String,
+pub(crate) struct LocaleInfo {
+	pub(crate) language: String,
 	setting: Option<String>,
 	languages: Vec<LanguageInfo>,
 }
@@ -221,96 +217,11 @@ struct LanguageInfo {
 }
 
 #[tauri::command]
-fn locale_info() -> LocaleInfo {
+pub(crate) fn locale_info() -> LocaleInfo {
 	LocaleInfo {
 		language: locale::language(),
 		setting: locale::settings().language,
 		languages: i18n::languages().into_iter().map(|language| LanguageInfo { code: language.code, name: language.name }).collect(),
-	}
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct PluginInfo {
-	id: String,
-	name: String,
-	version: String,
-	enabled: bool,
-	crashed: bool,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct SettingsInfo {
-	locale: LocaleInfo,
-	startup: bool,
-	answers: bool,
-	quiet_until: i64,
-	game_follow_only: bool,
-	game_sound: bool,
-	answer_modifiers: String,
-	compact_mode: String,
-	hold_seconds: i64,
-	pin_shortcut: String,
-	shortcut_error: bool,
-	remote_auto: bool,
-	remote_confirmed: bool,
-	sounds: bool,
-	voice_engine: String,
-	voice_correction: String,
-	voice_vocabulary: Vec<String>,
-	update_mode: String,
-	update_channel: String,
-	terminal: String,
-	terminals: Vec<crate::terminals::TerminalInfo>,
-	plugins: Vec<PluginInfo>,
-	version: String,
-	repository: String,
-}
-
-#[tauri::command]
-fn settings_info() -> SettingsInfo {
-	settings_report(false)
-}
-
-fn settings_report(shortcut_error: bool) -> SettingsInfo {
-	let settings = locale::settings();
-	let terminals = crate::terminals::detect();
-	SettingsInfo {
-		locale: locale_info(),
-		startup: platform::startup_command(cli::STARTUP_NAME).is_some(),
-		answers: settings.answers,
-		quiet_until: settings.quiet_until,
-		game_follow_only: settings.game_follow_only,
-		game_sound: settings.game_sound,
-		answer_modifiers: settings.answer_modifiers().to_owned(),
-		compact_mode: if settings.compact_mode.is_empty() { "auto".to_owned() } else { settings.compact_mode.clone() },
-		hold_seconds: settings.hold_ms() / 1_000,
-		pin_shortcut: settings.shortcut().to_owned(),
-		shortcut_error,
-		remote_auto: settings.remote_auto,
-		remote_confirmed: settings.remote_confirmed,
-		sounds: settings.sounds,
-		voice_engine: settings.voice_engine().to_owned(),
-		voice_correction: settings.voice_correction().to_owned(),
-		voice_vocabulary: settings.voice_vocabulary.clone(),
-		update_mode: if settings.update_mode == "manual" { "manual".to_owned() } else { "auto".to_owned() },
-		update_channel: halo_core::update::Channel::parse(&settings.update_channel).name().to_owned(),
-		terminal: crate::terminals::chosen(&terminals, &settings.terminal).map(|terminal| terminal.id).unwrap_or_default(),
-		terminals,
-		plugins: plugins::Registry::load()
-			.plugins
-			.into_iter()
-			.map(|record| PluginInfo {
-				name: plugins::load_manifest(&plugins::plugin_dir(&record.id)).map(|manifest| manifest.name).unwrap_or_else(|_| record.id.clone()),
-				id: record.id,
-				version: record.version,
-				enabled: record.enabled,
-				crashed: record.crashed,
-			})
-			.collect(),
-		version: env!("CARGO_PKG_VERSION").to_owned(),
-		repository: REPOSITORY.to_owned(),
 	}
 }
 
@@ -335,7 +246,7 @@ pub(crate) fn pause_notifications(app: &AppHandle, until: i64) -> bool {
 	if locale::save(&settings).is_err() {
 		return false;
 	}
-	let _ = app.emit("halo://settings", &settings_report(false));
+	crate::preferences::broadcast(app);
 	true
 }
 
@@ -354,117 +265,6 @@ fn uninstall(app: AppHandle) -> bool {
 #[tauri::command]
 fn open_repository() {
 	native::open_url(REPOSITORY);
-}
-
-#[tauri::command]
-fn set_setting(app: AppHandle, shared: State<'_, Arc<Shared>>, key: String, value: Value) -> SettingsInfo {
-	let mut settings = locale::settings();
-	let flag = value.as_bool().unwrap_or(false);
-	let mut shortcut_error = false;
-	match key.as_str() {
-		"startup" => {
-			let exe = platform::program();
-			platform::set_startup(cli::STARTUP_NAME, flag.then(|| format!("\"{}\"", exe.display())).as_deref());
-		}
-		"answers" => {
-			settings.answers = flag;
-			let _ = locale::save(&settings);
-			let exe = platform::program();
-			cli::install(true, false, Some(exe), &cli::Target { settings: None, answers: flag, wsl: settings.wsl.clone() });
-			send_engine(&shared, Input::SetAnswers(flag));
-		}
-		"quietUntil" => settings.quiet_until = value.as_i64().unwrap_or(0),
-		"gameFollowOnly" => {
-			settings.game_follow_only = flag;
-			shared.game_follow_only.store(flag, Ordering::SeqCst);
-			wake_engine(&shared);
-		}
-		"gameSound" => settings.game_sound = flag,
-		"updateMode" => {
-			if let Some(mode) = value.as_str().filter(|mode| ["auto", "manual"].contains(mode)) {
-				settings.update_mode = if mode == "manual" { mode.to_owned() } else { String::new() };
-			}
-		}
-		"updateChannel" => {
-			if let Some(channel) = value.as_str().filter(|channel| ["stable", "beta"].contains(channel)) {
-				settings.update_channel = if channel == "beta" { channel.to_owned() } else { String::new() };
-			}
-		}
-		"remoteAuto" => settings.remote_auto = flag,
-		"remoteConfirmed" => settings.remote_confirmed = flag,
-		"voiceEngine" => {
-			if let Some(engine) = value.as_str().filter(|engine| ["parakeet", "whisper"].contains(engine)) {
-				settings.voice_engine = engine.to_owned();
-			}
-		}
-		"voiceCorrection" => {
-			if let Some(mode) = value.as_str().filter(|mode| ["preview", "auto", "off"].contains(mode)) {
-				settings.voice_correction = mode.to_owned();
-			}
-		}
-		"voiceVocabulary" => {
-			settings.voice_vocabulary = value.as_str().unwrap_or_default().split([',', '\n']).map(str::trim).filter(|term| !term.is_empty()).take(200).map(str::to_owned).collect();
-		}
-		"sounds" => {
-			settings.sounds = flag;
-			let _ = app.emit("halo://sounds", flag);
-		}
-		"terminal" => {
-			if let Some(terminal) = value.as_str().filter(|wanted| crate::terminals::detect().iter().any(|terminal| terminal.id == *wanted)) {
-				settings.terminal = terminal.to_owned();
-			}
-		}
-		"answerModifiers" => {
-			if let Some(modifiers) = value.as_str().filter(|modifiers| ["Ctrl+Alt", "Ctrl+Shift", "Alt+Shift"].contains(modifiers)) {
-				settings.answer_modifiers = modifiers.to_owned();
-			}
-		}
-		"compactMode" => {
-			if let Some(mode) = value.as_str().filter(|mode| ["auto", "detailed", "hidden"].contains(mode)) {
-				settings.compact_mode = mode.to_owned();
-			}
-		}
-		"pinShortcut" => {
-			let wanted = value.as_str().unwrap_or(locale::DEFAULT_SHORTCUT);
-			match (hwnd_of(&app), native::parse_shortcut(wanted)) {
-				(Some(handle), Some((modifiers, key))) if native::set_hotkey(handle, modifiers, key) => settings.pin_shortcut = wanted.to_owned(),
-				_ => shortcut_error = true,
-			}
-		}
-		"holdSeconds" => {
-			settings.hold_seconds = value.as_u64().and_then(|seconds| u32::try_from(seconds).ok()).unwrap_or(90);
-			send_engine(&shared, Input::SetHold(settings.hold_ms()));
-		}
-		other => {
-			if let Some(id) = other.strip_prefix("plugin:") {
-				if plugins::set_enabled(id, flag).unwrap_or(false) {
-					if let Some(sender) = shared.engine.lock().ok().and_then(|engine| engine.clone()) {
-						shared.plugins.reload(sender, locale::language());
-					}
-				}
-			}
-		}
-	}
-	if key != "answers" {
-		let _ = locale::save(&settings);
-	}
-	let info = settings_report(shortcut_error);
-	let _ = app.emit("halo://settings", &info);
-	info
-}
-
-#[tauri::command]
-fn set_language(app: AppHandle, language: Option<String>) -> LocaleInfo {
-	let mut settings = locale::settings();
-	settings.language = language;
-	let _ = locale::save(&settings);
-	locale::apply(&settings);
-	let info = locale_info();
-	if let Some(shared) = app.try_state::<Arc<Shared>>() {
-		shared.plugins.broadcast("language.changed", serde_json::json!({ "language": info.language }));
-	}
-	let _ = app.emit("halo://language", &info);
-	info
 }
 
 #[tauri::command]
@@ -522,7 +322,11 @@ fn wake_engine(shared: &Shared) {
 	send_engine(shared, Input::Refresh);
 }
 
-fn send_engine(shared: &Shared, input: Input) {
+pub(crate) fn engine(shared: &Shared) -> Option<Sender<Input>> {
+	shared.engine.lock().ok().and_then(|engine| engine.clone())
+}
+
+pub(crate) fn send_engine(shared: &Shared, input: Input) {
 	if let Some(sender) = shared.engine.lock().ok().and_then(|engine| engine.clone()) {
 		let _ = sender.send(input);
 	}
@@ -547,7 +351,7 @@ fn alone() -> bool {
 pub(crate) fn apply_choices(app: &AppHandle, shared: &Shared, answers: bool, game_follow_only: bool) {
 	shared.game_follow_only.store(game_follow_only, Ordering::SeqCst);
 	send_engine(shared, Input::SetAnswers(answers));
-	let _ = app.emit("halo://settings", &settings_report(false));
+	crate::preferences::broadcast(app);
 	let _ = app.emit("halo://language", &locale_info());
 }
 
@@ -570,7 +374,7 @@ pub fn run(demo: bool, welcome: bool) -> i32 {
 	let result = tauri::Builder::default()
 		.manage(shared.clone())
 		.plugin(tauri_plugin_updater::Builder::new().build())
-		.invoke_handler(tauri::generate_handler![ready, shape, focus_session, answer, keyboard, locale_info, set_language, settings_info, set_setting, open_repository, uninstall, answer_keys, peek_zone, plugin_action, plugin_locales, crate::launcher::launcher_data, crate::launcher::launcher_close, crate::launcher::launcher_run, crate::launcher::claude_status, crate::launcher::claude_help, crate::ask::ask_start, crate::ask::ask_send, crate::ask::ask_stop, crate::ask::ask_promote, crate::ask::ask_promote_command, crate::ask::ask_task, crate::ask::ask_task_command, crate::ask::ask_task_terminal, crate::voice::voice_correct, crate::voice::voice_send, crate::read::voice_read, crate::read::voice_read_choice, crate::read::voice_read_stop, crate::models::voice_status, crate::models::voice_install, crate::remote::remote_set, crate::remote::remote_cancel, crate::remote::remote_health, welcome_open, crate::welcome::welcome_state, crate::welcome::welcome_plan, crate::welcome::welcome_apply, crate::welcome::welcome_claude, crate::welcome::welcome_finish, crate::updates::update_status, crate::updates::update_check, crate::updates::update_install, crate::updates::update_dismiss_restored, crate::updates::update_news_done])
+		.invoke_handler(tauri::generate_handler![ready, shape, focus_session, answer, keyboard, locale_info, crate::preferences::settings_info, crate::preferences::set_setting, crate::preferences::reset_setting, crate::preferences::settings_schema, crate::preferences::settings_open, crate::preferences::settings_shown, crate::preferences::settings_recording, open_repository, uninstall, answer_keys, peek_zone, plugin_action, plugin_locales, crate::launcher::launcher_data, crate::launcher::launcher_close, crate::launcher::launcher_run, crate::launcher::claude_status, crate::launcher::claude_help, crate::ask::ask_start, crate::ask::ask_send, crate::ask::ask_stop, crate::ask::ask_promote, crate::ask::ask_promote_command, crate::ask::ask_task, crate::ask::ask_task_command, crate::ask::ask_task_terminal, crate::voice::voice_correct, crate::voice::voice_send, crate::read::voice_read, crate::read::voice_read_choice, crate::read::voice_read_stop, crate::models::voice_status, crate::models::voice_install, crate::remote::remote_set, crate::remote::remote_cancel, crate::remote::remote_health, welcome_open, crate::welcome::welcome_state, crate::welcome::welcome_plan, crate::welcome::welcome_apply, crate::welcome::welcome_claude, crate::welcome::welcome_finish, crate::updates::update_status, crate::updates::update_check, crate::updates::update_install, crate::updates::update_dismiss_restored, crate::updates::update_news_done])
 		.setup(move |app| {
 			let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(if demo { "index.html?live-demo".into() } else { "index.html".into() }))
 				.title("Claude Halo")
@@ -604,6 +408,9 @@ pub fn run(demo: bool, welcome: bool) -> i32 {
 			crate::read::setup(app);
 			crate::models::setup(app);
 			crate::updates::setup(app);
+			if !demo {
+				let _ = crate::tray::setup(app);
+			}
 			if let Some(handle) = hwnd(&window) {
 				crate::launcher::register_shortcut(app.handle(), handle);
 			}

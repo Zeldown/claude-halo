@@ -45,7 +45,7 @@
 	const bubbleShow = new Spring(0, 0.38, 0.78);
 	const springs = [width, height, radius, presence, bubbleShow];
 
-	const ui = { surface: "hidden", hover: false, pinned: false, dismissed: [], dismissedAlerts: loadQuotaDismissed(), dismissedItems: [], selections: {}, voice: null, read: null, remote: {}, remoteConfirm: null, remoteHealth: "unchecked" };
+	const ui = { surface: "hidden", hover: false, pinned: false, dismissed: [], dismissedAlerts: loadQuotaDismissed(), dismissedItems: [], selections: {}, voice: null, read: null, remote: {}, remoteConfirm: null };
 	const QUOTA_ALERT_MS = 6000;
 	const quotaTimers = new Map();
 	let snapshot = null;
@@ -61,7 +61,6 @@
 	let reportedBox = "";
 	let tr = new Translator("en", {});
 	let languages = [];
-	let uninstallArmed = false;
 	let languageSetting = null;
 	let settingsInfo = null;
 
@@ -330,16 +329,6 @@
 		return "<div class=\"row pill claude\"><button class=\"claude-action\" data-action=\"claudeHelp\">" + ICONS.warn(true) + "<span class=\"title\">" + escape(t(messages[claudeInfo.state])) + "</span></button><button class=\"icon-btn\" data-action=\"claudeDismiss\" title=\"" + escape(t("claudeCode.dismiss")) + "\">" + ICONS.close() + "</button></div>";
 	}
 
-	function claudeRow() {
-		const claude = claudeInfo || { state: "ready" };
-		const states = { ready: "claudeCode.ready", missing: "claudeCode.missing", signedOut: "claudeCode.signedOut", outdated: "claudeCode.outdated" };
-		const actions = { missing: "claudeCode.installAction", signedOut: "claudeCode.signInAction", outdated: "claudeCode.updateAction" };
-		const version = claude.version ? claude.version.replace(/\s*\(Claude Code\)/, "") : null;
-		const status = t(states[claude.state] || "claudeCode.ready", { version: version || "" });
-		const control = "<span class=\"meta\" style=\"color: var(--" + (claude.state === "ready" ? "text" : "amber") + ");\">" + escape(status) + "</span>" + (actions[claude.state] ? "<button class=\"link\" data-action=\"claudeHelp\">" + escape(t(actions[claude.state])) + "</button>" : "");
-		return property(t("preferences.claude"), control);
-	}
-
 	function voiceActive() {
 		const voice = ui.voice;
 		if (!voice) {
@@ -348,49 +337,6 @@
 		return voice.state === "listening" || voice.state === "transcribing" || voice.state === "confirm" || nowMs() - voice.at < 5000;
 	}
 
-	let voiceComponents = null;
-	let voiceProgress = null;
-	let voiceBatch = [];
-	let voiceError = false;
-
-	function loadVoiceStatus() {
-		const pending = tauri ? invoke("voice_status") : Promise.resolve(window.HaloDemo && window.HaloDemo.voiceStatus);
-		pending.then((components) => {
-			if (components) {
-				voiceComponents = components;
-				if (mode.name === "settings") {
-					refresh();
-				}
-			}
-		});
-	}
-
-	function batchPercent(progress) {
-		const position = voiceBatch.findIndex((entry) => entry.id === progress.id);
-		if (position < 0) {
-			return Math.min(100, Math.floor(progress.received / Math.max(1, progress.total) * 100));
-		}
-		const total = voiceBatch.reduce((sum, entry) => sum + entry.size, 0);
-		const done = voiceBatch.slice(0, position).reduce((sum, entry) => sum + entry.size, 0);
-		return Math.min(100, Math.floor((done + Math.min(progress.received, voiceBatch[position].size)) / Math.max(1, total) * 100));
-	}
-
-	function installEvent(progress) {
-		voiceProgress = progress;
-		voiceError = !["downloading", "extracting", "installed"].includes(progress.state);
-		if (progress.state === "downloading" || progress.state === "extracting") {
-			const layer = layers.find((entry) => entry.opacity.target === 1);
-			const status = layer && mode.name === "settings" ? layer.element.querySelector("[data-voice-status]") : null;
-			if (status) {
-				const percent = batchPercent(progress);
-				status.textContent = t(progress.state === "extracting" ? "preferences.voiceExtracting" : "preferences.voiceDownloading", { percent });
-			} else {
-				refresh();
-			}
-			return;
-		}
-		loadVoiceStatus();
-	}
 
 	function readActive() {
 		const read = ui.read;
@@ -842,7 +788,7 @@
 	function followOnlyActions(blocking) {
 		const reasons = { agent: "handback.agent", notInteractive: "handback.notInteractive", noWaitHook: "handback.noWaitHook", game: "handback.game", timeout: "handback.timeout", terminal: "handback.terminal" };
 		const off = blocking.handback === "answersOff" || (!blocking.handback && settingsInfo && !settingsInfo.answers);
-		const reason = off ? "<button class=\"link\" data-action=\"settings\">" + escape(t("button.enableAnswers")) + "</button>" : reasons[blocking.handback] ? "<span class=\"note\">" + escape(t(reasons[blocking.handback])) + "</span>" : "";
+		const reason = off ? "<button class=\"link\" data-action=\"enableAnswers\">" + escape(t("button.enableAnswers")) + "</button>" : reasons[blocking.handback] ? "<span class=\"note\">" + escape(t(reasons[blocking.handback])) + "</span>" : "";
 		return "<div class=\"row actions\">" + reason + "<span class=\"grow\"></span><button class=\"btn primary\" data-action=\"terminal\">" + escape(t("button.answerInTerminal")) + "</button></div>";
 	}
 
@@ -1080,16 +1026,6 @@
 	let answerKeysOn = false;
 	let claudeInfo = (window.HaloDemo && window.HaloDemo.claude) || null;
 	let updateStatus = (window.HaloDemo && window.HaloDemo.updateStatus) || null;
-	const UPDATE_STATES = { idle: "preferences.updateState.idle", checking: "preferences.updateState.checking", upToDate: "preferences.updateState.upToDate", downloading: "preferences.updateState.downloading", ready: "preferences.updateState.ready", available: "preferences.updateState.available", error: "preferences.updateState.error" };
-
-	function updateRows(info) {
-		const status = updateStatus || { state: "idle", managed: false };
-		const busy = status.state === "checking" || status.state === "downloading";
-		const action = !status.managed ? "" : status.state === "ready" ? "<button class=\"btn\" data-action=\"updateInstall\">" + escape(t("preferences.updateRestart")) + "</button>" : status.state === "available" ? "<button class=\"btn\" data-action=\"updateInstall\">" + escape(t("preferences.updateInstall")) + "</button>" : "<button class=\"btn\" data-action=\"updateCheck\"" + (busy ? " disabled" : "") + ">" + escape(t("preferences.updateCheck")) + "</button>";
-		const hint = status.restored ? t("preferences.restored", { from: status.restored.from, to: status.restored.to }) : status.managed ? t(UPDATE_STATES[status.state] || "preferences.updateState.idle", { version: status.version || "" }) : t("preferences.updateState.unmanaged");
-		let html = property(t("preferences.updates"), segmented("updateMode", [["auto", t("preferences.updatesAuto")], ["manual", t("preferences.updatesManual")]], info.updateMode || "auto") + action, hint);
-		return html + property(t("preferences.channel"), segmented("updateChannel", [["stable", t("preferences.channelStable")], ["beta", t("preferences.channelBeta")]], info.updateChannel || "stable"), t("preferences.channelHint"));
-	}
 
 	function syncAnswerKeys(next) {
 		const wanted = Boolean(next.session && next.session.blocking && next.session.blocking.answerable && ["permission", "ask", "gamePrompt"].includes(next.name));
@@ -1103,95 +1039,7 @@
 		return "<div class=\"row\" style=\"width: 38px; height: 38px; justify-content: center;\">" + (current.session ? ICONS.shield() : ICONS.warn()) + "</div>";
 	}
 
-	function toggle(setting, on) {
-		return "<button class=\"switch" + (on ? " on" : "") + "\" data-setting=\"" + escape(setting) + "\" data-value=\"" + !on + "\" role=\"switch\" aria-checked=\"" + on + "\"><i></i></button>";
-	}
-
-	function segmented(setting, options, current) {
-		return "<span class=\"segmented\">" + options.map(([value, label]) => "<button class=\"" + (value === current ? "on" : "") + "\" data-setting=\"" + escape(setting) + "\" data-value=\"" + escape(JSON.stringify(value)) + "\">" + escape(label) + "</button>").join("") + "</span>";
-	}
-
-	function property(label, control, hint, disabled) {
-		return "<div class=\"row prop" + (disabled ? " disabled" : "") + "\" data-row><span class=\"prop-label\">" + escape(label) + "</span><span class=\"prop-value\">" + control + (hint ? "<span class=\"note\">" + escape(hint) + "</span>" : "") + "</span></div>";
-	}
-
-	function quietState(info) {
-		const until = info.quietUntil || 0;
-		if (until === -1) {
-			return "always";
-		}
-		if (until <= nowMs()) {
-			return "off";
-		}
-		return until - nowMs() <= 3600000 ? "hour" : "tomorrow";
-	}
-
-	function quietUntil(choice) {
-		if (choice === "always") {
-			return -1;
-		}
-		if (choice === "hour") {
-			return nowMs() + 3600000;
-		}
-		if (choice === "tomorrow") {
-			const morning = new Date(nowMs());
-			morning.setDate(morning.getDate() + 1);
-			morning.setHours(8, 0, 0, 0);
-			return morning.getTime();
-		}
-		return 0;
-	}
-
-	function shortcutKeys(shortcut) {
-		const names = { Ctrl: "keys.ctrl", Alt: "keys.alt", Shift: "keys.shift", Win: "keys.win", Space: "keys.space" };
-		return shortcut.split("+").map((key) => "<span class=\"kbd\">" + escape(names[key] ? t(names[key]) : key) + "</span>").join(" ");
-	}
-
-	function renderSettings() {
-		const info = settingsInfo || { locale: { setting: null, languages: [] }, plugins: [], version: "", compactMode: "auto", pinShortcut: "Ctrl+Alt+Space" };
-		const languageOptions = [[null, t("locale.system")]].concat((info.locale.languages || []).map((language) => [language.code, language.name]));
-		const quiet = quietState(info);
-		let html = "<div class=\"panel settings\"><div class=\"row head\"><button class=\"icon-btn\" data-action=\"back\" title=\"" + escape(t("preferences.back")) + "\">" + ICONS.back() + "</button><span class=\"title\">" + escape(t("preferences.title")) + "</span></div><div class=\"divider\"></div><div class=\"settings-body\">";
-		html += claudeRow();
-		html += property(t("preferences.language"), segmented("language", languageOptions, info.locale.setting || null), t("preferences.languageHint"));
-		html += property(t("preferences.startup"), toggle("startup", info.startup), t("preferences.startupHint"));
-		html += updateRows(info);
-		html += property(t("preferences.answers"), toggle("answers", info.answers), t(info.answers ? "preferences.answersOn" : "preferences.answersOff"));
-		html += property(t("preferences.hold"), info.answers ? segmented("holdSeconds", [30, 90, 180].map((seconds) => [seconds, duration(seconds * 1000)]), info.holdSeconds || 90) : "<span class=\"meta dim\">" + escape(duration((info.holdSeconds || 90) * 1000)) + "</span>", t(info.answers ? "preferences.holdHint" : "preferences.holdDisabled"), !info.answers);
-		html += property(t("preferences.quiet"), segmented("quiet", [["off", t("preferences.quietOff")], ["hour", t("preferences.quietHour")], ["tomorrow", t("preferences.quietTomorrow")], ["always", t("preferences.quietAlways")]], quiet), quiet === "off" || quiet === "always" ? t("preferences.quietHint") : t("preferences.quietUntil", { time: tr.moment(info.quietUntil, nowMs()) }));
-		html += property(t("preferences.game"), toggle("gameFollowOnly", !info.gameFollowOnly), t(info.gameFollowOnly ? "preferences.gameOff" : "preferences.gameOn"));
-		html += property(t("preferences.gameSound"), toggle("gameSound", info.gameSound), t("preferences.gameSoundHint"));
-		html += property(t("preferences.sounds"), toggle("sounds", Boolean(info.sounds)), t("preferences.soundsHint"));
-		const terminals = info.terminals || [];
-		const terminal = terminals.find((entry) => entry.id === info.terminal) || terminals[0];
-		const next = terminals.length > 1 ? terminals[(terminals.indexOf(terminal) + 1) % terminals.length] : null;
-		html += property(t("preferences.terminal"), terminal ? "<button class=\"shortcut\" data-setting=\"terminal\" data-value=\"" + escape(JSON.stringify(next ? next.id : terminal.id)) + "\" title=\"" + escape(t("preferences.terminalNext")) + "\"><span class=\"meta\" style=\"color: var(--text);\">" + escape(terminal.name) + "</span></button>" : "<span class=\"meta dim\">" + escape(t("preferences.terminalNone")) + "</span>", t("preferences.terminalHint"));
-		const components = voiceComponents || [];
-		const base = components.filter((component) => ["runtime", "parakeet-v3", "piper-fr", "kokoro-en"].includes(component.id));
-		const baseInstalled = base.length > 0 && base.every((component) => component.installed);
-		const baseSize = base.filter((component) => !component.installed).reduce((total, component) => total + component.size, 0);
-		const installing = components.some((component) => component.installing);
-		const progress = voiceProgress && voiceProgress.state === "downloading" ? batchPercent(voiceProgress) : null;
-		const status = installing ? "<span class=\"meta\" data-voice-status style=\"color: var(--text);\">" + escape(t(voiceProgress && voiceProgress.state === "extracting" ? "preferences.voiceExtracting" : "preferences.voiceDownloading", { percent: progress === null ? 0 : progress })) + "</span>" : baseInstalled ? "<span class=\"meta\" style=\"color: var(--green);\">" + escape(t("preferences.voiceInstalled")) + "</span>" : "<button class=\"btn\" data-voice-install=\"base\">" + escape(t("preferences.voiceInstall", { size: Math.round(baseSize / 1048576) })) + "</button>";
-		html += property(t("preferences.voice"), status, t(voiceError ? "preferences.voiceError" : "preferences.voiceHint"));
-		const whisper = components.find((component) => component.id === "whisper-turbo");
-		html += property(t("preferences.voiceEngine"), segmented("voiceEngine", [["parakeet", t("preferences.voiceParakeet")], ["whisper", t("preferences.voiceWhisper")]], info.voiceEngine || "parakeet"), t(info.voiceEngine === "whisper" && whisper && !whisper.installed ? "preferences.voiceWhisperMissing" : "preferences.voiceEngineHint", { size: whisper ? Math.round(whisper.size / 1048576) : 0 }));
-		html += property(t("preferences.voiceCorrection"), segmented("voiceCorrection", [["preview", t("preferences.voicePreview")], ["auto", t("preferences.voiceAuto")], ["off", t("preferences.voiceOff")]], info.voiceCorrection || "preview"), t("preferences.voiceCorrectionHint"));
-		html += property(t("preferences.voiceVocabulary"), "<input class=\"field\" data-vocabulary type=\"text\" spellcheck=\"false\" placeholder=\"" + escape(t("preferences.voiceVocabularyPlaceholder")) + "\" value=\"" + escape((info.voiceVocabulary || []).join(", ")) + "\">", t("preferences.voiceVocabularyHint"));
-		const remoteBroken = ui.remoteHealth === "registry" || ui.remoteHealth === "prompt";
-		html += property(t("preferences.remote"), toggle("remoteAuto", Boolean(info.remoteAuto) && !remoteBroken), t(remoteBroken ? "preferences.remoteBroken" : info.remoteAuto ? "preferences.remoteOn" : "preferences.remoteOff"), remoteBroken);
-		html += property(t("preferences.answerKeys"), segmented("answerModifiers", [["Ctrl+Alt", t("keys.ctrl") + " " + t("keys.alt")], ["Ctrl+Shift", t("keys.ctrl") + " " + t("keys.shift")], ["Alt+Shift", t("keys.alt") + " " + t("keys.shift")]], info.answerModifiers || "Ctrl+Alt"), t("preferences.answerKeysHint"));
-		html += property(t("preferences.compact"), segmented("compactMode", [["detailed", t("preferences.compactDetailed")], ["auto", t("preferences.compactAuto")], ["hidden", t("preferences.compactHidden")]], info.compactMode || "auto"), t({ detailed: "preferences.compactHint.detailed", auto: "preferences.compactHint.auto", hidden: "preferences.compactHint.hidden" }[info.compactMode || "auto"]));
-		const plugins = info.plugins.length ? info.plugins.map((plugin) => "<span class=\"row plugin\">" + toggle("plugin:" + plugin.id, plugin.enabled && !plugin.crashed) + "<span class=\"meta\" style=\"color: var(--text);\">" + escape(plugin.name) + "</span><span class=\"meta dim grow\">" + escape(plugin.crashed ? t("extensions.state.crashed") : plugin.version) + "</span></span>").join("") : "<span class=\"meta dim\">" + escape(t("preferences.noPlugins")) + "</span>";
-		html += property(t("preferences.plugins"), "<span class=\"plugins\">" + plugins + "</span>", t("preferences.pluginsHint"));
-		const capturing = ui.capturingShortcut;
-		const combo = capturing ? "<span class=\"kbd capture\">" + escape(t("preferences.shortcutPress")) + "</span>" : shortcutKeys(info.pinShortcut || "Ctrl+Alt+Space");
-		html += property(t("preferences.shortcuts"), "<span class=\"meta\">" + escape(t("preferences.pinShortcut")) + "</span><button class=\"shortcut\" data-action=\"shortcut\" title=\"" + escape(t("preferences.shortcutChange")) + "\">" + combo + "</button>", t(info.shortcutError ? "preferences.shortcutTaken" : capturing ? "preferences.shortcutCapture" : "preferences.shortcutHint"));
-		html += property(t("preferences.about"), "<span class=\"meta\">" + escape(t("preferences.version", { version: info.version })) + "</span><span class=\"meta dim\">" + escape(t("preferences.license")) + "</span><button class=\"link\" data-action=\"repository\">" + escape(t("preferences.repository")) + "</button><button class=\"link\" data-action=\"welcome\">" + escape(t("preferences.welcome")) + "</button>" + (tr.platform === "windows" ? "" : "<button class=\"link\" data-action=\"uninstall\">" + escape(t(uninstallArmed ? "preferences.uninstallConfirm" : "preferences.uninstall")) + "</button>"));
-		return html + "</div></div>";
-	}
-
-	const RENDERERS = { compact: renderCompact, multi: renderMulti, done: renderDone, expanded: renderExpanded, permission: renderPermission, ask: renderAsk, notice: renderNotice, problem: renderProblem, game: renderGame, pluginAlert: renderPluginAlert, pluginNotice: renderPluginNotice, settings: renderSettings, voice: renderVoice, voiceConfirm: renderVoiceConfirm, reading: renderReading, readOffer: renderReadOffer, mini: renderMini, gamePrompt: renderGamePrompt, claude: renderClaude, news: renderNews };
+	const RENDERERS = { compact: renderCompact, multi: renderMulti, done: renderDone, expanded: renderExpanded, permission: renderPermission, ask: renderAsk, notice: renderNotice, problem: renderProblem, game: renderGame, pluginAlert: renderPluginAlert, pluginNotice: renderPluginNotice, voice: renderVoice, voiceConfirm: renderVoiceConfirm, reading: renderReading, readOffer: renderReadOffer, mini: renderMini, gamePrompt: renderGamePrompt, claude: renderClaude, news: renderNews };
 
 	function createLayer(current) {
 		const element = document.createElement("div");
@@ -1285,7 +1133,7 @@
 			peekZone = Boolean(next.calm);
 			invoke("peek_zone", { active: peekZone });
 		}
-		if (!["permission", "ask", "notice", "settings"].includes(next.name)) {
+		if (!["permission", "ask", "notice"].includes(next.name)) {
 			setKeyboard(false);
 		}
 		const key = modeKey(next);
@@ -1306,13 +1154,7 @@
 			}
 			active.html = html;
 			const before = measureMotion(active.element);
-			const scroller = active.element.querySelector(".settings-body");
-			const scrolled = scroller ? scroller.scrollTop : 0;
 			active.element.innerHTML = html;
-			const restored = active.element.querySelector(".settings-body");
-			if (restored) {
-				restored.scrollTop = scrolled;
-			}
 			playMotion(active.element, before);
 			animateTrees(active.element);
 			lockPhases(active.element);
@@ -1639,9 +1481,6 @@
 		if (voiceActive() && ui.surface !== "gameAlert") {
 			return { name: ui.voice.state === "confirm" ? "voiceConfirm" : "voice" };
 		}
-		if (ui.settings && snapshot && ui.surface === "island") {
-			return { name: "settings" };
-		}
 		if (claudeInfo && claudeInfo.state !== "ready" && !claudeDismissed() && snapshot && ui.surface !== "gameAlert" && !snapshot.sessions.some((session) => session.blocking)) {
 			return { name: "claude" };
 		}
@@ -1718,31 +1557,6 @@
 	}
 
 	document.addEventListener("keydown", (event) => {
-		if (keyboard && mode.name === "settings" && ui.capturingShortcut) {
-			event.preventDefault();
-			const name = event.code === "Space" ? "Space" : /^Key[A-Z]$/.test(event.code) ? event.code.slice(3) : /^Digit[0-9]$/.test(event.code) ? event.code.slice(5) : /^F([1-9]|1[0-9]|2[0-4])$/.test(event.code) ? event.code : null;
-			if (event.key === "Escape" || name) {
-				ui.capturingShortcut = false;
-				const modifiers = [event.ctrlKey && "Ctrl", event.altKey && "Alt", event.shiftKey && "Shift", event.metaKey && "Win"].filter(Boolean);
-				if (name && modifiers.length && !(modifiers.length === 1 && modifiers[0] === "Shift")) {
-					invoke("set_setting", { key: "pinShortcut", value: modifiers.concat(name).join("+") }).then((info) => {
-						if (info) {
-							settingsInfo = info;
-						}
-						currentKey = "";
-						refresh();
-					});
-				} else {
-					currentKey = "";
-					refresh();
-				}
-			}
-			return;
-		}
-		if (keyboard && mode.name === "settings" && event.key === "Escape") {
-			handleAction("back");
-			return;
-		}
 		if (!keyboard || !mode.session || !mode.session.blocking) {
 			return;
 		}
@@ -1766,7 +1580,7 @@
 	});
 
 	island.addEventListener("click", (event) => {
-		if (["permission", "ask", "notice", "settings"].includes(mode.name)) {
+		if (["permission", "ask", "notice"].includes(mode.name)) {
 			setKeyboard(true);
 		}
 		const option = event.target.closest("[data-option].answerable");
@@ -1782,11 +1596,6 @@
 		const keyChoice = event.target.closest("[data-answer-key]");
 		if (keyChoice) {
 			answerKey(Number(keyChoice.dataset.answerKey));
-			return;
-		}
-		const setting = event.target.closest("[data-setting]");
-		if (setting) {
-			changeSetting(setting);
 			return;
 		}
 		const pluginAction = event.target.closest("[data-plugin-action]");
@@ -1808,12 +1617,6 @@
 			const scope = readChoice.closest(".alert");
 			window.HaloMotion.confirm(readChoice, scope ? [...scope.querySelectorAll("[data-read-choice]")].filter((element) => element !== readChoice) : []);
 			invoke("voice_read_choice", { choice: readChoice.dataset.readChoice });
-			return;
-		}
-		if (event.target.closest("[data-voice-install]")) {
-			voiceError = false;
-			voiceBatch = (voiceComponents || []).filter((component) => ["runtime", "parakeet-v3", "piper-fr", "kokoro-en"].includes(component.id) && !component.installed).map((component) => ({ id: component.id, size: component.size }));
-			invoke("voice_install", { ids: voiceBatch.map((entry) => entry.id) }).then(loadVoiceStatus);
 			return;
 		}
 		const voiceSend = event.target.closest("[data-voice-send]");
@@ -1853,46 +1656,17 @@
 	}
 
 	function loadSettings() {
-		loadVoiceStatus();
 		invoke("settings_info").then((info) => {
 			if (info) {
 				settingsInfo = info;
 				window.HaloMotion.setSounds(info.sounds);
-				if (mode.name === "settings") {
-					apply(mode);
-				}
+				applyAppearance();
 			}
 		});
 	}
 
-	island.addEventListener("change", (event) => {
-		const field = event.target.closest("[data-vocabulary]");
-		if (field) {
-			invoke("set_setting", { key: "voiceVocabulary", value: field.value }).then((info) => {
-				if (info) {
-					settingsInfo = info;
-				}
-			});
-		}
-	});
-
-	function changeSetting(element) {
-		const key = element.dataset.setting === "quiet" ? "quietUntil" : element.dataset.setting;
-		const parsed = JSON.parse(element.dataset.value);
-		const value = element.dataset.setting === "quiet" ? quietUntil(parsed) : element.dataset.setting === "gameFollowOnly" ? !parsed : parsed;
-		if (key === "voiceEngine" && value === "whisper" && voiceComponents && voiceComponents.some((component) => component.id === "whisper-turbo" && !component.installed)) {
-			invoke("voice_install", { ids: ["whisper-turbo"] }).then(loadVoiceStatus);
-		}
-		const call = key === "language" ? invoke("set_language", { language: value }).then((info) => info && applyLocale(info).then(() => invoke("settings_info"))) : invoke("set_setting", { key, value });
-		call.then((info) => {
-			if (info) {
-				settingsInfo = info;
-				currentKey = "";
-				refresh();
-			} else {
-				shake(element);
-			}
-		});
+	function applyAppearance() {
+		window.HaloAppearance.apply(settingsInfo, { themed: false });
 	}
 
 	function handleAction(action) {
@@ -1915,53 +1689,14 @@
 			refresh();
 			return;
 		}
-		if (action === "repository") {
-			invoke("open_repository");
-			return;
-		}
-		if (action === "welcome") {
-			invoke("welcome_open");
-			return;
-		}
-		if (action === "uninstall") {
-			if (uninstallArmed) {
-				invoke("uninstall");
-				return;
-			}
-			uninstallArmed = true;
-			refresh();
-			setTimeout(() => {
-				uninstallArmed = false;
-				refresh();
-			}, 4000);
-			return;
-		}
 		if (action === "newsDone" || action === "newsOpen") {
 			invoke("update_news_done", { open: action === "newsOpen" });
 			updateStatus = Object.assign({}, updateStatus, { news: null });
 			refresh();
 			return;
 		}
-		if (action === "updateCheck" || action === "updateInstall") {
-			invoke(action === "updateCheck" ? "update_check" : "update_install");
-			return;
-		}
-		if (action === "shortcut") {
-			ui.capturingShortcut = !ui.capturingShortcut;
-			setKeyboard(ui.capturingShortcut);
-			currentKey = "";
-			refresh();
-			return;
-		}
-		if (action === "settings") {
-			ui.settings = true;
-			loadSettings();
-			refresh();
-			return;
-		}
-		if (action === "back") {
-			ui.settings = false;
-			refresh();
+		if (action === "settings" || action === "enableAnswers") {
+			invoke("settings_open", { target: action === "enableAnswers" ? "answers" : null });
 			return;
 		}
 		if (action === "dismiss" && mode.item) {
@@ -2019,18 +1754,9 @@
 		update,
 		remoteEvent,
 		voiceEvent,
-		installEvent,
-		setVoiceStatus(components) {
-			voiceComponents = components;
-			refresh();
-		},
 		readEvent,
 		askRemote(sessionId) {
 			ui.remoteConfirm = sessionId;
-			refresh();
-		},
-		setRemoteHealth(health) {
-			ui.remoteHealth = health;
 			refresh();
 		},
 		togglePin() {
@@ -2053,10 +1779,6 @@
 		},
 		setVirtualClock(value) {
 			virtualNow = value;
-		},
-		openSettings(value) {
-			ui.settings = Boolean(value);
-			refresh();
 		},
 		refresh() {
 			refresh();
@@ -2098,6 +1820,7 @@
 			tauri.event.listen("halo://settings", (event) => {
 				settingsInfo = event.payload;
 				window.HaloMotion.setSounds(settingsInfo.sounds);
+				applyAppearance();
 				refresh();
 			});
 			loadSettings();
@@ -2111,7 +1834,6 @@
 			});
 			tauri.event.listen("halo://plugins", async () => applyLocale(await invoke("locale_info")));
 		} else {
-			loadVoiceStatus();
 			tr = await loadTranslator([params.get("lang"), navigator.language]);
 			settingsInfo = (window.HaloDemo && window.HaloDemo.settings) || null;
 			for (const [plugin, catalogs] of Object.entries((window.HaloDemo && window.HaloDemo.pluginLocales) || {})) {
@@ -2132,21 +1854,9 @@
 				claudeInfo = event.payload;
 				refresh();
 			});
-			tauri.event.listen("halo://open-settings", () => window.HaloIsland.openSettings(true));
 			tauri.event.listen("halo://remote", (event) => remoteEvent(event.payload));
 			tauri.event.listen("halo://voice", (event) => voiceEvent(event.payload));
 			tauri.event.listen("halo://read", (event) => readEvent(event.payload));
-			tauri.event.listen("halo://voice-install", (event) => installEvent(event.payload));
-			tauri.event.listen("halo://remote-health", (event) => {
-				ui.remoteHealth = event.payload;
-				refresh();
-			});
-			invoke("remote_health").then((health) => {
-				if (health) {
-					ui.remoteHealth = health;
-					refresh();
-				}
-			});
 			invoke("claude_status").then((info) => {
 				if (info) {
 					claudeInfo = info;

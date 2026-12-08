@@ -35,12 +35,21 @@ fn recognizer(kind: &str, folder: &Path, threads: i32) -> Option<OfflineRecogniz
 	OfflineRecognizer::create(&config)
 }
 
-fn voice(folder: &Path, threads: i32) -> Option<OfflineTts> {
+fn voice(kind: &str, folder: &Path, threads: i32) -> Option<OfflineTts> {
 	let mut config = OfflineTtsConfig::default();
 	config.model.num_threads = threads;
-	config.model.vits.model = file_in(folder, |name| name.ends_with(".onnx"));
-	config.model.vits.tokens = file_in(folder, |name| name == "tokens.txt");
-	config.model.vits.data_dir = Some(folder.join("espeak-ng-data").display().to_string());
+	let tokens = file_in(folder, |name| name == "tokens.txt");
+	let data = Some(folder.join("espeak-ng-data").display().to_string());
+	if kind == "kokoro" {
+		config.model.kokoro.model = file_in(folder, |name| name.ends_with(".onnx"));
+		config.model.kokoro.voices = file_in(folder, |name| name == "voices.bin");
+		config.model.kokoro.tokens = tokens;
+		config.model.kokoro.data_dir = data;
+	} else {
+		config.model.vits.model = file_in(folder, |name| name.ends_with(".onnx"));
+		config.model.vits.tokens = tokens;
+		config.model.vits.data_dir = data;
+	}
 	config.max_num_sentences = 1;
 	OfflineTts::create(&config)
 }
@@ -101,7 +110,7 @@ fn main() {
 			}
 			"tts" => {
 				let started = Instant::now();
-				tts = folder.and_then(|folder| voice(&folder, threads));
+				tts = folder.and_then(|folder| voice(message.get("kind").and_then(Value::as_str).unwrap_or("piper"), &folder, threads));
 				reply(&mut out, json!({ "op": "tts", "id": id, "ready": tts.is_some(), "ms": started.elapsed().as_millis() as u64 }));
 			}
 			"speak" => {

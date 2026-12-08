@@ -45,7 +45,7 @@
 	const bubbleShow = new Spring(0, 0.38, 0.78);
 	const springs = [width, height, radius, presence, bubbleShow];
 
-	const ui = { surface: "hidden", hover: false, pinned: false, dismissed: [], dismissedAlerts: [], dismissedItems: [], selections: {}, voice: null, remote: {}, remoteConfirm: null, remoteHealth: "unchecked" };
+	const ui = { surface: "hidden", hover: false, pinned: false, dismissed: [], dismissedAlerts: [], dismissedItems: [], selections: {}, voice: null, read: null, remote: {}, remoteConfirm: null, remoteHealth: "unchecked" };
 	let snapshot = null;
 	let mode = { name: "hidden" };
 	let currentKey = "hidden";
@@ -90,6 +90,8 @@
 		plan: (small) => "<svg class=\"icon" + (small ? " small" : "") + "\" viewBox=\"0 0 16 16\"><rect x=\"3\" y=\"2.75\" width=\"10\" height=\"11\" rx=\"2\" fill=\"none\" stroke=\"#F2B84B\" stroke-width=\"1.5\"/><path d=\"M5.75 6.5 H10.25 M5.75 9.5 H9\" stroke=\"#F2B84B\" stroke-width=\"1.5\" stroke-linecap=\"round\"/></svg>",
 		warn: (small) => "<svg class=\"icon" + (small ? " small" : "") + "\" viewBox=\"0 0 16 16\"><path d=\"M8 2 L14.5 13.5 H1.5 Z\" fill=\"none\" stroke=\"#EB5757\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/><path d=\"M8 6.4 V9.4\" stroke=\"#EB5757\" stroke-width=\"1.5\" stroke-linecap=\"round\"/><circle cx=\"8\" cy=\"11.5\" r=\"0.9\" fill=\"#EB5757\"/></svg>",
 		remote: () => "<svg class=\"icon\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"4.75\" y=\"1.75\" width=\"6.5\" height=\"12.5\" rx=\"1.6\"/><path d=\"M7.1 11.9 H8.9\"/></svg>",
+		speaker: () => "<svg class=\"icon\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M2.5 6 H5 L8.5 3 V13 L5 10 H2.5 Z\"/><path d=\"M11 5.5 C11.9 6.4 11.9 9.6 11 10.5 M12.9 3.8 C14.7 5.8 14.7 10.2 12.9 12.2\"/></svg>",
+		stop: () => "<svg class=\"icon\" viewBox=\"0 0 16 16\"><rect x=\"4.5\" y=\"4.5\" width=\"7\" height=\"7\" rx=\"1.5\" fill=\"currentColor\"/></svg>",
 		mic: (live) => "<svg class=\"icon" + (live ? " live" : "") + "\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"5.75\" y=\"1.75\" width=\"4.5\" height=\"8\" rx=\"2.25\"" + (live ? " fill=\"currentColor\"" : "") + "/><path d=\"M3.5 7.5 C3.5 10 5.5 12 8 12 C10.5 12 12.5 10 12.5 7.5 M8 12 V14.25\"/></svg>",
 		pin: () => "<svg class=\"icon\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M10.2 2.2 L13.8 5.8 L12.6 6.6 L10.4 8.8 L10.6 11.4 L9.6 12.4 L3.6 6.4 L4.6 5.4 L7.2 5.6 L9.4 3.4 Z\"/><path d=\"M6.6 9.4 L2.6 13.4\"/></svg>",
 		gear: () => "<svg class=\"icon\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"8\" cy=\"8\" r=\"2.1\"/><path d=\"M8 1.8 V3.4 M8 12.6 V14.2 M1.8 8 H3.4 M12.6 8 H14.2 M3.6 3.6 L4.75 4.75 M11.25 11.25 L12.4 12.4 M3.6 12.4 L4.75 11.25 M11.25 4.75 L12.4 3.6\"/><circle cx=\"8\" cy=\"8\" r=\"4.6\"/></svg>",
@@ -341,6 +343,46 @@
 			return false;
 		}
 		return voice.state === "listening" || voice.state === "transcribing" || voice.state === "confirm" || nowMs() - voice.at < 5000;
+	}
+
+	function readActive() {
+		const read = ui.read;
+		if (!read) {
+			return false;
+		}
+		return read.state === "reading" || read.state === "offer" || read.state === "summarizing" || nowMs() - read.at < (read.state === "done" ? 1200 : 4000);
+	}
+
+	function renderReading() {
+		const read = ui.read;
+		const messages = { voice: "read.noVoice", nothing: "read.nothing", summary: "read.noSummary" };
+		const text = read.state === "unavailable" ? t(messages[read.reason] || "read.noVoice") : read.state === "summarizing" ? t("read.summarizing") : read.state === "done" ? t(read.reason === "stopped" ? "read.stopped" : "read.finished") : read.text;
+		const tone = read.state === "unavailable" ? " warn" : read.state === "reading" ? "" : " dim";
+		const stop = read.state === "reading" || read.state === "summarizing" ? "<button class=\"icon-btn read-stop\" data-read-stop title=\"" + escape(t("read.stop")) + "\">" + ICONS.stop() + "</button>" : "";
+		return "<div class=\"row pill voice reading\"><span class=\"mic\">" + ICONS.speaker() + "</span><span class=\"voice-text grow" + tone + "\" title=\"" + escape(text) + "\">" + escape(text) + "</span>" + stop + "</div>";
+	}
+
+	function renderReadOffer() {
+		const minutes = Math.max(1, Math.round(ui.read.seconds / 60));
+		return "<div class=\"alert\"><div class=\"row head\"><span class=\"mic\">" + ICONS.speaker() + "</span><span class=\"label\">" + escape(t("read.longTitle")) + "</span><span class=\"meta dim\">· " + escape(t("read.minutes", { count: minutes })) + "</span></div><div class=\"question\">" + escape(t("read.longQuestion")) + "</div><div class=\"row actions\"><button class=\"btn ghost\" data-read-choice=\"cancel\">" + escape(t("read.cancel")) + "</button><span class=\"grow\"></span><button class=\"btn\" data-read-choice=\"all\">" + escape(t("read.all")) + "</button><button class=\"btn primary\" data-read-choice=\"summary\">" + escape(t("read.summary")) + "</button></div></div>";
+	}
+
+	function readEvent(update) {
+		const previous = ui.read;
+		ui.read = Object.assign({}, update, { at: nowMs() });
+		const layer = layers.find((entry) => entry.opacity.target === 1);
+		if (previous && previous.state === "reading" && update.state === "reading" && mode.name === "reading" && layer) {
+			const text = layer.element.querySelector(".voice-text");
+			if (text) {
+				text.textContent = update.text;
+				text.title = update.text;
+			}
+			return;
+		}
+		refresh();
+		if (update.state === "done" || update.state === "unavailable") {
+			setTimeout(refresh, update.state === "done" ? 1300 : 4100);
+		}
 	}
 
 	function voiceText(voice) {
@@ -1064,7 +1106,7 @@
 		return html + "</div></div>";
 	}
 
-	const RENDERERS = { compact: renderCompact, multi: renderMulti, done: renderDone, expanded: renderExpanded, permission: renderPermission, ask: renderAsk, notice: renderNotice, problem: renderProblem, game: renderGame, pluginAlert: renderPluginAlert, pluginNotice: renderPluginNotice, settings: renderSettings, voice: renderVoice, voiceConfirm: renderVoiceConfirm, mini: renderMini, gamePrompt: renderGamePrompt, claude: renderClaude };
+	const RENDERERS = { compact: renderCompact, multi: renderMulti, done: renderDone, expanded: renderExpanded, permission: renderPermission, ask: renderAsk, notice: renderNotice, problem: renderProblem, game: renderGame, pluginAlert: renderPluginAlert, pluginNotice: renderPluginNotice, settings: renderSettings, voice: renderVoice, voiceConfirm: renderVoiceConfirm, reading: renderReading, readOffer: renderReadOffer, mini: renderMini, gamePrompt: renderGamePrompt, claude: renderClaude };
 
 	function createLayer(current) {
 		const element = document.createElement("div");
@@ -1457,6 +1499,9 @@
 	}
 
 	function derive() {
+		if (readActive() && !voiceActive() && ui.surface !== "gameAlert") {
+			return { name: ui.read.state === "offer" ? "readOffer" : "reading" };
+		}
 		if (voiceActive() && ui.surface !== "gameAlert") {
 			return { name: ui.voice.state === "confirm" ? "voiceConfirm" : "voice" };
 		}
@@ -1617,6 +1662,17 @@
 			handleAction(action.dataset.action);
 			return;
 		}
+		if (event.target.closest("[data-read-stop]")) {
+			invoke("voice_read_stop");
+			return;
+		}
+		const readChoice = event.target.closest("[data-read-choice]");
+		if (readChoice) {
+			const scope = readChoice.closest(".alert");
+			window.HaloMotion.confirm(readChoice, scope ? [...scope.querySelectorAll("[data-read-choice]")].filter((element) => element !== readChoice) : []);
+			invoke("voice_read_choice", { choice: readChoice.dataset.readChoice });
+			return;
+		}
 		const voiceSend = event.target.closest("[data-voice-send]");
 		if (voiceSend) {
 			const scope = voiceSend.closest(".voice-confirm");
@@ -1773,6 +1829,7 @@
 		update,
 		remoteEvent,
 		voiceEvent,
+		readEvent,
 		askRemote(sessionId) {
 			ui.remoteConfirm = sessionId;
 			refresh();
@@ -1874,6 +1931,7 @@
 			tauri.event.listen("halo://open-settings", () => window.HaloIsland.openSettings(true));
 			tauri.event.listen("halo://remote", (event) => remoteEvent(event.payload));
 			tauri.event.listen("halo://voice", (event) => voiceEvent(event.payload));
+			tauri.event.listen("halo://read", (event) => readEvent(event.payload));
 			tauri.event.listen("halo://remote-health", (event) => {
 				ui.remoteHealth = event.payload;
 				refresh();

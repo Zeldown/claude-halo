@@ -191,7 +191,7 @@ struct Recording {
 	toggled: bool,
 }
 
-struct Engine {
+pub(crate) struct Engine {
 	child: Child,
 	stdin: ChildStdin,
 	replies: Receiver<Value>,
@@ -220,7 +220,7 @@ pub fn model_dir(id: &str) -> PathBuf {
 	root().join("models").join(id)
 }
 
-fn model_folder(id: &str) -> Option<PathBuf> {
+pub(crate) fn model_folder(id: &str) -> Option<PathBuf> {
 	let base = model_dir(id);
 	if !base.join(".ok").is_file() {
 		return None;
@@ -248,6 +248,13 @@ fn helper() -> Option<PathBuf> {
 
 impl Engine {
 	fn start(model: &Path) -> Option<Engine> {
+		let mut engine = Engine::spawn()?;
+		let threads = thread::available_parallelism().map(|count| count.get().clamp(2, 8)).unwrap_or(4);
+		let ready = engine.ask(json!({ "op": "asr", "kind": "parakeet", "model": model.display().to_string(), "threads": threads }), Duration::from_secs(60))?;
+		ready.get("ready").and_then(Value::as_bool).unwrap_or(false).then_some(engine)
+	}
+
+	pub(crate) fn spawn() -> Option<Engine> {
 		let mut command = Command::new(helper()?);
 		command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
 		hide(&mut command);
@@ -264,32 +271,29 @@ impl Engine {
 				}
 			}
 		});
-		let mut engine = Engine { child, stdin, replies };
-		let threads = thread::available_parallelism().map(|count| count.get().clamp(2, 8)).unwrap_or(4);
-		let ready = engine.ask(json!({ "op": "asr", "kind": "parakeet", "model": model.display().to_string(), "threads": threads }), Duration::from_secs(60))?;
-		ready.get("ready").and_then(Value::as_bool).unwrap_or(false).then_some(engine)
+		Some(Engine { child, stdin, replies })
 	}
 
-	fn ask(&mut self, message: Value, timeout: Duration) -> Option<Value> {
+	pub(crate) fn ask(&mut self, message: Value, timeout: Duration) -> Option<Value> {
 		while self.replies.try_recv().is_ok() {}
 		writeln!(self.stdin, "{message}").ok()?;
 		self.stdin.flush().ok()?;
 		self.replies.recv_timeout(timeout).ok()
 	}
 
-	fn alive(&mut self) -> bool {
+	pub(crate) fn alive(&mut self) -> bool {
 		matches!(self.child.try_wait(), Ok(None))
 	}
 }
 
 #[cfg(windows)]
-fn hide(command: &mut Command) {
+pub(crate) fn hide(command: &mut Command) {
 	use std::os::windows::process::CommandExt;
 	command.creation_flags(0x0800_0000);
 }
 
 #[cfg(not(windows))]
-fn hide(_command: &mut Command) {}
+pub(crate) fn hide(_command: &mut Command) {}
 
 fn emit(app: &AppHandle, target: &'static str, state: &'static str, levels: Vec<f32>, text: &str, reason: Option<&'static str>) {
 	let _ = app.emit(EVENT, Update { state, target, raw: String::new(), levels, text: text.to_owned(), reason });

@@ -373,6 +373,53 @@ if (mode === "stills") {
 	await evaluate("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); true");
 	await film(1500);
 	console.log("frames", index);
+} else if (mode === "read-video") {
+	const frames = join(output, "frames");
+	rmSync(frames, { recursive: true, force: true });
+	mkdirSync(frames, { recursive: true });
+	let index = 0;
+	await open(page + "?state=idle&nocaption" + language, 900, 260, 1);
+	await evaluate("document.body.classList.add('demo'); true");
+	const frame = async () => {
+		await evaluate("window.HaloIsland.advance(" + (1 / 30) + ")");
+		await shot(join(frames, String(index++).padStart(5, "0") + ".png"));
+	};
+	const read = (update) => evaluate("window.HaloIsland.readEvent(" + JSON.stringify(Object.assign({ text: "", seconds: 0, reason: null }, update)) + "); true");
+	const clickOn = async (selector) => {
+		const point = JSON.parse(await evaluate("(() => { const box = document.querySelector(" + JSON.stringify(selector) + ").getBoundingClientRect(); return JSON.stringify({ x: box.left + box.width / 2, y: box.top + box.height / 2 }); })()"));
+		await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: point.x, y: point.y });
+		for (let step = 0; step < 8; step++) {
+			await frame();
+		}
+		await send("Input.dispatchMouseEvent", { type: "mousePressed", x: point.x, y: point.y, button: "left", clickCount: 1 });
+		await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: point.x, y: point.y, button: "left", clickCount: 1 });
+	};
+	for (let step = 0; step < 12; step++) {
+		await frame();
+	}
+	await read({ state: "offer", seconds: 260 });
+	for (let step = 0; step < 40; step++) {
+		await frame();
+	}
+	await clickOn("[data-read-choice=summary]");
+	for (let step = 0; step < 12; step++) {
+		await frame();
+	}
+	await read({ state: "summarizing" });
+	for (let step = 0; step < 30; step++) {
+		await frame();
+	}
+	for (const sentence of ["Le test échouait parce que la migration 42 avait été supprimée.", "Je l'ai restaurée et ajouté un test sur la liste vide.", "La suite complète passe, la CI est verte."]) {
+		await read({ state: "reading", text: sentence, seconds: 20 });
+		for (let step = 0; step < 45; step++) {
+			await frame();
+		}
+	}
+	await read({ state: "done" });
+	for (let step = 0; step < 45; step++) {
+		await frame();
+	}
+	console.log("frames", index);
 } else if (mode === "calm") {
 	const frames = join(output, "frames");
 	rmSync(frames, { recursive: true, force: true });

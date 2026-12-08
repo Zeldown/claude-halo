@@ -10,6 +10,7 @@ mod mcp;
 mod locale;
 mod native;
 mod platform;
+mod read;
 mod remote;
 mod voice;
 mod plugins;

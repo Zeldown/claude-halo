@@ -10,6 +10,7 @@ pub enum NativeEvent {
 	Peek,
 	Launcher,
 	Dictate,
+	Read,
 }
 
 static SINK: OnceLock<Box<dyn Fn(NativeEvent) + Send + Sync>> = OnceLock::new();
@@ -49,6 +50,7 @@ mod imp {
 	const ANSWER_BASE: i32 = 0x4900;
 	const LAUNCHER_ID: i32 = 0x4842;
 	const DICTATE_ID: i32 = 0x4843;
+	const READ_ID: i32 = 0x4844;
 	const PBT_APMRESUMEAUTOMATIC: usize = 0x12;
 	const MONITORINFOF_PRIMARY: u32 = 1;
 
@@ -70,6 +72,7 @@ mod imp {
 			WM_HOTKEY if wparam == HOTKEY_ID as usize => emit(NativeEvent::Hotkey),
 			WM_HOTKEY if wparam == LAUNCHER_ID as usize => emit(NativeEvent::Launcher),
 			WM_HOTKEY if wparam == DICTATE_ID as usize => emit(NativeEvent::Dictate),
+			WM_HOTKEY if wparam == READ_ID as usize => emit(NativeEvent::Read),
 			WM_HOTKEY if (ANSWER_BASE..=ANSWER_BASE + 10).contains(&(wparam as i32)) => emit(NativeEvent::AnswerKey((wparam as i32 - ANSWER_BASE) as u8)),
 			WM_DISPLAYCHANGE | WM_DPICHANGED | WM_SETTINGCHANGE => emit(NativeEvent::DisplayChanged),
 			WM_POWERBROADCAST if wparam == PBT_APMRESUMEAUTOMATIC => emit(NativeEvent::Resumed),
@@ -260,6 +263,8 @@ mod imp {
 	pub fn set_dictation_hotkey(hwnd: *mut c_void) -> bool {
 		unsafe {
 			UnregisterHotKey(hwnd as HWND, DICTATE_ID);
+			UnregisterHotKey(hwnd as HWND, READ_ID);
+			RegisterHotKey(hwnd as HWND, READ_ID, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 0x4C);
 			RegisterHotKey(hwnd as HWND, DICTATE_ID, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 0x44) != 0
 		}
 	}

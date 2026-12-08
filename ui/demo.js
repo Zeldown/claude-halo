@@ -148,6 +148,9 @@
 		"voice-correcting": { payload: { snapshot: snapshot([WORKING]), surface: "island" }, voice: { state: "transcribing", target: "terminal", levels: [], text: "installe express avec p n p m dans le dossier web", reason: "correcting" }, caption: "demo.voice" },
 		"voice-copied": { payload: { snapshot: snapshot([WORKING]), surface: "island" }, voice: { state: "done", target: "terminal", levels: [], text: "Relance la migration de la base de données en production avec le script de sauvegarde", reason: "copied" }, caption: "demo.voice" },
 		"voice-confirm": { payload: { snapshot: snapshot([WORKING]), surface: "island" }, voice: { state: "confirm", target: "terminal", levels: [], raw: "installe express avec p n p m dans le dossier web", text: "Installe express avec pnpm dans le dossier web.", reason: null }, caption: "demo.voice" },
+		reading: { payload: { snapshot: snapshot([WORKING]), surface: "island" }, read: { state: "reading", text: "Le test échoue parce que la migration 42 a été supprimée par le dernier commit.", seconds: 40, reason: null }, caption: "demo.read" },
+		"read-offer": { payload: { snapshot: snapshot([WORKING]), surface: "island" }, read: { state: "offer", text: "", seconds: 260, reason: null }, caption: "demo.read" },
+		"read-missing": { payload: { snapshot: snapshot([WORKING]), surface: "island" }, read: { state: "unavailable", text: "", seconds: 0, reason: "voice" }, caption: "demo.read" },
 		"voice-missing": { payload: { snapshot: snapshot([]), surface: "hidden" }, voice: { state: "unavailable", levels: [], text: "", reason: "model" }, caption: "demo.voice" },
 		"remote-flow": { payload: { snapshot: snapshot([WORKING, Object.assign({}, ASKING, { urgency: "idle" })]), surface: "island" }, hover: true, caption: "demo.remote" },
 		"remote-confirm": { payload: { snapshot: snapshot([WORKING, Object.assign({}, ASKING, { urgency: "idle" })]), surface: "island" }, hover: true, remoteConfirm: "b", caption: "demo.remote" },
@@ -202,6 +205,9 @@
 		island.setRemoteHealth(state.remoteHealth || "recognised");
 		island.update(Object.assign({}, state.payload, { surface }));
 		(state.remote || []).forEach((update) => island.remoteEvent(update));
+		if (state.read) {
+			island.readEvent(state.read);
+		}
 		if (state.voice) {
 			island.voiceEvent(Object.assign({ reason: null }, state.voice));
 		}

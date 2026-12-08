@@ -160,3 +160,7 @@ body.demo.light #caption { color: rgba(0, 0, 0, 0.6); }
 .voice-confirm .mic { display: inline-flex; color: var(--text-tertiary); }
 .voice-confirm .diff .added { color: var(--accent); text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 3px; }
 .voice-confirm .diff .removed { color: var(--text-tertiary); text-decoration: line-through; }
+.pill.voice.reading { padding-right: 6px; }
+.pill.voice.reading .mic { color: var(--accent); }
+.read-stop { width: 28px; height: 28px; flex: none; }
+.alert .mic { display: inline-flex; color: var(--accent); }

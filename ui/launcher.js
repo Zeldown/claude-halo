@@ -1392,6 +1392,15 @@
 			tauri.event.listen("launcher://promote-offer", (event) => receiveOffer(event.payload));
 			tauri.event.listen("launcher://task-permissions", (event) => receivePermissions(event.payload));
 			tauri.event.listen("halo://voice", (event) => voiceUpdate(event.payload));
+			tauri.event.listen("launcher://read", () => {
+				const turn = conversation && [...conversation.turns].reverse().find((entry) => entry.role === "assistant" && entry.text);
+				if (turn) {
+					invoke("voice_read", { text: turn.text });
+					toast(t("bar.voice.reading"), "success");
+				} else {
+					toast(t("bar.voice.nothingToRead"), "error");
+				}
+			});
 			render();
 		} else {
 			tr = await loadTranslator([params.get("lang"), navigator.language]);

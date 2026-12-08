@@ -157,7 +157,8 @@
 		"askFollow": "Suivi seul : les options sont une liste, la réponse se fait au terminal",
 		"permissionFollow": "Suivi seul : la permission se règle dans le terminal",
 		"remote": "Remote Control par session : attente du repos, confirmation, repli sur la copie",
-		"voice": "Dictée : le micro, la forme d'onde et le texte en direct"
+		"voice": "Dictée : le micro, la forme d'onde et le texte en direct",
+		"read": "Lecture des réponses à la demande"
 	},
 	"cli": {
 		"usage": "usage : claude-halo setup [--dry-run] [--no-startup] | teardown [--dry-run] [--keep-data] | hook [--wait] | tap | install [--dry-run] [--exe <chemin>] [--settings <fichier>] [--answers] | uninstall [--dry-run] | replay <transcript> | collect | demo | pin | plugin install|update|enable|disable|remove|list",
@@ -476,7 +477,9 @@
 			"keep": "garder le texte dicté",
 			"skippedLimit": "Correction sautée : limite d’usage proche",
 			"skippedClaude": "Correction indisponible : Claude Code introuvable",
-			"skippedFailed": "Correction indisponible, le texte dicté est gardé"
+			"skippedFailed": "Correction indisponible, le texte dicté est gardé",
+			"reading": "Lecture de la réponse",
+			"nothingToRead": "Aucune réponse à lire"
 		}
 	},
 	"claudeCode": {
@@ -528,5 +531,23 @@
 		"sendRaw": "Envoyer le texte dicté",
 		"send": "Envoyer",
 		"kept": "Gardé dans l'invite"
+	},
+	"read": {
+		"stop": "Arrêter la lecture",
+		"summarizing": "Résumé en cours…",
+		"finished": "Lecture terminée",
+		"stopped": "Lecture arrêtée",
+		"noVoice": "Voix non installée : Réglages, Voix",
+		"nothing": "Aucune réponse à lire",
+		"noSummary": "Résumé indisponible",
+		"longTitle": "Réponse longue",
+		"minutes": {
+			"one": "environ {count} min",
+			"other": "environ {count} min"
+		},
+		"longQuestion": "Écouter un résumé de quelques phrases, ou toute la réponse ?",
+		"cancel": "Annuler",
+		"all": "Tout lire",
+		"summary": "Résumé"
 	}
 }

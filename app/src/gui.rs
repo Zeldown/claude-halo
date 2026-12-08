@@ -455,7 +455,7 @@ pub fn run(demo: bool) -> i32 {
 	shared.game_follow_only.store(locale::settings().game_follow_only, Ordering::SeqCst);
 	let result = tauri::Builder::default()
 		.manage(shared.clone())
-		.invoke_handler(tauri::generate_handler![ready, shape, focus_session, answer, keyboard, locale_info, set_language, settings_info, set_setting, open_repository, answer_keys, peek_zone, plugin_action, plugin_locales, crate::launcher::launcher_data, crate::launcher::launcher_close, crate::launcher::launcher_run, crate::launcher::claude_status, crate::launcher::claude_help, crate::ask::ask_start, crate::ask::ask_send, crate::ask::ask_stop, crate::ask::ask_promote, crate::ask::ask_promote_command, crate::ask::ask_task, crate::ask::ask_task_command, crate::ask::ask_task_terminal, crate::voice::voice_correct, crate::voice::voice_send, crate::remote::remote_set, crate::remote::remote_cancel, crate::remote::remote_health])
+		.invoke_handler(tauri::generate_handler![ready, shape, focus_session, answer, keyboard, locale_info, set_language, settings_info, set_setting, open_repository, answer_keys, peek_zone, plugin_action, plugin_locales, crate::launcher::launcher_data, crate::launcher::launcher_close, crate::launcher::launcher_run, crate::launcher::claude_status, crate::launcher::claude_help, crate::ask::ask_start, crate::ask::ask_send, crate::ask::ask_stop, crate::ask::ask_promote, crate::ask::ask_promote_command, crate::ask::ask_task, crate::ask::ask_task_command, crate::ask::ask_task_terminal, crate::voice::voice_correct, crate::voice::voice_send, crate::read::voice_read, crate::read::voice_read_choice, crate::read::voice_read_stop, crate::remote::remote_set, crate::remote::remote_cancel, crate::remote::remote_health])
 		.setup(move |app| {
 			let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(if demo { "index.html?live-demo".into() } else { "index.html".into() }))
 				.title("Claude Halo")
@@ -480,6 +480,7 @@ pub fn run(demo: bool) -> i32 {
 			crate::ask::setup(app);
 			crate::remote::setup(app);
 			crate::voice::setup(app);
+			crate::read::setup(app);
 			if let Some(handle) = hwnd(&window) {
 				crate::launcher::register_shortcut(app.handle(), handle);
 			}
@@ -492,6 +493,12 @@ pub fn run(demo: bool) -> i32 {
 				match event {
 					NativeEvent::Hotkey => {
 						let _ = handle.emit("halo://pin", ());
+					}
+					NativeEvent::Read => {
+						if !events.fullscreen.load(Ordering::SeqCst) {
+							let target = handle.clone();
+							std::thread::spawn(move || crate::read::pressed(&target));
+						}
 					}
 					NativeEvent::Dictate => {
 						if !events.fullscreen.load(Ordering::SeqCst) {

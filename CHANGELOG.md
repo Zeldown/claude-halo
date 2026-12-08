@@ -2,6 +2,17 @@
 
 What changes in each version of Claude Halo, for the people who use it. Versions follow [semantic versioning](https://semver.org); betas end with `-beta.N`.
 
+## 0.2.2 - 2026-12-08
+
+### Added
+
+- Plugin host.open & background host calls.
+
+### Fixed
+
+- Tooltips on cut plugin texts.
+- Bar row meta never shrinks to nothing.
+
 ## 0.2.1 - 2026-12-08
 
 ### Added

@@ -491,10 +491,10 @@ if (mode === "stills") {
 			await shot(join(frames, String(index++).padStart(5, "0") + ".png"));
 		}
 	};
-	const push = (expression) => evaluate("(() => { const payload = JSON.parse(JSON.stringify(window.HaloDemo.STATES." + expression + ".payload)); payload.snapshot.sessions[0].activeAgents += Math.floor(Math.random() * 3) + 1; window.HaloIsland.update(payload); return true; })()");
-	await push("compact");
+	const push = (expression, added) => evaluate("(() => { const payload = JSON.parse(JSON.stringify(window.HaloDemo.STATES." + expression + ".payload)); payload.snapshot.sessions[0].activeAgents += " + added + "; window.HaloIsland.update(payload); return true; })()");
+	await push("compact", 1);
 	await watch("calm", 7000);
-	await push("compact");
+	await push("compact", 2);
 	await watch("change", 7000);
 	await evaluate("window.HaloIsland.update(window.HaloDemo.STATES.permission.payload); true");
 	await watch("blocking", 7000);

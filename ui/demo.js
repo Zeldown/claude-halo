@@ -140,6 +140,11 @@
 		"settings-remote": { payload: { snapshot: snapshot([WORKING]), surface: "island" }, settings: true, remoteAuto: true, caption: "demo.settings" },
 		"settings-remote-broken": { payload: { snapshot: snapshot([WORKING]), surface: "island" }, settings: true, remoteAuto: true, remoteHealth: "prompt", caption: "demo.settings" },
 		remote: { payload: { snapshot: snapshot([Object.assign({}, WORKING, { remote: true }), Object.assign({}, ASKING, { urgency: "idle" }), REFACTO, DONE]), surface: "island" }, hover: true, remote: [{ sessionId: "b", enabled: true, state: "waiting", reason: null }, { sessionId: "c", enabled: true, state: "fallback", reason: "unrecognised" }, { sessionId: "d", enabled: true, state: "done", reason: null }], caption: "demo.remote" },
+		"voice-listening": { payload: { snapshot: snapshot([WORKING]), surface: "island" }, voice: { state: "listening", levels: [0.05, 0.1, 0.2, 0.42, 0.6, 0.35, 0.22, 0.5, 0.8, 0.66, 0.4, 0.3, 0.55, 0.7, 0.45, 0.25, 0.15, 0.3, 0.6, 0.9, 0.75, 0.5, 0.3, 0.2, 0.35, 0.5, 0.3, 0.12], text: "Ajoute un test pour le cas où la liste" }, caption: "demo.voice" },
+		"voice-start": { payload: { snapshot: snapshot([WORKING]), surface: "island" }, voice: { state: "listening", levels: [], text: "" }, caption: "demo.voice" },
+		"voice-transcribing": { payload: { snapshot: snapshot([WORKING]), surface: "island" }, voice: { state: "transcribing", levels: [0.05, 0.1, 0.2, 0.42, 0.6, 0.35, 0.22, 0.5, 0.8, 0.66, 0.4, 0.3, 0.55, 0.7, 0.45, 0.25, 0.15, 0.3, 0.6, 0.9, 0.75, 0.5, 0.3, 0.2, 0.35, 0.5, 0.3, 0.12], text: "Ajoute un test pour le cas où la liste est vide" }, caption: "demo.voice" },
+		"voice-done": { payload: { snapshot: snapshot([WORKING]), surface: "island" }, voice: { state: "done", levels: [], text: "Ajoute un test pour le cas où la liste est vide, puis lance la suite complète avec npm test et corrige ce qui casse" }, caption: "demo.voice" },
+		"voice-missing": { payload: { snapshot: snapshot([]), surface: "hidden" }, voice: { state: "unavailable", levels: [], text: "", reason: "model" }, caption: "demo.voice" },
 		"remote-flow": { payload: { snapshot: snapshot([WORKING, Object.assign({}, ASKING, { urgency: "idle" })]), surface: "island" }, hover: true, caption: "demo.remote" },
 		"remote-confirm": { payload: { snapshot: snapshot([WORKING, Object.assign({}, ASKING, { urgency: "idle" })]), surface: "island" }, hover: true, remoteConfirm: "b", caption: "demo.remote" },
 		"claude-missing": { payload: { snapshot: snapshot([IDLE]), surface: "island" }, caption: "demo.mini" },
@@ -193,6 +198,9 @@
 		island.setRemoteHealth(state.remoteHealth || "recognised");
 		island.update(Object.assign({}, state.payload, { surface }));
 		(state.remote || []).forEach((update) => island.remoteEvent(update));
+		if (state.voice) {
+			island.voiceEvent(Object.assign({ reason: null }, state.voice));
+		}
 		if (state.remoteConfirm) {
 			island.askRemote(state.remoteConfirm);
 		}

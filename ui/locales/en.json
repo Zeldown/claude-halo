@@ -156,7 +156,8 @@
 		"mini": "Nothing new: the compact view shrinks to its indicator",
 		"askFollow": "Follow only: the options are a list, answer in the terminal",
 		"permissionFollow": "Follow only: the permission is answered in the terminal",
-		"remote": "Remote Control per session: waiting for idle, proof, fallback to copying"
+		"remote": "Remote Control per session: waiting for idle, proof, fallback to copying",
+		"voice": "Dictation: microphone, waveform and live text"
 	},
 	"cli": {
 		"usage": "usage: claude-halo setup [--dry-run] [--no-startup] | teardown [--dry-run] [--keep-data] | hook [--wait] | tap | install [--dry-run] [--exe <path>] [--settings <file>] [--answers] | uninstall [--dry-run] | replay <transcript> | collect | demo | pin | plugin install|update|enable|disable|remove|list",
@@ -494,5 +495,13 @@
 			"busy": "Session never idle: command copied, paste it in the session.",
 			"ended": "The session has ended."
 		}
+	},
+	"voice": {
+		"listening": "Listening…",
+		"transcribing": "Transcribing…",
+		"silence": "Nothing heard",
+		"noModel": "Voice model not installed: Settings, Voice",
+		"noMicrophone": "No microphone available",
+		"noEngine": "Voice engine unavailable"
 	}
 }

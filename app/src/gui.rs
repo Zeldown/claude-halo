@@ -78,6 +78,11 @@ pub(crate) fn set_webview_active(window: &WebviewWindow, active: bool) {
 #[cfg(not(windows))]
 pub(crate) fn set_webview_active(_window: &WebviewWindow, _active: bool) {}
 
+pub(crate) fn wake_island(app: &AppHandle) {
+	let shared = app.state::<Arc<Shared>>();
+	wake_webview(app, &shared);
+}
+
 fn wake_webview(app: &AppHandle, shared: &Shared) {
 	if shared.suspended.swap(false, Ordering::SeqCst) {
 		if let Some(window) = app.get_webview_window(LABEL) {
@@ -474,6 +479,7 @@ pub fn run(demo: bool) -> i32 {
 			crate::launcher::setup(app);
 			crate::ask::setup(app);
 			crate::remote::setup(app);
+			crate::voice::setup(app);
 			if let Some(handle) = hwnd(&window) {
 				crate::launcher::register_shortcut(app.handle(), handle);
 			}
@@ -486,6 +492,12 @@ pub fn run(demo: bool) -> i32 {
 				match event {
 					NativeEvent::Hotkey => {
 						let _ = handle.emit("halo://pin", ());
+					}
+					NativeEvent::Dictate => {
+						if !events.fullscreen.load(Ordering::SeqCst) {
+							let target = handle.clone();
+							std::thread::spawn(move || crate::voice::pressed(&target));
+						}
 					}
 					NativeEvent::Launcher => {
 						let target = handle.clone();

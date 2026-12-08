@@ -45,7 +45,7 @@
 	const bubbleShow = new Spring(0, 0.38, 0.78);
 	const springs = [width, height, radius, presence, bubbleShow];
 
-	const ui = { surface: "hidden", hover: false, pinned: false, dismissed: [], dismissedAlerts: [], dismissedItems: [], selections: {}, remote: {}, remoteConfirm: null, remoteHealth: "unchecked" };
+	const ui = { surface: "hidden", hover: false, pinned: false, dismissed: [], dismissedAlerts: [], dismissedItems: [], selections: {}, voice: null, remote: {}, remoteConfirm: null, remoteHealth: "unchecked" };
 	let snapshot = null;
 	let mode = { name: "hidden" };
 	let currentKey = "hidden";
@@ -90,6 +90,7 @@
 		plan: (small) => "<svg class=\"icon" + (small ? " small" : "") + "\" viewBox=\"0 0 16 16\"><rect x=\"3\" y=\"2.75\" width=\"10\" height=\"11\" rx=\"2\" fill=\"none\" stroke=\"#F2B84B\" stroke-width=\"1.5\"/><path d=\"M5.75 6.5 H10.25 M5.75 9.5 H9\" stroke=\"#F2B84B\" stroke-width=\"1.5\" stroke-linecap=\"round\"/></svg>",
 		warn: (small) => "<svg class=\"icon" + (small ? " small" : "") + "\" viewBox=\"0 0 16 16\"><path d=\"M8 2 L14.5 13.5 H1.5 Z\" fill=\"none\" stroke=\"#EB5757\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/><path d=\"M8 6.4 V9.4\" stroke=\"#EB5757\" stroke-width=\"1.5\" stroke-linecap=\"round\"/><circle cx=\"8\" cy=\"11.5\" r=\"0.9\" fill=\"#EB5757\"/></svg>",
 		remote: () => "<svg class=\"icon\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"4.75\" y=\"1.75\" width=\"6.5\" height=\"12.5\" rx=\"1.6\"/><path d=\"M7.1 11.9 H8.9\"/></svg>",
+		mic: (live) => "<svg class=\"icon" + (live ? " live" : "") + "\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"5.75\" y=\"1.75\" width=\"4.5\" height=\"8\" rx=\"2.25\"" + (live ? " fill=\"currentColor\"" : "") + "/><path d=\"M3.5 7.5 C3.5 10 5.5 12 8 12 C10.5 12 12.5 10 12.5 7.5 M8 12 V14.25\"/></svg>",
 		pin: () => "<svg class=\"icon\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M10.2 2.2 L13.8 5.8 L12.6 6.6 L10.4 8.8 L10.6 11.4 L9.6 12.4 L3.6 6.4 L4.6 5.4 L7.2 5.6 L9.4 3.4 Z\"/><path d=\"M6.6 9.4 L2.6 13.4\"/></svg>",
 		gear: () => "<svg class=\"icon\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"8\" cy=\"8\" r=\"2.1\"/><path d=\"M8 1.8 V3.4 M8 12.6 V14.2 M1.8 8 H3.4 M12.6 8 H14.2 M3.6 3.6 L4.75 4.75 M11.25 11.25 L12.4 12.4 M3.6 12.4 L4.75 11.25 M11.25 4.75 L12.4 3.6\"/><circle cx=\"8\" cy=\"8\" r=\"4.6\"/></svg>",
 		back: () => "<svg class=\"icon\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M10 3.5 L5.5 8 L10 12.5\"/></svg>",
@@ -332,6 +333,73 @@
 		const status = t(states[claude.state] || "claudeCode.ready", { version: version || "" });
 		const control = "<span class=\"meta\" style=\"color: var(--" + (claude.state === "ready" ? "text" : "amber") + ");\">" + escape(status) + "</span>" + (actions[claude.state] ? "<button class=\"link\" data-action=\"claudeHelp\">" + escape(t(actions[claude.state])) + "</button>" : "");
 		return property(t("preferences.claude"), control);
+	}
+
+	function voiceActive() {
+		const voice = ui.voice;
+		if (!voice) {
+			return false;
+		}
+		return voice.state === "listening" || voice.state === "transcribing" || nowMs() - voice.at < 5000;
+	}
+
+	function voiceText(voice) {
+		if (voice.state === "unavailable") {
+			return t({ model: "voice.noModel", microphone: "voice.noMicrophone" }[voice.reason] || "voice.noEngine");
+		}
+		if (voice.state === "done" && !voice.text) {
+			return t("voice.silence");
+		}
+		return voice.text || t(voice.state === "transcribing" ? "voice.transcribing" : "voice.listening");
+	}
+
+	function renderVoice() {
+		const voice = ui.voice;
+		const live = voice.state === "listening";
+		const bars = (voice.levels && voice.levels.length ? voice.levels : new Array(28).fill(0)).map((level) => "<i style=\"transform: scaleY(" + Math.max(0.12, level).toFixed(3) + ");\"></i>").join("");
+		const tone = voice.state === "unavailable" ? " warn" : voice.state === "done" ? " done" : voice.text ? "" : " dim";
+		const text = voiceText(voice);
+		return "<div class=\"row pill voice " + voice.state + "\"><span class=\"mic\">" + ICONS.mic(live) + "</span>" + (voice.state === "done" || voice.state === "unavailable" ? "" : "<span class=\"wave\" aria-hidden=\"true\">" + bars + "</span>") + "<span class=\"voice-text grow" + tone + "\" title=\"" + escape(text) + "\">" + escape(text) + "</span></div>";
+	}
+
+	function fitTail(element) {
+		if (!element || ui.voice.state === "done" || ui.voice.state === "unavailable") {
+			return;
+		}
+		const words = element.textContent.split(" ");
+		while (words.length > 1 && element.scrollWidth > element.clientWidth) {
+			words.shift();
+			element.textContent = "…" + words.join(" ");
+		}
+	}
+
+	function voiceEvent(update) {
+		const previous = ui.voice;
+		ui.voice = Object.assign({}, update, { at: nowMs() });
+		const layer = layers.find((entry) => entry.opacity.target === 1);
+		if (previous && previous.state === update.state && mode.name === "voice" && layer) {
+			const bars = layer.element.querySelectorAll(".wave i");
+			(update.levels || []).forEach((level, index) => {
+				if (bars[index]) {
+					bars[index].style.transform = "scaleY(" + Math.max(0.12, level).toFixed(3) + ")";
+				}
+			});
+			const text = layer.element.querySelector(".voice-text");
+			if (text) {
+				const value = voiceText(ui.voice);
+				text.textContent = value;
+				text.title = value;
+				text.classList.toggle("dim", !update.text);
+				fitTail(text);
+			}
+			return;
+		}
+		refresh();
+		const shown = layers.find((entry) => entry.opacity.target === 1);
+		fitTail(shown && shown.element.querySelector(".voice-text"));
+		if (update.state === "done" || update.state === "unavailable") {
+			setTimeout(refresh, 5100);
+		}
 	}
 
 	function renderMini(current) {
@@ -948,7 +1016,7 @@
 		return html + "</div></div>";
 	}
 
-	const RENDERERS = { compact: renderCompact, multi: renderMulti, done: renderDone, expanded: renderExpanded, permission: renderPermission, ask: renderAsk, notice: renderNotice, problem: renderProblem, game: renderGame, pluginAlert: renderPluginAlert, pluginNotice: renderPluginNotice, settings: renderSettings, mini: renderMini, gamePrompt: renderGamePrompt, claude: renderClaude };
+	const RENDERERS = { compact: renderCompact, multi: renderMulti, done: renderDone, expanded: renderExpanded, permission: renderPermission, ask: renderAsk, notice: renderNotice, problem: renderProblem, game: renderGame, pluginAlert: renderPluginAlert, pluginNotice: renderPluginNotice, settings: renderSettings, voice: renderVoice, mini: renderMini, gamePrompt: renderGamePrompt, claude: renderClaude };
 
 	function createLayer(current) {
 		const element = document.createElement("div");
@@ -1341,6 +1409,9 @@
 	}
 
 	function derive() {
+		if (voiceActive() && ui.surface !== "gameAlert") {
+			return { name: "voice" };
+		}
 		if (ui.settings && snapshot && ui.surface === "island") {
 			return { name: "settings" };
 		}
@@ -1645,6 +1716,7 @@
 	window.HaloIsland = {
 		update,
 		remoteEvent,
+		voiceEvent,
 		askRemote(sessionId) {
 			ui.remoteConfirm = sessionId;
 			refresh();
@@ -1745,6 +1817,7 @@
 			});
 			tauri.event.listen("halo://open-settings", () => window.HaloIsland.openSettings(true));
 			tauri.event.listen("halo://remote", (event) => remoteEvent(event.payload));
+			tauri.event.listen("halo://voice", (event) => voiceEvent(event.payload));
 			tauri.event.listen("halo://remote-health", (event) => {
 				ui.remoteHealth = event.payload;
 				refresh();

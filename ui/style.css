@@ -145,3 +145,12 @@ body.demo.light #caption { color: rgba(0, 0, 0, 0.6); }
 .remote-note.green { color: var(--green); }
 .remote-note.amber { color: var(--amber); }
 .bar i { transform-origin: left center; }
+.pill.voice { padding: 0 16px 0 12px; gap: 10px; }
+.pill.voice .mic { display: inline-flex; color: var(--text-tertiary); flex: none; }
+.pill.voice.listening .mic { color: var(--red); }
+.pill.voice .wave { display: inline-flex; align-items: center; gap: 2px; height: 20px; flex: none; }
+.pill.voice .wave i { display: block; width: 2px; height: 20px; border-radius: 1px; background: var(--text); transform-origin: center; transition: transform 80ms linear; }
+.pill.voice.transcribing .wave i { background: var(--text-tertiary); }
+.voice-text { font-size: 13px; font-weight: 500; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.voice-text.dim { color: var(--text-tertiary); }
+.voice-text.warn { color: var(--amber); }

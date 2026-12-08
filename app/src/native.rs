@@ -9,6 +9,7 @@ pub enum NativeEvent {
 	AnswerKey(u8),
 	Peek,
 	Launcher,
+	Dictate,
 }
 
 static SINK: OnceLock<Box<dyn Fn(NativeEvent) + Send + Sync>> = OnceLock::new();
@@ -47,6 +48,7 @@ mod imp {
 	const HOTKEY_ID: i32 = 0x4841;
 	const ANSWER_BASE: i32 = 0x4900;
 	const LAUNCHER_ID: i32 = 0x4842;
+	const DICTATE_ID: i32 = 0x4843;
 	const PBT_APMRESUMEAUTOMATIC: usize = 0x12;
 	const MONITORINFOF_PRIMARY: u32 = 1;
 
@@ -67,6 +69,7 @@ mod imp {
 		match message {
 			WM_HOTKEY if wparam == HOTKEY_ID as usize => emit(NativeEvent::Hotkey),
 			WM_HOTKEY if wparam == LAUNCHER_ID as usize => emit(NativeEvent::Launcher),
+			WM_HOTKEY if wparam == DICTATE_ID as usize => emit(NativeEvent::Dictate),
 			WM_HOTKEY if (ANSWER_BASE..=ANSWER_BASE + 10).contains(&(wparam as i32)) => emit(NativeEvent::AnswerKey((wparam as i32 - ANSWER_BASE) as u8)),
 			WM_DISPLAYCHANGE | WM_DPICHANGED | WM_SETTINGCHANGE => emit(NativeEvent::DisplayChanged),
 			WM_POWERBROADCAST if wparam == PBT_APMRESUMEAUTOMATIC => emit(NativeEvent::Resumed),
@@ -252,6 +255,18 @@ mod imp {
 			UnregisterHotKey(hwnd as HWND, LAUNCHER_ID);
 			RegisterHotKey(hwnd as HWND, LAUNCHER_ID, modifiers | MOD_NOREPEAT, key) != 0
 		}
+	}
+
+	pub fn set_dictation_hotkey(hwnd: *mut c_void) -> bool {
+		unsafe {
+			UnregisterHotKey(hwnd as HWND, DICTATE_ID);
+			RegisterHotKey(hwnd as HWND, DICTATE_ID, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 0x44) != 0
+		}
+	}
+
+	pub fn dictation_key_down() -> bool {
+		use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+		unsafe { GetAsyncKeyState(0x44) as u16 & 0x8000 != 0 }
 	}
 
 	pub fn foreground_window() -> *mut c_void {
@@ -548,6 +563,14 @@ mod imp {
 		std::ptr::null_mut()
 	}
 
+	pub fn set_dictation_hotkey(_hwnd: *mut c_void) -> bool {
+		false
+	}
+
+	pub fn dictation_key_down() -> bool {
+		false
+	}
+
 	pub fn center_of(_window: *mut c_void) -> Option<(i32, i32)> {
 		None
 	}
@@ -573,7 +596,7 @@ mod imp {
 	}
 }
 
-pub use imp::{activate, center_of, chime, clear_peek, foreground_window, set_launcher_hotkey, focus_named, focus_process, fullscreen_on_primary, process_name, set_clipboard, open_url, parse_modifiers, parse_shortcut, prepare, set_answer_keys, set_hotkey, set_peek, set_keyboard, set_region, show, single_instance};
+pub use imp::{activate, center_of, chime, clear_peek, dictation_key_down, set_dictation_hotkey, foreground_window, set_launcher_hotkey, focus_named, focus_process, fullscreen_on_primary, process_name, set_clipboard, open_url, parse_modifiers, parse_shortcut, prepare, set_answer_keys, set_hotkey, set_peek, set_keyboard, set_region, show, single_instance};
 
 pub fn listen(sink: impl Fn(NativeEvent) + Send + Sync + 'static) {
 	let _ = SINK.set(Box::new(sink));

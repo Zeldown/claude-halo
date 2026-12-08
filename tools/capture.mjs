@@ -251,6 +251,38 @@ if (mode === "stills") {
 	await evaluate("(() => { const payload = JSON.parse(JSON.stringify(window.HaloDemo.STATES['remote-flow'].payload)); payload.snapshot.sessions[1].remote = true; window.HaloIsland.update(payload); return true; })()");
 	await film(1600);
 	console.log("frames", index);
+} else if (mode === "voice-video") {
+	const frames = join(output, "frames");
+	rmSync(frames, { recursive: true, force: true });
+	mkdirSync(frames, { recursive: true });
+	let index = 0;
+	const words = "Ajoute un test pour le cas où la liste est vide puis lance la suite".split(" ");
+	await open(page + "?state=idle&nocaption" + language, 900, 200, 1);
+	await evaluate("document.body.classList.add('demo'); true");
+	const frame = async () => {
+		await evaluate("window.HaloIsland.advance(" + (1 / 30) + ")");
+		await shot(join(frames, String(index++).padStart(5, "0") + ".png"));
+	};
+	for (let step = 0; step < 15; step++) {
+		await frame();
+	}
+	const levels = [];
+	for (let step = 0; step < 150; step++) {
+		levels.push(Math.max(0.05, Math.abs(Math.sin(step / 3) * Math.sin(step / 11)) * (step < 8 ? step / 8 : 1)));
+		const shown = levels.slice(-28);
+		const text = words.slice(0, Math.floor(step / 10)).join(" ");
+		await evaluate("window.HaloIsland.voiceEvent(" + JSON.stringify({ state: "listening", levels: new Array(28 - shown.length).fill(0).concat(shown), text, reason: null }) + "); true");
+		await frame();
+	}
+	await evaluate("window.HaloIsland.voiceEvent(" + JSON.stringify({ state: "transcribing", levels: levels.slice(-28), text: words.join(" "), reason: null }) + "); true");
+	for (let step = 0; step < 20; step++) {
+		await frame();
+	}
+	await evaluate("window.HaloIsland.voiceEvent(" + JSON.stringify({ state: "done", levels: [], text: "Ajoute un test pour le cas où la liste est vide, puis lance la suite.", reason: null }) + "); true");
+	for (let step = 0; step < 75; step++) {
+		await frame();
+	}
+	console.log("frames", index);
 } else if (mode === "calm") {
 	const frames = join(output, "frames");
 	rmSync(frames, { recursive: true, force: true });

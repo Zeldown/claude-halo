@@ -118,6 +118,7 @@ pub fn create_window(app: &AppHandle) -> tauri::Result<()> {
 }
 
 pub fn register_shortcut(app: &AppHandle, island: *mut c_void) {
+	native::set_dictation_hotkey(island);
 	let launcher = app.state::<Arc<Launcher>>();
 	let wanted = locale::settings().launcher_shortcut().to_owned();
 	let effective = if native::set_launcher_hotkey(island, &wanted) {

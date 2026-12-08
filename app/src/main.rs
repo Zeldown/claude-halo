@@ -11,6 +11,7 @@ mod locale;
 mod native;
 mod platform;
 mod remote;
+mod voice;
 mod plugins;
 mod sandbox;
 mod terminals;

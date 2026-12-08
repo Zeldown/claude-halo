@@ -156,7 +156,8 @@
 		"mini": "Rien de nouveau : le compact se rétracte en indicateur",
 		"askFollow": "Suivi seul : les options sont une liste, la réponse se fait au terminal",
 		"permissionFollow": "Suivi seul : la permission se règle dans le terminal",
-		"remote": "Remote Control par session : attente du repos, confirmation, repli sur la copie"
+		"remote": "Remote Control par session : attente du repos, confirmation, repli sur la copie",
+		"voice": "Dictée : le micro, la forme d'onde et le texte en direct"
 	},
 	"cli": {
 		"usage": "usage : claude-halo setup [--dry-run] [--no-startup] | teardown [--dry-run] [--keep-data] | hook [--wait] | tap | install [--dry-run] [--exe <chemin>] [--settings <fichier>] [--answers] | uninstall [--dry-run] | replay <transcript> | collect | demo | pin | plugin install|update|enable|disable|remove|list",
@@ -494,5 +495,13 @@
 			"busy": "Session jamais au repos : commande copiée, colle-la dans la session.",
 			"ended": "La session est terminée."
 		}
+	},
+	"voice": {
+		"listening": "Je t'écoute…",
+		"transcribing": "Transcription…",
+		"silence": "Rien entendu",
+		"noModel": "Modèle vocal non installé : Réglages, Voix",
+		"noMicrophone": "Aucun micro disponible",
+		"noEngine": "Moteur vocal indisponible"
 	}
 }

@@ -638,7 +638,7 @@ mod tests {
 	fn the_engine_transcribes_the_model_sample() {
 		let model = model_folder("parakeet-v3").expect("model installed");
 		let bytes = std::fs::read(model.join("test_wavs").join("en.wav")).unwrap();
-		let samples: Vec<f32> = bytes[44..].chunks_exact(2).map(|pair| i16::from_le_bytes([pair[0], pair[1]]) as f32 / 32768.0).collect();
+		let samples: Vec<f32> = bytes[44..].as_chunks::<2>().0.iter().map(|pair| i16::from_le_bytes(*pair) as f32 / 32768.0).collect();
 		let voice = Voice::default();
 		*voice.engine.lock().unwrap() = Engine::start(&model);
 		let text = transcribe(&voice, &samples, 16_000).unwrap();

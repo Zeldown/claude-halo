@@ -213,7 +213,7 @@ pub fn wsl_installs() -> Vec<locale::WslInstall> {
 	let Some(listing) = wsl_command(&["-l", "-q"]) else {
 		return Vec::new();
 	};
-	let units: Vec<u16> = listing.chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect();
+	let units: Vec<u16> = listing.as_chunks::<2>().0.iter().map(|pair| u16::from_le_bytes(*pair)).collect();
 	let mut installs = Vec::new();
 	for distro in String::from_utf16_lossy(&units).lines().map(|line| line.trim().trim_matches('\0')).filter(|line| !line.is_empty() && !line.starts_with("docker-desktop")) {
 		let Some(home) = wsl_command(&["-d", distro, "--", "sh", "-c", "printf %s \"$HOME\""]).map(|bytes| String::from_utf8_lossy(&bytes).trim().to_owned()) else {

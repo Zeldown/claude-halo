@@ -112,7 +112,7 @@ input:focus-visible { box-shadow: none; }
 .row .rtitle:has(+ .rsub) { flex: 0 0 auto; max-width: 60%; }
 .row .rsub { font-size: 13px; font-weight: 450; color: var(--text-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 100 auto; min-width: 0; }
 .row .rspace { flex: 1 1 0; min-width: 8px; }
-.row .racc { display: flex; align-items: center; gap: 10px; flex: 0 1 auto; min-width: 0; max-width: 46%; justify-content: flex-end; }
+.row .racc { display: flex; align-items: center; gap: 10px; flex: none; min-width: 0; max-width: 46%; justify-content: flex-end; }
 .row .meta { font-size: 12px; font-weight: 500; color: var(--text-tertiary); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .row .status { font-size: 12px; font-weight: 560; white-space: nowrap; flex: none; }
 .row mark { background: none; color: var(--text); font-weight: 650; }

@@ -12,6 +12,8 @@ What changes in each version of Claude Halo, for the people who use it. Versions
 - An icon in the notification area to open the bar, pause notifications, reach plugins, settings and updates, or quit.
 - You can choose which claude command Halo uses.
 - Plugins can add commands and results to the launch bar. Their views show tables, lists, forms and logs right in the bar. A command or action that changes something always asks for your confirmation first.
+- Paste a screenshot with Ctrl+V, or copy or drop image files on the launch bar, to show Claude what you mean. PNG, JPEG, GIF and WebP up to 5 MB each; the images stay in the conversation when you open it as a session or take a task over in the terminal.
+- Plugins can give Claude new tools for the questions and tasks Halo starts; a tool that changes something always waits for your approval in Halo. Plugins are signed, install from registries, and update on their own unless they ask for more permissions.
 
 ### Improved
 

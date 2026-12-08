@@ -302,7 +302,7 @@ fn limits(model: &mut Model, at: i64, five_hour: f64, seven_day: f64) {
 }
 
 #[test]
-fn usage_alerts_start_at_eighty_then_ninety_five_percent() {
+fn usage_alerts_come_back_only_at_eighty_ninety_and_ninety_five_percent() {
 	let mut model = Model::new();
 	started(&mut model, "s");
 	limits(&mut model, 20, 79.0, 10.0);
@@ -311,6 +311,10 @@ fn usage_alerts_start_at_eighty_then_ninety_five_percent() {
 	let alert = snapshot(&model, 50).alerts.remove(0);
 	assert_eq!((alert.kind, alert.threshold, alert.window), (ProblemKind::QuotaHigh, Some(80), Some(Window::FiveHour)));
 	assert_eq!(alert.at, 1_800_000_000_000);
+	limits(&mut model, 50, 89.9, 10.0);
+	assert_eq!(snapshot(&model, 55).alerts[0].threshold, Some(80));
+	limits(&mut model, 56, 92.0, 10.0);
+	assert_eq!(snapshot(&model, 57).alerts[0].threshold, Some(90));
 	limits(&mut model, 60, 82.0, 96.5);
 	let alert = snapshot(&model, 70).alerts.remove(0);
 	assert_eq!((alert.threshold, alert.window), (Some(95), Some(Window::SevenDay)));

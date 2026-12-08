@@ -2,7 +2,7 @@ use serde::Serialize;
 
 use crate::model::{Account, Activity, Agent, Blocking, Limit, Model, Problem, ProblemKind, Session, Urgency};
 use crate::plugin::PluginItem;
-use crate::usage::{Window, ZonedTime, NOTICE_PERCENT, WARNING_PERCENT};
+use crate::usage::{Window, ZonedTime, NOTICE_PERCENT, THRESHOLDS};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -246,13 +246,7 @@ pub fn snapshot(model: &Model, now: i64) -> Snapshot {
 		if alerts.iter().any(|alert| alert.kind == ProblemKind::RateLimit) {
 			continue;
 		}
-		let threshold = if limit.percent >= 100.0 {
-			100
-		} else if limit.percent >= WARNING_PERCENT {
-			WARNING_PERCENT as u32
-		} else {
-			NOTICE_PERCENT as u32
-		};
+		let threshold = if limit.percent >= 100.0 { 100 } else { THRESHOLDS.into_iter().filter(|threshold| limit.percent >= f64::from(*threshold)).max().unwrap_or(THRESHOLDS[0]) };
 		let kind = if threshold == 100 { ProblemKind::RateLimit } else { ProblemKind::QuotaHigh };
 		alerts.push(Alert {
 			kind,

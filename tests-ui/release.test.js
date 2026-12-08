@@ -133,6 +133,17 @@ test("each channel feed points to its newest published release", async () => {
 		assert.ok(fs.readFileSync(path.join(output, "fr", "linux", "index.html"), "utf8").includes("Raccourcis personnalisés"));
 		assert.ok(!fs.existsSync(path.join(output, "assets", "mac.html")) && !fs.existsSync(path.join(output, "assets", "linux.html")));
 		assert.ok(fs.existsSync(path.join(output, "assets", "site.css")) && fs.existsSync(path.join(output, "assets", "InterVariable.ttf")));
+		assert.ok(english.includes("<title>Claude Halo · Dynamic Island &amp; launcher for Claude Code</title>") && english.includes("og:image\" content=\"https://zeldown.github.io/claude-halo/assets/social.png\""));
+		const data = JSON.parse(/<script type="application\/ld\+json">(.*?)<\/script>/.exec(french)[1]);
+		assert.strictEqual(data.softwareVersion, "0.1.1");
+		assert.strictEqual(data.url, "https://zeldown.github.io/claude-halo/fr/");
+		for (const name of ["social.png", "en/hero.webp", "fr/hero.webp", "en/sessions.png", "fr/plugins.png"]) {
+			assert.ok(fs.existsSync(path.join(output, "assets", name)), name);
+		}
+		assert.ok(english.includes("src=\"assets/en/sessions.png\"") && french.includes("src=\"../assets/fr/sessions.png\""));
+		assert.ok(fs.readFileSync(path.join(output, "robots.txt"), "utf8").includes("Sitemap: https://zeldown.github.io/claude-halo/sitemap.xml"));
+		const sitemap = fs.readFileSync(path.join(output, "sitemap.xml"), "utf8");
+		assert.ok(sitemap.includes("<loc>https://zeldown.github.io/claude-halo/fr/linux/</loc>") && sitemap.includes("hreflang=\"fr\" href=\"https://zeldown.github.io/claude-halo/fr/mac/\""));
 	} finally {
 		fs.rmSync(output, { recursive: true, force: true });
 	}

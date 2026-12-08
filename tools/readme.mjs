@@ -10,7 +10,7 @@ const ffmpeg = process.env.FFMPEG || "ffmpeg";
 const chromePath = process.env.CHROME || "C:/Program Files/Google/Chrome/Application/chrome.exe";
 const profile = join(tmpdir(), "claude-halo-readme-" + process.pid);
 const port = 9300 + (process.pid % 500);
-const chrome = spawn(chromePath, ["--headless=new", "--remote-debugging-port=" + port, "--user-data-dir=" + profile, "--hide-scrollbars", "--no-first-run", "--no-default-browser-check", "--allow-file-access-from-files", "about:blank"], { windowsHide: true, stdio: "ignore" });
+const chrome = spawn(chromePath, ["--headless=new", "--remote-debugging-port=" + port, "--user-data-dir=" + profile, "--hide-scrollbars", "--disable-lcd-text", "--no-first-run", "--no-default-browser-check", "--allow-file-access-from-files", "about:blank"], { windowsHide: true, stdio: "ignore" });
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 let target;
@@ -167,6 +167,18 @@ async function button(language, os, file) {
 	writeFileSync(file, Buffer.from(result.result.data, "base64"));
 }
 
+async function social(file) {
+	const font = pathToFileURL(join(root, "ui", "fonts", "InterVariable.ttf")).href;
+	const icon = pathToFileURL(join(root, "app", "icons", "icon.png")).href;
+	const picture = pathToFileURL(join(output, "en", "permission.png")).href;
+	const html = "<!doctype html><meta charset=utf-8><style>@font-face { font-family: Inter; src: url('" + font + "'); } html, body { margin: 0; width: 1280px; height: 640px; overflow: hidden; background: #0B0B0D; font-family: Inter, sans-serif; color: #EDEEF0; } header { position: absolute; left: 0; right: 0; top: 64px; display: flex; flex-direction: column; align-items: center; } .name { display: flex; align-items: center; gap: 20px; font-size: 64px; line-height: 72px; font-weight: 680; letter-spacing: -0.02em; } .name img { width: 72px; height: 72px; border-radius: 18px; } .tagline { margin-top: 16px; font-size: 30px; line-height: 40px; font-weight: 500; color: #A3A8B3; } .picture { position: absolute; left: 160px; top: 272px; width: 960px; border-radius: 16px; }</style><header><div class=name><img src='" + icon + "'>Claude Halo</div><div class=tagline>Dynamic Island &amp; launch bar for Claude Code</div></header><img class=picture src='" + picture + "'><script>window.__ready = true;</script>";
+	const temp = join(profile, "social.html");
+	writeFileSync(temp, html);
+	await open(pathToFileURL(temp).href, 1280, 640, 1);
+	await sleep(300);
+	await shot(file);
+}
+
 await send("Page.enable");
 await send("Runtime.enable");
 for (const language of ["en", "fr"]) {
@@ -185,6 +197,7 @@ for (const language of ["en", "fr"]) {
 	await heroVideo(language, join(folder, "hero.webp"));
 	console.log("[Claude Halo] README visuals written for " + language);
 }
+await social(join(output, "social.png"));
 socket.close();
 chrome.kill();
 await sleep(300);

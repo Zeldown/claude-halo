@@ -2,6 +2,20 @@
 
 What changes in each version of Claude Halo, for the people who use it. Versions follow [semantic versioning](https://semver.org); betas end with `-beta.N`.
 
+## 0.2.1 - 2026-12-08
+
+### Added
+
+- Product page with features, SEO tags & sitemap.
+- Settings window, typed settings & tray icon.
+- Plugin commands & sources in the bar.
+- User-facing README with generated visuals.
+
+### Fixed
+
+- Appindicator dependency for the Linux tray icon.
+- Release notes point Mac users to the help page.
+
 ## 0.2.0 - 2026-12-08
 
 ### Added

@@ -10,7 +10,7 @@
 	<link rel="alternate" hreflang="fr" href="{alternateFr}">
 	<link rel="icon" type="image/png" href="{root}assets/icon.png">
 	<link rel="stylesheet" href="{root}assets/site.css">
-	<script>if (/Macintosh|Mac OS X/.test(navigator.userAgent)) document.documentElement.classList.add("on-mac");</script>
+	<script>if (/Macintosh|Mac OS X/.test(navigator.userAgent)) document.documentElement.classList.add("on-mac"); else if (/Linux|X11/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent)) document.documentElement.classList.add("on-linux");</script>
 </head>
 <body>
 	<main>
@@ -33,6 +33,14 @@
 				</a>
 				<p class="meta">{detailsMac}<br>{metaMac}</p>
 			</div>
+			<div class="choice linux">
+				<a class="download" href="{downloadLinuxUrl}">
+					<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 2v8m0 0L4.5 6.5M8 10l3.5-3.5M3 13h10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+					<span>{downloadLinux}</span>
+				</a>
+				<p class="meta">{detailsLinux}<br>{metaLinux}</p>
+				<p class="formats">{debLink}{rpmLink}<a href="linux/">{linuxHelp}</a></p>
+			</div>
 		</div>
 		<nav class="links">
 			<a href="{notesUrl}">{notes}</a>
@@ -50,7 +58,6 @@
 			</div>
 		</section>
 		<p class="small">{requires}</p>
-		<p class="small">{soon}</p>
 	</main>
 	<footer>
 		<span>{footer}</span>

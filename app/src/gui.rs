@@ -106,8 +106,8 @@ fn hwnd(window: &WebviewWindow) -> Option<*mut c_void> {
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
-fn hwnd(_window: &WebviewWindow) -> Option<*mut c_void> {
-	Some(std::ptr::null_mut())
+fn hwnd(window: &WebviewWindow) -> Option<*mut c_void> {
+	window.gtk_window().ok().map(|window| gtk::glib::object::ObjectType::as_ptr(&window).cast())
 }
 
 #[cfg(not(windows))]
@@ -116,6 +116,10 @@ fn track_pointer(window: WebviewWindow) {
 		let mut ignoring = None;
 		loop {
 			thread::sleep(Duration::from_millis(40));
+			if !window.is_visible().unwrap_or(false) {
+				ignoring = None;
+				continue;
+			}
 			let inside = match (window.cursor_position(), window.outer_position()) {
 				(Ok(cursor), Ok(origin)) => native::region_contains((cursor.x - origin.x as f64) as i32, (cursor.y - origin.y as f64) as i32),
 				_ => false,
@@ -137,8 +141,9 @@ fn place(window: &WebviewWindow) {
 	let height = (WINDOW_HEIGHT * scale).round() as u32;
 	let origin = monitor.position();
 	let size = monitor.size();
+	let top = if cfg!(target_os = "linux") { monitor.work_area().position.y } else { origin.y };
 	let _ = window.set_size(PhysicalSize::new(width, height));
-	let _ = window.set_position(PhysicalPosition::new(origin.x + (size.width as i32 - width as i32) / 2, origin.y));
+	let _ = window.set_position(PhysicalPosition::new(origin.x + (size.width as i32 - width as i32) / 2, top));
 }
 
 #[tauri::command]
@@ -358,13 +363,13 @@ fn set_setting(app: AppHandle, shared: State<'_, Arc<Shared>>, key: String, valu
 	let mut shortcut_error = false;
 	match key.as_str() {
 		"startup" => {
-			let exe = std::env::current_exe().unwrap_or_else(|_| cli::installed_exe());
+			let exe = platform::program();
 			platform::set_startup(cli::STARTUP_NAME, flag.then(|| format!("\"{}\"", exe.display())).as_deref());
 		}
 		"answers" => {
 			settings.answers = flag;
 			let _ = locale::save(&settings);
-			let exe = std::env::current_exe().unwrap_or_else(|_| cli::installed_exe());
+			let exe = platform::program();
 			cli::install(true, false, Some(exe), &cli::Target { settings: None, answers: flag, wsl: settings.wsl.clone() });
 			send_engine(&shared, Input::SetAnswers(flag));
 		}
@@ -552,6 +557,7 @@ async fn welcome_open(app: AppHandle) -> bool {
 }
 
 pub fn run(demo: bool, welcome: bool) -> i32 {
+	platform::prepare_display();
 	if !alone() {
 		return 0;
 	}
@@ -585,6 +591,8 @@ pub fn run(demo: bool, welcome: bool) -> i32 {
 			app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 			#[cfg(not(windows))]
 			track_pointer(window.clone());
+			#[cfg(target_os = "linux")]
+			window.show()?;
 			if let Some(handle) = hwnd(&window) {
 				native::prepare(handle);
 				native::set_region(handle, 0, 0, 0, 0, 0);
@@ -701,6 +709,11 @@ pub fn run(demo: bool, welcome: bool) -> i32 {
 						}
 						if engine.take_pin_toggle() {
 							let _ = app_handle.emit("halo://pin", ());
+						}
+						if engine.take_bar_toggle() {
+							let target = app_handle.clone();
+							let shared = loop_shared.clone();
+							let _ = app_handle.run_on_main_thread(move || crate::launcher::toggle(&target, &shared));
 						}
 						if engine.take_plugin_reload() {
 							if let Some(sender) = loop_shared.engine.lock().ok().and_then(|engine| engine.clone()) {

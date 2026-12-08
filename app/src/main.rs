@@ -34,6 +34,7 @@ fn main() {
 		Some("hook") => cli::hook(flag("--wait")),
 		Some("tap") => cli::tap(),
 		Some("pin") => cli::toggle_pin(),
+		Some("bar") => cli::toggle_bar(),
 		Some("ping") => cli::ping(),
 		Some("console-send") => console::run(&arguments[1..]),
 		Some("mcp") => {

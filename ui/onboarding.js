@@ -206,7 +206,7 @@
 		const used = info.launcherShortcut || "";
 		const wanted = info.launcherWanted || "Alt+Space";
 		const taken = used !== wanted;
-		const barHint = !used ? t("welcome.shortcuts.none") : taken ? t("welcome.shortcuts.taken", { wanted: comboText(wanted), used: comboText(used) }) : t("welcome.shortcuts.barHint");
+		const barHint = info.wayland ? t("welcome.shortcuts.wayland") : !used ? t("welcome.shortcuts.none") : taken ? t("welcome.shortcuts.taken", { wanted: comboText(wanted), used: comboText(used) }) : t("welcome.shortcuts.barHint");
 		const modifiers = info.answerModifiers || "Ctrl+Alt";
 		let html = "<div class=\"page\">" + progress() + "<div class=\"cols\"><div class=\"left\"><h1 tabindex=\"-1\">" + escape(t("welcome.shortcuts.title")) + "</h1><p class=\"lead\">" + escape(t("welcome.shortcuts.lead")) + "</p><div class=\"grid stk\">";
 		html += prop(t("welcome.shortcuts.bar"), used ? keys(used) : keys(wanted), barHint, taken);

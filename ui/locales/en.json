@@ -698,6 +698,7 @@
 			"answerKeysHint": "Answer without leaving your window, while a request is shown.",
 			"taken": "{wanted} is already taken by another app, often PowerToys Run: Halo uses {used}.",
 			"none": "No combination is free: open the bar from the island.",
+			"wayland": "On Wayland, add a shortcut in your desktop settings that runs claude-halo bar.",
 			"preview": "The bar opens where you work and gives focus back when it closes.",
 			"ask": "Ask Claude",
 			"task": "Start a task",

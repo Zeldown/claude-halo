@@ -54,14 +54,15 @@ h1 { margin: 24px 0 0; font-size: 40px; line-height: 48px; font-weight: 680; let
 .download { margin-top: 32px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 48px; padding: 0 24px; border-radius: 24px; background: var(--primary-bg); color: var(--primary-text); font-size: 16px; font-weight: 600; text-decoration: none; transition: background-color 150ms ease-out; }
 .download:hover { background: var(--primary-hover); }
 .download svg { flex: none; }
-.downloads { margin-top: 32px; display: flex; flex-wrap: wrap; justify-content: center; gap: 20px 24px; }
+.downloads { margin-top: 32px; display: flex; flex-direction: column; align-items: center; gap: 28px; }
 .choice { display: flex; flex-direction: column; align-items: center; }
-.choice .download { margin-top: 0; min-width: 256px; }
-.choice.macos .download, .on-mac .choice.windows .download { background: transparent; color: var(--text); box-shadow: inset 0 0 0 1px var(--outline); }
-.choice.macos .download:hover, .on-mac .choice.windows .download:hover { background: var(--surface); }
-.on-mac .choice.macos { order: -1; }
-.on-mac .choice.macos .download { background: var(--primary-bg); color: var(--primary-text); box-shadow: none; }
-.on-mac .choice.macos .download:hover { background: var(--primary-hover); }
+.choice .download { margin-top: 0; min-width: 296px; }
+.choice.macos .download, .choice.linux .download, .on-mac .choice.windows .download, .on-linux .choice.windows .download { background: transparent; color: var(--text); box-shadow: inset 0 0 0 1px var(--outline); }
+.choice.macos .download:hover, .choice.linux .download:hover, .on-mac .choice.windows .download:hover, .on-linux .choice.windows .download:hover { background: var(--surface); }
+.on-mac .choice.macos, .on-linux .choice.linux { order: -1; }
+.on-mac .choice.macos .download, .on-linux .choice.linux .download { background: var(--primary-bg); color: var(--primary-text); box-shadow: none; }
+.on-mac .choice.macos .download:hover, .on-linux .choice.linux .download:hover { background: var(--primary-hover); }
+.formats { margin: 4px 0 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 16px; font-size: 14px; line-height: 20px; }
 .download:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 .meta { margin: 12px 0 0; font-size: 14px; line-height: 20px; color: var(--text-tertiary); }
 .links { margin-top: 20px; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 20px; font-size: 14px; line-height: 20px; }
@@ -81,6 +82,8 @@ a:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-r
 .steps li::before { content: counter(step); grid-row: span 2; width: 32px; height: 32px; border-radius: 16px; border: 1px solid var(--outline); display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text); }
 .steps h2 { margin: 5px 0 0; font-size: 16px; line-height: 22px; font-weight: 600; }
 .steps p { margin: 4px 0 0; font-size: 15px; line-height: 22px; color: var(--text-secondary); }
+.steps pre { grid-column: 2; }
+.steps pre { grid-column: 2; }
 .section { margin-top: 40px; width: 100%; text-align: left; }
 .section h2 { margin: 0; font-size: 16px; line-height: 22px; font-weight: 600; }
 .section p { margin: 4px 0 0; font-size: 15px; line-height: 22px; color: var(--text-secondary); }

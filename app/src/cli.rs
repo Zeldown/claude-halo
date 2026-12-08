@@ -524,6 +524,13 @@ pub fn toggle_pin() -> i32 {
 	}
 }
 
+pub fn toggle_bar() -> i32 {
+	match wire::deliver(&wire::pipe_name(), &envelope(EnvelopeKind::Control, serde_json::json!({ "bar": "toggle" }), false)) {
+		Ok(_) => 0,
+		Err(_) => 1,
+	}
+}
+
 fn notify_plugins_changed() {
 	let _ = wire::deliver(&wire::pipe_name(), &envelope(EnvelopeKind::Control, serde_json::json!({ "reload": "plugins" }), false));
 }
@@ -669,9 +676,12 @@ pub fn teardown(dry_run: bool, keep_data: bool) -> i32 {
 		if !running_installed {
 			folders.push(install_dir());
 		}
-	} else if !keep_data {
+	} else if !keep_data && cfg!(target_os = "macos") {
 		let library = wire::home_dir().join("Library");
 		folders.extend([wire::data_dir(), library.join("WebKit").join("dev.claudehalo"), library.join("Caches").join("dev.claudehalo")]);
+	} else if !keep_data {
+		let home = wire::home_dir();
+		folders.extend([wire::data_dir(), home.join(".local").join("share").join("dev.claudehalo"), home.join(".cache").join("dev.claudehalo")]);
 	}
 	for folder in folders.into_iter().filter(|folder| folder.exists()) {
 		locale::say("setup.delete", &[("path", &folder.display())]);

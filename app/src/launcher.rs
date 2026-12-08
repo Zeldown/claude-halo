@@ -1,5 +1,4 @@
 use std::ffi::c_void;
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -15,6 +14,7 @@ use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, 
 use crate::gui::{self, Shared};
 use crate::locale;
 use crate::native;
+use crate::platform::Hidden;
 
 pub const LABEL: &str = "launcher";
 const WIDTH: f64 = 720.0;
@@ -22,7 +22,9 @@ const HEIGHT: f64 = 481.0;
 const MARGIN: f64 = 24.0;
 const MINIMUM_VERSION: (u32, u32, u32) = (2, 1, 223);
 const CLAUDE_REFRESH: Duration = Duration::from_secs(300);
-const NO_WINDOW: u32 = 0x0800_0000;
+#[cfg(target_os = "macos")]
+const FALLBACK_SHORTCUT: &str = "Ctrl+Shift+Space";
+#[cfg(not(target_os = "macos"))]
 const FALLBACK_SHORTCUT: &str = "Alt+Shift+Space";
 const INSTALL_DOCS: &str = "https://code.claude.com/docs/en/setup";
 
@@ -157,6 +159,7 @@ pub fn toggle(app: &AppHandle, shared: &Shared) {
 	launcher.open.store(true, Ordering::SeqCst);
 	let _ = window.show();
 	let _ = window.set_focus();
+	#[cfg(windows)]
 	if let Ok(handle) = window.hwnd() {
 		native::activate(handle.0);
 	}
@@ -227,10 +230,23 @@ impl Launcher {
 }
 
 fn run(program: &Path, arguments: &[&str]) -> Option<String> {
-	let output = Command::new(program).args(arguments).creation_flags(NO_WINDOW).output().ok()?;
+	let output = Command::new(program).args(arguments).hidden().output().ok()?;
 	output.status.success().then(|| String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
+#[cfg(not(windows))]
+pub fn claude_path() -> Option<PathBuf> {
+	let home = halo_core::wire::home_dir();
+	let candidates = [home.join(".local").join("bin").join("claude"), home.join(".claude").join("local").join("claude"), PathBuf::from("/opt/homebrew/bin/claude"), PathBuf::from("/usr/local/bin/claude")];
+	if let Some(found) = candidates.into_iter().find(|path| path.is_file()) {
+		return Some(found);
+	}
+	let shell = std::env::var("SHELL").ok().filter(|shell| shell.starts_with('/')).unwrap_or_else(|| "/bin/zsh".to_owned());
+	let found = run(Path::new(&shell), &["-lc", "command -v claude"])?;
+	found.lines().map(str::trim).find(|line| line.starts_with('/')).map(PathBuf::from)
+}
+
+#[cfg(windows)]
 pub fn claude_path() -> Option<PathBuf> {
 	let installed = halo_core::wire::home_dir().join(".local").join("bin").join("claude.exe");
 	if installed.is_file() {
@@ -254,7 +270,7 @@ pub(crate) fn detect_claude() -> ClaudeInfo {
 	if version.as_deref().and_then(parse_version).is_some_and(|found| found < MINIMUM_VERSION) {
 		return ClaudeInfo { state: "outdated", version, path: display };
 	}
-	let status = Command::new(&path).args(["auth", "status"]).creation_flags(NO_WINDOW).output().ok().map(|output| output.status.code());
+	let status = Command::new(&path).args(["auth", "status"]).hidden().output().ok().map(|output| output.status.code());
 	let state = match status {
 		Some(Some(1)) => "signedOut",
 		_ => "ready",

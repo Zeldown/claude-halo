@@ -39,9 +39,18 @@
 		return candidates.find((candidate) => available.includes(candidate)) || FALLBACK;
 	}
 
+	function detectPlatform() {
+		const agent = typeof navigator !== "undefined" ? navigator.userAgent || "" : "";
+		if (/Macintosh|Mac OS X/.test(agent)) {
+			return "macos";
+		}
+		return /Linux|X11/.test(agent) && !/Android/.test(agent) ? "linux" : "windows";
+	}
+
 	class Translator {
-		constructor(language, catalogs) {
+		constructor(language, catalogs, platform) {
 			this.language = language;
+			this.platform = platform || detectPlatform();
 			this.namespaces = new Map();
 			this.register("", catalogs);
 		}
@@ -61,7 +70,8 @@
 			const path = separator > 0 ? key.slice(separator + 1) : key;
 			const catalogs = this.namespaces.get(namespace) || {};
 			for (const language of [this.language, this.language.split("-")[0], FALLBACK]) {
-				const value = catalogs[language] && catalogs[language][path];
+				const messages = catalogs[language];
+				const value = messages && (messages[path + "@" + this.platform] !== undefined ? messages[path + "@" + this.platform] : messages[path]);
 				if (value !== undefined) {
 					return { value, language };
 				}

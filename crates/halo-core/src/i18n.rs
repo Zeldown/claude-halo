@@ -98,12 +98,10 @@ impl Catalog {
 	}
 
 	pub fn t(&self, key: &str, params: &[(&str, &dyn Display)]) -> String {
-		let (value, language) = match self.messages.get(key) {
-			Some(value) => (value, self.language.as_str()),
-			None => match self.fallback.get(key) {
-				Some(value) => (value, FALLBACK),
-				None => return key.to_owned(),
-			},
+		let variant = format!("{key}@{}", std::env::consts::OS);
+		let found = [(&self.messages, self.language.as_str()), (&self.fallback, FALLBACK)].into_iter().find_map(|(messages, language)| messages.get(&variant).or_else(|| messages.get(key)).map(|value| (value, language)));
+		let Some((value, language)) = found else {
+			return key.to_owned();
 		};
 		let template = if is_plural(value) {
 			let count = params.iter().find(|(name, _)| *name == "count").and_then(|(_, value)| value.to_string().parse::<f64>().ok()).unwrap_or(0.0);
@@ -155,6 +153,13 @@ mod tests {
 		let french = Catalog::new("fr");
 		assert_eq!(french.t("does.not.exist", &[]), "does.not.exist");
 		assert!(french.has("hook.denied"));
+	}
+
+	#[test]
+	fn the_text_written_for_this_system_wins() {
+		let french = Catalog::new("fr");
+		assert_eq!(french.t("keys.alt", &[]), if cfg!(target_os = "macos") { "⌥" } else { "Alt" });
+		assert_eq!(french.t("keys.escape", &[]), "Échap");
 	}
 
 	#[test]

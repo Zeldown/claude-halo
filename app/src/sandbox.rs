@@ -2,6 +2,7 @@ use std::fs::File;
 use std::io;
 use std::path::Path;
 
+#[cfg_attr(not(windows), expect(dead_code, reason = "no sandbox reads the limits outside Windows yet"))]
 pub struct Limits {
 	pub memory_mb: u32,
 	pub cpu_percent: u32,

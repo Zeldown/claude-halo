@@ -1,15 +1,15 @@
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use halo_core::terminal::{command_line, mount_path, place_of, resume_command, wsl_invocation, Place, Shell};
 use serde::Serialize;
+#[cfg(windows)]
 use serde_json::Value;
 
 use crate::launcher;
 use crate::locale;
 
-const NEW_CONSOLE: u32 = 0x0000_0010;
+#[cfg(windows)]
 const TITLE: &str = "Claude Code";
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -24,14 +24,17 @@ pub struct TerminalInfo {
 	profile: Option<String>,
 }
 
+#[cfg(windows)]
 fn env_path(name: &str) -> Option<PathBuf> {
 	std::env::var(name).ok().filter(|value| !value.is_empty()).map(PathBuf::from)
 }
 
+#[cfg(windows)]
 fn existing(candidates: &[Option<PathBuf>]) -> Option<PathBuf> {
 	candidates.iter().flatten().find(|path| path.is_file()).cloned()
 }
 
+#[cfg(windows)]
 fn strip_comments(text: &str) -> String {
 	let mut output = String::with_capacity(text.len());
 	let mut in_string = false;
@@ -78,6 +81,7 @@ fn strip_comments(text: &str) -> String {
 	output
 }
 
+#[cfg(windows)]
 pub fn profile_shell(profile: &Value) -> Option<Shell> {
 	let source = profile.get("source").and_then(Value::as_str).unwrap_or_default().to_ascii_lowercase();
 	let command = profile.get("commandline").and_then(Value::as_str).unwrap_or_default().to_ascii_lowercase();
@@ -95,6 +99,7 @@ pub fn profile_shell(profile: &Value) -> Option<Shell> {
 	}
 }
 
+#[cfg(windows)]
 pub fn terminal_profiles(settings: &str) -> Vec<(String, Shell)> {
 	let Ok(parsed) = serde_json::from_str::<Value>(&strip_comments(settings)) else {
 		return Vec::new();
@@ -106,6 +111,7 @@ pub fn terminal_profiles(settings: &str) -> Vec<(String, Shell)> {
 		.collect()
 }
 
+#[cfg(windows)]
 pub fn detect() -> Vec<TerminalInfo> {
 	let mut terminals = Vec::new();
 	let local = env_path("LOCALAPPDATA");
@@ -136,6 +142,30 @@ pub fn detect() -> Vec<TerminalInfo> {
 	terminals
 }
 
+#[cfg(target_os = "macos")]
+pub fn detect() -> Vec<TerminalInfo> {
+	let home = halo_core::wire::home_dir();
+	let candidates = [
+		("terminal", "Terminal", PathBuf::from("/System/Applications/Utilities/Terminal.app")),
+		("iterm", "iTerm", PathBuf::from("/Applications/iTerm.app")),
+		("wezterm", "WezTerm", PathBuf::from("/Applications/WezTerm.app/Contents/MacOS/wezterm")),
+		("alacritty", "Alacritty", PathBuf::from("/Applications/Alacritty.app/Contents/MacOS/alacritty")),
+	];
+	candidates
+		.into_iter()
+		.filter_map(|(id, name, path)| {
+			let user = home.join(path.strip_prefix("/").unwrap_or(&path));
+			let program = [path, user].into_iter().find(|candidate| candidate.exists())?;
+			Some(TerminalInfo { id: id.to_owned(), name: name.to_owned(), shell: Shell::Bash, program, profile: None })
+		})
+		.collect()
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+pub fn detect() -> Vec<TerminalInfo> {
+	Vec::new()
+}
+
 pub fn chosen(terminals: &[TerminalInfo], wanted: &str) -> Option<TerminalInfo> {
 	terminals.iter().find(|terminal| terminal.id == wanted).or_else(|| terminals.first()).cloned()
 }
@@ -158,10 +188,46 @@ fn claude_program(folder: &str, claude_arguments: &[String]) -> Option<(Vec<Stri
 }
 
 pub fn copy_command(terminal: Option<&TerminalInfo>, folder: &str, claude_arguments: &[String]) -> Option<String> {
-	resume_command(terminal.map_or(Shell::PowerShell, |terminal| terminal.shell), folder, claude_arguments)
+	resume_command(terminal.map_or(if cfg!(windows) { Shell::PowerShell } else { Shell::Bash }, |terminal| terminal.shell), folder, claude_arguments)
 }
 
+#[cfg(not(windows))]
 fn launch(terminal: &TerminalInfo, folder: &str, claude_arguments: &[String]) -> bool {
+	let Some((program, directory)) = claude_program(folder, claude_arguments) else {
+		return false;
+	};
+	if !Path::new(&directory).is_dir() || !terminal.program.exists() {
+		return false;
+	}
+	let mut command = Command::new(&terminal.program);
+	match terminal.id.as_str() {
+		"terminal" | "iterm" => {
+			let Some(line) = command_line(Shell::Bash, &directory, &program) else {
+				return false;
+			};
+			let script = halo_core::wire::data_dir().join("terminal").join(format!("claude-{}.command", halo_core::time::now_ms()));
+			let written = script.parent().is_some_and(|parent| std::fs::create_dir_all(parent).is_ok()) && std::fs::write(&script, format!("#!/bin/zsh -l\nrm -f \"$0\"\n{line}\n")).is_ok();
+			if !written || std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).is_err() {
+				return false;
+			}
+			command = Command::new("/usr/bin/open");
+			command.arg("-a").arg(&terminal.program).arg(&script);
+		}
+		"alacritty" => {
+			command.arg("--working-directory").arg(&directory).arg("-e").args(&program);
+		}
+		"wezterm" => {
+			command.args(["start", "--cwd"]).arg(&directory).arg("--").args(&program);
+		}
+		_ => return false,
+	}
+	command.current_dir(&directory).spawn().is_ok()
+}
+
+#[cfg(windows)]
+fn launch(terminal: &TerminalInfo, folder: &str, claude_arguments: &[String]) -> bool {
+	use std::os::windows::process::CommandExt;
+	const NEW_CONSOLE: u32 = 0x0000_0010;
 	let Some((program, directory)) = claude_program(folder, claude_arguments) else {
 		return false;
 	};
@@ -209,10 +275,10 @@ fn launch(terminal: &TerminalInfo, folder: &str, claude_arguments: &[String]) ->
 pub fn open(wanted: &str, folder: &str, claude_arguments: &[String]) -> bool {
 	let terminals = detect();
 	let first = chosen(&terminals, wanted);
-	first.iter().chain(terminals.iter().filter(|terminal| Some(terminal.id.as_str()) != first.as_ref().map(|first| first.id.as_str()) && (terminal.id == "wt" || terminal.id == "cmd"))).any(|terminal| launch(terminal, folder, claude_arguments))
+	first.iter().chain(terminals.iter().filter(|terminal| Some(terminal.id.as_str()) != first.as_ref().map(|first| first.id.as_str()) && ["wt", "cmd", "terminal"].contains(&terminal.id.as_str()))).any(|terminal| launch(terminal, folder, claude_arguments))
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests {
 	use halo_core::terminal::Shell;
 

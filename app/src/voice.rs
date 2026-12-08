@@ -236,8 +236,9 @@ fn helper() -> Option<PathBuf> {
 	if !runtime.join(".ok").is_file() {
 		return None;
 	}
-	let shipped = std::env::current_exe().ok()?.with_file_name("claude-halo-voice.exe");
-	let target = runtime.join("claude-halo-voice.exe");
+	let name = format!("claude-halo-voice{}", std::env::consts::EXE_SUFFIX);
+	let shipped = std::env::current_exe().ok()?.with_file_name(&name);
+	let target = runtime.join(&name);
 	let stale = match (std::fs::metadata(&shipped), std::fs::metadata(&target)) {
 		(Ok(source), Ok(copy)) => source.len() != copy.len() || source.modified().ok() > copy.modified().ok(),
 		(Ok(_), Err(_)) => true,

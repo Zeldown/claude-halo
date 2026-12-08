@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
-use std::os::windows::process::CommandExt;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
@@ -12,8 +11,8 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::launcher;
+use crate::platform::{self, Hidden};
 
-const NO_WINDOW: u32 = 0x0800_0000;
 const QUESTION_TOOLS: &str = "Read,Grep,Glob,WebSearch,WebFetch";
 const IDLE_CLOSE: Duration = Duration::from_secs(120);
 const STREAM_EVENT: &str = "launcher://stream";
@@ -133,7 +132,7 @@ pub(crate) fn base_command(arguments: &[String], folder: Option<&str>) -> Option
 	};
 	std::fs::create_dir_all(&directory).ok()?;
 	let mut command = Command::new(claude);
-	command.args(arguments).current_dir(directory).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(NO_WINDOW);
+	command.args(arguments).current_dir(directory).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).hidden();
 	for (name, _) in std::env::vars().filter(|(name, _)| name.starts_with("CLAUDE_CODE_") || name == "CLAUDECODE") {
 		command.env_remove(name);
 	}
@@ -385,7 +384,7 @@ pub fn ask_promote(app: AppHandle, questions: State<'_, Arc<Questions>>, id: u64
 
 fn finish_conversation(questions: &Questions, id: u64) {
 	if let Some(mut conversation) = questions.conversations.lock().ok().and_then(|mut conversations| conversations.remove(&id)) {
-		let _ = Command::new("taskkill").args(["/PID", &conversation.child.id().to_string(), "/T", "/F"]).creation_flags(NO_WINDOW).status();
+		platform::kill_tree(conversation.child.id());
 		let _ = conversation.child.wait();
 	}
 }

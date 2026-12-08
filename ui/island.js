@@ -59,6 +59,7 @@
 	let reportedBox = "";
 	let tr = new Translator("en", {});
 	let languages = [];
+	let uninstallArmed = false;
 	let languageSetting = null;
 	let settingsInfo = null;
 
@@ -1185,7 +1186,7 @@
 		const capturing = ui.capturingShortcut;
 		const combo = capturing ? "<span class=\"kbd capture\">" + escape(t("preferences.shortcutPress")) + "</span>" : shortcutKeys(info.pinShortcut || "Ctrl+Alt+Space");
 		html += property(t("preferences.shortcuts"), "<span class=\"meta\">" + escape(t("preferences.pinShortcut")) + "</span><button class=\"shortcut\" data-action=\"shortcut\" title=\"" + escape(t("preferences.shortcutChange")) + "\">" + combo + "</button>", t(info.shortcutError ? "preferences.shortcutTaken" : capturing ? "preferences.shortcutCapture" : "preferences.shortcutHint"));
-		html += property(t("preferences.about"), "<span class=\"meta\">" + escape(t("preferences.version", { version: info.version })) + "</span><span class=\"meta dim\">" + escape(t("preferences.license")) + "</span><button class=\"link\" data-action=\"repository\">" + escape(t("preferences.repository")) + "</button><button class=\"link\" data-action=\"welcome\">" + escape(t("preferences.welcome")) + "</button>");
+		html += property(t("preferences.about"), "<span class=\"meta\">" + escape(t("preferences.version", { version: info.version })) + "</span><span class=\"meta dim\">" + escape(t("preferences.license")) + "</span><button class=\"link\" data-action=\"repository\">" + escape(t("preferences.repository")) + "</button><button class=\"link\" data-action=\"welcome\">" + escape(t("preferences.welcome")) + "</button>" + (tr.platform === "windows" ? "" : "<button class=\"link\" data-action=\"uninstall\">" + escape(t(uninstallArmed ? "preferences.uninstallConfirm" : "preferences.uninstall")) + "</button>"));
 		return html + "</div></div>";
 	}
 
@@ -1876,6 +1877,19 @@
 		}
 		if (action === "welcome") {
 			invoke("welcome_open");
+			return;
+		}
+		if (action === "uninstall") {
+			if (uninstallArmed) {
+				invoke("uninstall");
+				return;
+			}
+			uninstallArmed = true;
+			refresh();
+			setTimeout(() => {
+				uninstallArmed = false;
+				refresh();
+			}, 4000);
 			return;
 		}
 		if (action === "newsDone" || action === "newsOpen") {

@@ -41,10 +41,14 @@
 	},
 	"keys": {
 		"ctrl": "Ctrl",
+		"ctrl@macos": "⌃",
 		"alt": "Alt",
+		"alt@macos": "⌥",
 		"space": "Espace",
 		"win": "Win",
+		"win@macos": "⌘",
 		"shift": "Maj",
+		"shift@macos": "⇧",
 		"escape": "Échap"
 	},
 	"status": {
@@ -226,11 +230,14 @@
 	"setup": {
 		"copy": "Copier {from} vers {to}",
 		"startup": "Démarrage avec Windows : {command}",
+		"startup@macos": "Ouverture à la connexion : {command}",
 		"startupRemoved": "Ne plus démarrer avec Windows",
+		"startupRemoved@macos": "Ne plus ouvrir à la connexion",
 		"delete": "Supprimer {path}",
 		"deleteLater": "{path} est utilisé : supprime-le après avoir fermé Claude Halo",
 		"dryRun": "Simulation : rien n'a été modifié.",
 		"done": "Claude Halo est installé. Il démarre avec Windows ; pour le lancer tout de suite : {command}",
+		"done@macos": "Claude Halo est installé. Il s'ouvre à la connexion ; pour le lancer tout de suite : {command}",
 		"wsl": "WSL : Claude Code trouvé dans {distro} ({config})"
 	},
 	"footer": {
@@ -243,6 +250,7 @@
 		"back": "Retour",
 		"language": "Langue",
 		"startup": "Démarrer avec Windows",
+		"startup@macos": "Ouvrir à la connexion",
 		"answers": "Répondre depuis l'island",
 		"answersOn": "Halo retient les questions et les permissions de tes sessions pour que tu y répondes d'un clic. Jamais celles des agents.",
 		"answersOff": "Suivi seul : Halo affiche les questions et les permissions, tu y réponds dans le terminal.",
@@ -258,6 +266,7 @@
 		"holdHint": "Si tu ne réponds pas dans Halo, la question revient dans le terminal après ce délai.",
 		"languageHint": "Langue de l'island et de ses messages.",
 		"startupHint": "Lance Halo à l'ouverture de ta session Windows.",
+		"startupHint@macos": "Lance Halo à l'ouverture de ta session sur le Mac.",
 		"holdDisabled": "Disponible quand les réponses depuis l'island sont activées.",
 		"quiet": "Notifications en pause",
 		"quietOff": "Non",
@@ -278,11 +287,13 @@
 		"shortcutChange": "Changer le raccourci",
 		"shortcutPress": "Appuie sur la combinaison…",
 		"shortcutCapture": "Appuie sur la nouvelle combinaison (avec Ctrl, Alt ou Win). Échap annule.",
+		"shortcutCapture@macos": "Appuie sur la nouvelle combinaison (avec ⌃, ⌥ ou ⌘). Échap annule.",
 		"shortcutTaken": "Cette combinaison est déjà prise par une autre application. L'ancien raccourci est gardé.",
 		"license": "Licence MIT",
 		"repository": "Voir le dépôt",
 		"game": "En jeu : demandes affichées et répondables",
 		"gameOn": "En plein écran ou en jeu, les permissions et questions s'affichent en petit par-dessus, sans prendre le focus. Réponds avec les raccourcis ci-dessous, sans Alt+Tab. En plein écran exclusif, rien ne peut s'afficher : les raccourcis marchent quand même.",
+		"gameOn@macos": "En plein écran ou en jeu, les permissions et questions s'affichent en petit par-dessus, sans prendre le focus. Réponds avec les raccourcis ci-dessous, sans ⌘Tab. En plein écran exclusif, rien ne peut s'afficher : les raccourcis marchent quand même.",
 		"gameOff": "En plein écran ou en jeu, Halo rend les questions au terminal et ne montre que les blocages et les limites atteintes.",
 		"answerKeys": "Touches de réponse",
 		"answerKeysHint": "Avec 1 à 9 pour choisir, Entrée pour valider un choix multiple, Échap pour répondre dans le terminal. Actives seulement quand une demande est affichée.",
@@ -340,7 +351,9 @@
 		"updateInstall": "Installer",
 		"updateCheck": "Rechercher",
 		"restored": "La {from} n'a pas démarré : retour à la {to}.",
-		"welcome": "Relancer l'assistant"
+		"welcome": "Relancer l'assistant",
+		"uninstall": "Désinstaller",
+		"uninstallConfirm": "Cliquer à nouveau pour désinstaller"
 	},
 	"handback": {
 		"agent": "Demande d'un agent : réponds dans le terminal.",
@@ -426,6 +439,7 @@
 		},
 		"footer": {
 			"version": "Claude Code {version} · Windows",
+			"version@macos": "Claude Code {version} · macOS",
 			"noClaude": "Claude Code introuvable"
 		},
 		"ask": {
@@ -646,6 +660,7 @@
 			"checking": "Vérification…",
 			"fixMissing": "Installe Claude Code",
 			"fixMissingDetail": "Colle cette commande dans PowerShell, puis reviens : Halo vérifie à nouveau tout seul.",
+			"fixMissingDetail@macos": "Colle cette commande dans le Terminal, puis reviens : Halo vérifie à nouveau tout seul.",
 			"guide": "Guide d'installation officiel",
 			"fixSignIn": "Connecte Claude Code",
 			"fixSignInDetail": "Halo ouvre un terminal sur claude : connecte-toi avec /login. Halo ne voit jamais tes identifiants.",
@@ -704,10 +719,13 @@
 		"system": {
 			"title": "Système",
 			"lead": "Démarrage, langue, mises à jour et WSL.",
+			"lead@macos": "Démarrage, langue et mises à jour.",
 			"startup": "Démarrer avec Windows",
+			"startup@macos": "Ouvrir à la connexion",
 			"startupHint": "Halo est prêt dès ta première session ; il ne coûte presque rien au repos.",
 			"language": "Langue",
 			"languageHint": "Langue de l'island, de la barre et des messages ; suit Windows par défaut.",
+			"languageHint@macos": "Langue de l'island, de la barre et des messages ; suit macOS par défaut.",
 			"updates": "Mises à jour",
 			"updatesAuto": "Automatiques",
 			"updatesManual": "Me demander",
@@ -727,7 +745,9 @@
 			"hooks": "Hooks de Halo ajoutés, tes réglages gardés",
 			"wslHooks": "Mêmes hooks, appelés par l'interopérabilité WSL",
 			"startupOn": "Démarrer avec Windows",
+			"startupOn@macos": "Ouvrir à la connexion",
 			"startupOff": "Ne plus démarrer avec Windows",
+			"startupOff@macos": "Ne plus ouvrir à la connexion",
 			"broken": "Illisible ({error}) : rien n'y sera écrit.",
 			"showDiff": "Voir le diff",
 			"hideDiff": "Masquer",
@@ -744,6 +764,7 @@
 			"hooks": "Hooks de Claude Code",
 			"wsl": "WSL",
 			"startup": "Démarrer avec Windows",
+			"startup@macos": "Ouvrir à la connexion",
 			"test": "Test : Halo reçoit un événement"
 		},
 		"detail": {

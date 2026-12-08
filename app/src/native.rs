@@ -567,93 +567,570 @@ mod imp {
 
 #[cfg(not(windows))]
 mod imp {
+	use std::collections::HashMap;
 	use std::ffi::c_void;
+	use std::process::{Command, Stdio};
+	use std::sync::atomic::{AtomicBool, Ordering};
+	use std::sync::Mutex;
+	use std::time::{Duration, Instant, SystemTime};
+
+	use global_hotkey::hotkey::{Code, HotKey, Modifiers};
+	use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
+
+	use super::{emit, NativeEvent};
+
+	const CONTROL: u32 = 1;
+	const ALT: u32 = 2;
+	const SHIFT: u32 = 4;
+	const SUPER: u32 = 8;
+
+	#[derive(Clone, Copy, PartialEq, Eq)]
+	enum Role {
+		Pin,
+		Launcher,
+		Dictate,
+		Read,
+		Answer(u8),
+	}
+
+	struct Manager(GlobalHotKeyManager);
+
+	unsafe impl Send for Manager {}
+
+	static MANAGER: Mutex<Option<Manager>> = Mutex::new(None);
+	static ROLES: Mutex<Vec<(HotKey, Role)>> = Mutex::new(Vec::new());
+	static DICTATING: AtomicBool = AtomicBool::new(false);
+	static PEEK: Mutex<Option<(f64, f64, f64)>> = Mutex::new(None);
+	static PEEKING: AtomicBool = AtomicBool::new(false);
+	static REGION: Mutex<Option<(i32, i32, i32, i32)>> = Mutex::new(None);
+	static LOCK: Mutex<Option<std::fs::File>> = Mutex::new(None);
+
+	fn keys() -> Vec<(String, Code)> {
+		let mut keys = vec![("space".to_owned(), Code::Space), ("escape".to_owned(), Code::Escape), ("enter".to_owned(), Code::Enter)];
+		let digits = [Code::Digit0, Code::Digit1, Code::Digit2, Code::Digit3, Code::Digit4, Code::Digit5, Code::Digit6, Code::Digit7, Code::Digit8, Code::Digit9];
+		keys.extend(digits.iter().enumerate().map(|(digit, code)| (digit.to_string(), *code)));
+		let letters = [Code::KeyA, Code::KeyB, Code::KeyC, Code::KeyD, Code::KeyE, Code::KeyF, Code::KeyG, Code::KeyH, Code::KeyI, Code::KeyJ, Code::KeyK, Code::KeyL, Code::KeyM, Code::KeyN, Code::KeyO, Code::KeyP, Code::KeyQ, Code::KeyR, Code::KeyS, Code::KeyT, Code::KeyU, Code::KeyV, Code::KeyW, Code::KeyX, Code::KeyY, Code::KeyZ];
+		keys.extend(letters.iter().enumerate().map(|(index, code)| (((b'a' + index as u8) as char).to_string(), *code)));
+		let functions = [Code::F1, Code::F2, Code::F3, Code::F4, Code::F5, Code::F6, Code::F7, Code::F8, Code::F9, Code::F10, Code::F11, Code::F12, Code::F13, Code::F14, Code::F15, Code::F16, Code::F17, Code::F18, Code::F19, Code::F20, Code::F21, Code::F22, Code::F23, Code::F24];
+		keys.extend(functions.iter().enumerate().map(|(index, code)| (format!("f{}", index + 1), *code)));
+		keys
+	}
+
+	fn hotkey(modifiers: u32, key: u32) -> Option<HotKey> {
+		let code = keys().get(key as usize)?.1;
+		let mut mask = Modifiers::empty();
+		for (bit, modifier) in [(CONTROL, Modifiers::CONTROL), (ALT, Modifiers::ALT), (SHIFT, Modifiers::SHIFT), (SUPER, Modifiers::META)] {
+			if modifiers & bit != 0 {
+				mask |= modifier;
+			}
+		}
+		Some(HotKey::new(Some(mask), code))
+	}
+
+	fn handle(event: GlobalHotKeyEvent) {
+		let role = ROLES.lock().ok().and_then(|roles| roles.iter().find(|(hotkey, _)| hotkey.id() == event.id).map(|(_, role)| *role));
+		let Some(role) = role else {
+			return;
+		};
+		if role == Role::Dictate {
+			DICTATING.store(event.state == HotKeyState::Pressed, Ordering::SeqCst);
+		}
+		if event.state != HotKeyState::Pressed {
+			return;
+		}
+		emit(match role {
+			Role::Pin => NativeEvent::Hotkey,
+			Role::Launcher => NativeEvent::Launcher,
+			Role::Dictate => NativeEvent::Dictate,
+			Role::Read => NativeEvent::Read,
+			Role::Answer(key) => NativeEvent::AnswerKey(key),
+		});
+	}
+
+	fn bind(role: impl Fn(Role) -> bool, wanted: Vec<(HotKey, Role)>) -> bool {
+		let Ok(mut manager) = MANAGER.lock() else {
+			return false;
+		};
+		if manager.is_none() {
+			let Ok(created) = GlobalHotKeyManager::new() else {
+				return false;
+			};
+			GlobalHotKeyEvent::set_event_handler(Some(handle));
+			*manager = Some(Manager(created));
+		}
+		let Some(Manager(manager)) = manager.as_ref() else {
+			return false;
+		};
+		let Ok(mut roles) = ROLES.lock() else {
+			return false;
+		};
+		let (removed, kept): (Vec<_>, Vec<_>) = roles.drain(..).partition(|(_, existing)| role(*existing));
+		*roles = kept;
+		for (hotkey, _) in &removed {
+			let _ = manager.unregister(*hotkey);
+		}
+		let mut all = true;
+		for (hotkey, role) in wanted {
+			if manager.register(hotkey).is_ok() {
+				roles.push((hotkey, role));
+			} else {
+				all = false;
+			}
+		}
+		all
+	}
 
 	pub fn single_instance() -> bool {
+		let directory = halo_core::wire::data_dir();
+		let _ = std::fs::create_dir_all(&directory);
+		let Ok(file) = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(directory.join("instance.lock")) else {
+			return false;
+		};
+		if unsafe { libc::flock(std::os::fd::AsRawFd::as_raw_fd(&file), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+			return false;
+		}
+		if let Ok(mut lock) = LOCK.lock() {
+			*lock = Some(file);
+		}
 		true
 	}
 
-	pub fn prepare(_hwnd: *mut c_void) {}
+	fn watch() {
+		let _ = std::thread::Builder::new().name("halo-watch".to_owned()).spawn(|| {
+			let mut front = system::frontmost();
+			let mut screens = system::screens();
+			let mut last = SystemTime::now();
+			loop {
+				std::thread::sleep(Duration::from_secs(1));
+				let now = SystemTime::now();
+				if now.duration_since(last).is_ok_and(|elapsed| elapsed > Duration::from_secs(30)) {
+					emit(NativeEvent::Resumed);
+				}
+				last = now;
+				let current = system::screens();
+				if current != screens {
+					screens = current;
+					emit(NativeEvent::DisplayChanged);
+				}
+				let current = system::frontmost();
+				if current != front {
+					front = current;
+					emit(NativeEvent::Foreground);
+				}
+			}
+		});
+	}
 
-	pub fn show(_hwnd: *mut c_void, _visible: bool) {}
+	pub fn prepare(window: *mut c_void) {
+		system::prepare(window);
+		watch();
+		let (modifiers, key) = parse_shortcut(crate::locale::settings().shortcut()).or_else(|| parse_shortcut(crate::locale::DEFAULT_SHORTCUT)).unwrap_or((CONTROL | ALT, 0));
+		set_hotkey(window, modifiers, key);
+	}
 
-	pub fn set_region(_hwnd: *mut c_void, _left: i32, _top: i32, _right: i32, _bottom: i32, _corner: i32) {}
+	pub fn show(_window: *mut c_void, _visible: bool) {}
+
+	pub fn set_region(_window: *mut c_void, left: i32, top: i32, right: i32, bottom: i32, _corner: i32) {
+		if let Ok(mut region) = REGION.lock() {
+			*region = (right > left && bottom > top).then_some((left, top, right, bottom));
+		}
+	}
+
+	pub fn region_contains(x: i32, y: i32) -> bool {
+		REGION.lock().ok().and_then(|region| *region).is_some_and(|(left, top, right, bottom)| x >= left && x < right && y >= top && y < bottom)
+	}
 
 	pub fn fullscreen_on_primary(_own: *mut c_void) -> bool {
 		false
 	}
 
-	pub fn set_keyboard(_hwnd: *mut c_void, _enabled: bool) {}
-
-	pub fn parse_shortcut(_text: &str) -> Option<(u32, u32)> {
-		None
+	pub fn set_keyboard(window: *mut c_void, enabled: bool) {
+		system::set_keyboard(window, enabled);
 	}
 
-	pub fn parse_modifiers(_text: &str) -> Option<u32> {
-		None
+	pub fn parse_shortcut(text: &str) -> Option<(u32, u32)> {
+		let keys = keys();
+		let mut modifiers = 0;
+		let mut key = None;
+		for part in text.split('+').map(str::trim) {
+			match part.to_ascii_lowercase().as_str() {
+				"ctrl" => modifiers |= CONTROL,
+				"alt" => modifiers |= ALT,
+				"shift" => modifiers |= SHIFT,
+				"win" | "cmd" => modifiers |= SUPER,
+				name => key = Some(keys.iter().position(|(known, _)| known == name)? as u32),
+			}
+		}
+		(modifiers != 0 && modifiers != SHIFT).then_some(())?;
+		Some((modifiers, key?))
 	}
 
-	pub fn set_peek(_hwnd: *mut c_void, _half_width: i32) {}
-
-	pub fn clear_peek() {}
-
-	pub fn set_answer_keys(_hwnd: *mut c_void, _modifiers: Option<u32>) {}
-
-	pub fn set_hotkey(_hwnd: *mut c_void, _modifiers: u32, _key: u32) -> bool {
-		false
+	pub fn parse_modifiers(text: &str) -> Option<u32> {
+		parse_shortcut(&format!("{text}+1")).map(|(modifiers, _)| modifiers)
 	}
 
-	pub fn open_url(_url: &str) {}
-
-	pub fn chime() {}
-
-	pub fn set_launcher_hotkey(_hwnd: *mut c_void, _shortcut: &str) -> bool {
-		false
+	pub fn set_peek(window: *mut c_void, half_width: i32) {
+		let Some(zone) = system::peek_zone(window, half_width) else {
+			return;
+		};
+		if let Ok(mut current) = PEEK.lock() {
+			*current = Some(zone);
+		}
+		if PEEKING.swap(true, Ordering::SeqCst) {
+			return;
+		}
+		let _ = std::thread::Builder::new().name("halo-peek".to_owned()).spawn(|| {
+			let mut inside_since: Option<Instant> = None;
+			let mut fired = false;
+			loop {
+				let Some((center, top, half)) = PEEK.lock().ok().and_then(|zone| *zone) else {
+					PEEKING.store(false, Ordering::SeqCst);
+					return;
+				};
+				let inside = system::pointer().is_some_and(|(x, y)| y >= top - 1.0 && (x - center).abs() <= half);
+				if inside {
+					let since = *inside_since.get_or_insert_with(Instant::now);
+					if !fired && since.elapsed() >= Duration::from_millis(250) {
+						fired = true;
+						emit(NativeEvent::Peek);
+					}
+				} else {
+					inside_since = None;
+					fired = false;
+				}
+				std::thread::sleep(Duration::from_millis(if inside { 50 } else { 120 }));
+			}
+		});
 	}
 
-	pub fn foreground_window() -> *mut c_void {
-		std::ptr::null_mut()
+	pub fn clear_peek() {
+		if let Ok(mut zone) = PEEK.lock() {
+			*zone = None;
+		}
 	}
 
-	pub fn set_dictation_hotkey(_hwnd: *mut c_void) -> bool {
-		false
+	pub fn set_answer_keys(_window: *mut c_void, modifiers: Option<u32>) {
+		let keys = keys();
+		let index = |name: &str| keys.iter().position(|(known, _)| known == name).unwrap_or(0) as u32;
+		let wanted = modifiers.map(|modifiers| (1..=9u8).map(|digit| (digit, index(&digit.to_string()))).chain([(0, index("escape")), (10, index("enter"))]).filter_map(|(answer, key)| hotkey(modifiers, key).map(|hotkey| (hotkey, Role::Answer(answer)))).collect()).unwrap_or_default();
+		bind(|role| matches!(role, Role::Answer(_)), wanted);
 	}
 
-	pub fn in_foreground(_pid: u32) -> bool {
-		false
+	pub fn set_hotkey(_window: *mut c_void, modifiers: u32, key: u32) -> bool {
+		hotkey(modifiers, key).is_some_and(|hotkey| bind(|role| role == Role::Pin, vec![(hotkey, Role::Pin)]))
 	}
 
-	pub fn foreground_processes_named(_executable: &str) -> Vec<u32> {
-		Vec::new()
+	pub fn set_launcher_hotkey(_window: *mut c_void, shortcut: &str) -> bool {
+		parse_shortcut(shortcut).and_then(|(modifiers, key)| hotkey(modifiers, key)).is_some_and(|hotkey| bind(|role| role == Role::Launcher, vec![(hotkey, Role::Launcher)]))
+	}
+
+	pub fn set_dictation_hotkey(_window: *mut c_void) -> bool {
+		let dictate = HotKey::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyD);
+		let read = HotKey::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyL);
+		bind(|role| matches!(role, Role::Dictate | Role::Read), vec![(read, Role::Read), (dictate, Role::Dictate)])
 	}
 
 	pub fn dictation_key_down() -> bool {
-		false
+		DICTATING.load(Ordering::SeqCst)
+	}
+
+	pub fn foreground_window() -> *mut c_void {
+		system::frontmost().map_or(std::ptr::null_mut(), |pid| pid as usize as *mut c_void)
 	}
 
 	pub fn center_of(_window: *mut c_void) -> Option<(i32, i32)> {
 		None
 	}
 
-	pub fn activate(_window: *mut c_void) -> bool {
-		false
+	pub fn activate(window: *mut c_void) -> bool {
+		!window.is_null() && system::activate(window as usize as i32)
 	}
 
-	pub fn focus_process(_pid: u32) -> bool {
-		false
+	pub fn chime() {
+		system::beep();
+	}
+
+	pub fn trash_app() -> bool {
+		system::trash_app()
+	}
+
+	pub fn open_url(url: &str) {
+		if !url.starts_with("https://") {
+			return;
+		}
+		let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+		let _ = Command::new(opener).arg(url).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+	}
+
+	fn parents() -> HashMap<u32, (u32, String)> {
+		let Ok(output) = Command::new("ps").args(["-axo", "pid=,ppid=,comm="]).stderr(Stdio::null()).output() else {
+			return HashMap::new();
+		};
+		String::from_utf8_lossy(&output.stdout)
+			.lines()
+			.filter_map(|line| {
+				let mut parts = line.split_whitespace();
+				let pid = parts.next()?.parse().ok()?;
+				let parent = parts.next()?.parse().ok()?;
+				let name = parts.collect::<Vec<_>>().join(" ");
+				Some((pid, (parent, name.rsplit('/').next().unwrap_or(&name).to_owned())))
+			})
+			.collect()
+	}
+
+	fn ancestors(pid: u32) -> Vec<u32> {
+		let parents = parents();
+		let mut chain = vec![pid];
+		let mut current = pid;
+		while let Some((parent, _)) = parents.get(&current) {
+			if *parent <= 1 || chain.contains(parent) || chain.len() > 16 {
+				break;
+			}
+			chain.push(*parent);
+			current = *parent;
+		}
+		chain
+	}
+
+	pub fn in_foreground(pid: u32) -> bool {
+		system::frontmost().is_some_and(|front| ancestors(pid).contains(&(front as u32)))
+	}
+
+	pub fn foreground_processes_named(_executable: &str) -> Vec<u32> {
+		Vec::new()
+	}
+
+	pub fn focus_process(pid: u32) -> bool {
+		ancestors(pid).into_iter().any(|candidate| system::activate(candidate as i32))
 	}
 
 	pub fn focus_named(_executable: &str) -> bool {
 		false
 	}
 
-	pub fn process_name(_pid: u32) -> Option<String> {
-		None
+	pub fn process_name(pid: u32) -> Option<String> {
+		parents().remove(&pid).map(|(_, name)| name)
 	}
 
-	pub fn set_clipboard(_text: &str) -> bool {
-		false
+	pub fn set_clipboard(text: &str) -> bool {
+		let candidates: &[(&str, &[&str])] = if cfg!(target_os = "macos") { &[("pbcopy", &[])] } else { &[("wl-copy", &[]), ("xclip", &["-selection", "clipboard"]), ("xsel", &["--clipboard", "--input"])] };
+		candidates.iter().any(|(program, arguments)| {
+			let Ok(mut child) = Command::new(program).args(*arguments).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() else {
+				return false;
+			};
+			let written = child.stdin.take().is_some_and(|mut stdin| std::io::Write::write_all(&mut stdin, text.as_bytes()).is_ok());
+			written && child.wait().is_ok_and(|status| status.success())
+		})
 	}
+
+	#[cfg(target_os = "macos")]
+	mod system {
+		use std::ffi::c_void;
+		use std::sync::atomic::{AtomicBool, Ordering};
+		use std::sync::{Mutex, OnceLock};
+
+		use objc2::ffi::object_setClass;
+		use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Sel};
+		use objc2::{class, msg_send, sel};
+		use objc2_foundation::{NSPoint, NSRect, NSString, NSURL};
+
+		const STATUS_LEVEL: isize = 25;
+		const NONACTIVATING_PANEL: usize = 1 << 7;
+		const ALL_SPACES: usize = 1 << 0;
+		const STATIONARY: usize = 1 << 4;
+		const IGNORES_CYCLE: usize = 1 << 6;
+		const FULL_SCREEN_AUXILIARY: usize = 1 << 8;
+		const IGNORING_OTHER_APPS: usize = 1 << 1;
+
+		static KEYBOARD: AtomicBool = AtomicBool::new(false);
+		static PREVIOUS: Mutex<Option<i32>> = Mutex::new(None);
+
+		#[link(name = "AppKit", kind = "framework")]
+		unsafe extern "C" {
+			fn NSBeep();
+		}
+
+		#[link(name = "CoreGraphics", kind = "framework")]
+		unsafe extern "C" {
+			fn CGGetActiveDisplayList(capacity: u32, displays: *mut u32, count: *mut u32) -> i32;
+			fn CGDisplayBounds(display: u32) -> NSRect;
+			fn CGDisplayPixelsWide(display: u32) -> usize;
+		}
+
+		pub fn screens() -> Vec<(i64, i64, i64, i64, usize)> {
+			let mut displays = [0u32; 16];
+			let mut count = 0;
+			if unsafe { CGGetActiveDisplayList(displays.len() as u32, displays.as_mut_ptr(), &mut count) } != 0 {
+				return Vec::new();
+			}
+			displays[..count as usize]
+				.iter()
+				.map(|display| {
+					let bounds = unsafe { CGDisplayBounds(*display) };
+					(bounds.origin.x as i64, bounds.origin.y as i64, bounds.size.width as i64, bounds.size.height as i64, unsafe { CGDisplayPixelsWide(*display) })
+				})
+				.collect()
+		}
+
+		extern "C-unwind" fn can_become_key(_this: &AnyObject, _command: Sel) -> Bool {
+			Bool::new(KEYBOARD.load(Ordering::SeqCst))
+		}
+
+		fn panel_class() -> &'static AnyClass {
+			static CLASS: OnceLock<&'static AnyClass> = OnceLock::new();
+			CLASS.get_or_init(|| {
+				let mut builder = ClassBuilder::new(c"HaloIslandPanel", class!(NSPanel)).expect("HaloIslandPanel is registered once");
+				unsafe {
+					builder.add_method(sel!(canBecomeKeyWindow), can_become_key as extern "C-unwind" fn(_, _) -> _);
+				}
+				builder.register()
+			})
+		}
+
+		pub fn prepare(window: *mut c_void) {
+			if window.is_null() {
+				return;
+			}
+			unsafe {
+				object_setClass(window.cast(), (panel_class() as *const AnyClass).cast());
+				let window = &*(window as *mut AnyObject);
+				let mask: usize = msg_send![window, styleMask];
+				let _: () = msg_send![window, setStyleMask: mask | NONACTIVATING_PANEL];
+				let _: () = msg_send![window, setLevel: STATUS_LEVEL];
+				let _: () = msg_send![window, setCollectionBehavior: ALL_SPACES | STATIONARY | IGNORES_CYCLE | FULL_SCREEN_AUXILIARY];
+				let _: () = msg_send![window, setHidesOnDeactivate: false];
+				let _: () = msg_send![window, setFloatingPanel: true];
+				let _: () = msg_send![window, setBecomesKeyOnlyIfNeeded: true];
+				let _: () = msg_send![window, setHasShadow: false];
+			}
+		}
+
+		pub fn set_keyboard(window: *mut c_void, enabled: bool) {
+			if window.is_null() {
+				return;
+			}
+			KEYBOARD.store(enabled, Ordering::SeqCst);
+			unsafe {
+				let window = &*(window as *mut AnyObject);
+				if enabled {
+					if let Ok(mut previous) = PREVIOUS.lock() {
+						*previous = frontmost().filter(|pid| *pid != std::process::id() as i32);
+					}
+					let _: () = msg_send![window, makeKeyWindow];
+				} else {
+					let _: () = msg_send![window, resignKeyWindow];
+					if let Some(pid) = PREVIOUS.lock().ok().and_then(|mut previous| previous.take()) {
+						activate(pid);
+					}
+				}
+			}
+		}
+
+		fn running(pid: i32) -> *mut AnyObject {
+			unsafe { msg_send![class!(NSRunningApplication), runningApplicationWithProcessIdentifier: pid] }
+		}
+
+		pub fn frontmost() -> Option<i32> {
+			unsafe {
+				let workspace: *mut AnyObject = msg_send![class!(NSWorkspace), sharedWorkspace];
+				let application: *mut AnyObject = msg_send![&*workspace, frontmostApplication];
+				(!application.is_null()).then(|| msg_send![&*application, processIdentifier])
+			}
+		}
+
+		pub fn activate(pid: i32) -> bool {
+			let application = running(pid);
+			if application.is_null() {
+				return false;
+			}
+			unsafe {
+				let policy: isize = msg_send![&*application, activationPolicy];
+				if policy != 0 {
+					return false;
+				}
+				msg_send![&*application, activateWithOptions: IGNORING_OTHER_APPS]
+			}
+		}
+
+		pub fn beep() {
+			unsafe {
+				NSBeep();
+			}
+		}
+
+		pub fn trash_app() -> bool {
+			let Some(bundle) = std::env::current_exe().ok().and_then(|executable| executable.ancestors().find(|path| path.extension().is_some_and(|extension| extension == "app")).map(std::path::Path::to_path_buf)) else {
+				return false;
+			};
+			let path = NSString::from_str(&bundle.display().to_string());
+			let url = NSURL::fileURLWithPath(&path);
+			unsafe {
+				let manager: *mut AnyObject = msg_send![class!(NSFileManager), defaultManager];
+				msg_send![&*manager, trashItemAtURL: &*url, resultingItemURL: std::ptr::null_mut::<*mut AnyObject>(), error: std::ptr::null_mut::<*mut AnyObject>()]
+			}
+		}
+
+		pub fn peek_zone(window: *mut c_void, half_width: i32) -> Option<(f64, f64, f64)> {
+			if window.is_null() {
+				return None;
+			}
+			let (frame, scale) = unsafe {
+				let window = &*(window as *mut AnyObject);
+				let frame: NSRect = msg_send![window, frame];
+				let scale: f64 = msg_send![window, backingScaleFactor];
+				(frame, scale.max(1.0))
+			};
+			Some((frame.origin.x + frame.size.width / 2.0, frame.origin.y + frame.size.height, half_width as f64 / scale))
+		}
+
+		pub fn pointer() -> Option<(f64, f64)> {
+			let point: NSPoint = unsafe { msg_send![class!(NSEvent), mouseLocation] };
+			Some((point.x, point.y))
+		}
+	}
+
+	#[cfg(not(target_os = "macos"))]
+	mod system {
+		use std::ffi::c_void;
+
+		pub fn prepare(_window: *mut c_void) {}
+
+		pub fn set_keyboard(_window: *mut c_void, _enabled: bool) {}
+
+		pub fn frontmost() -> Option<i32> {
+			None
+		}
+
+		pub fn screens() -> Vec<(i64, i64, i64, i64, usize)> {
+			Vec::new()
+		}
+
+		pub fn activate(_pid: i32) -> bool {
+			false
+		}
+
+		pub fn beep() {}
+
+		pub fn trash_app() -> bool {
+			false
+		}
+
+		pub fn peek_zone(_window: *mut c_void, _half_width: i32) -> Option<(f64, f64, f64)> {
+			None
+		}
+
+		pub fn pointer() -> Option<(f64, f64)> {
+			None
+		}
+	}
+}
+
+#[cfg(not(windows))]
+pub use imp::{region_contains, trash_app};
+
+#[cfg(windows)]
+pub fn trash_app() -> bool {
+	false
 }
 
 pub use imp::{activate, center_of, chime, clear_peek, dictation_key_down, foreground_processes_named, in_foreground, set_dictation_hotkey, foreground_window, set_launcher_hotkey, focus_named, focus_process, fullscreen_on_primary, process_name, set_clipboard, open_url, parse_modifiers, parse_shortcut, prepare, set_answer_keys, set_hotkey, set_peek, set_keyboard, set_region, show, single_instance};

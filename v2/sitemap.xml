@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+    <url>
+         <loc>https://zeldown.github.io/claude-halo/plugins/v2/</loc>
+         <lastmod>2026-12-08</lastmod>
+    </url>
+    <url>
+         <loc>https://zeldown.github.io/claude-halo/plugins/v2/bar/</loc>
+         <lastmod>2026-12-08</lastmod>
+    </url>
+    <url>
+         <loc>https://zeldown.github.io/claude-halo/plugins/v2/changelog/</loc>
+         <lastmod>2026-12-08</lastmod>
+    </url>
+    <url>
+         <loc>https://zeldown.github.io/claude-halo/plugins/v2/distribution/</loc>
+         <lastmod>2026-12-08</lastmod>
+    </url>
+    <url>
+         <loc>https://zeldown.github.io/claude-halo/plugins/v2/manifest/</loc>
+         <lastmod>2026-12-08</lastmod>
+    </url>
+    <url>
+         <loc>https://zeldown.github.io/claude-halo/plugins/v2/protocol/</loc>
+         <lastmod>2026-12-08</lastmod>
+    </url>
+    <url>
+         <loc>https://zeldown.github.io/claude-halo/plugins/v2/tools/</loc>
+         <lastmod>2026-12-08</lastmod>
+    </url>
+</urlset>

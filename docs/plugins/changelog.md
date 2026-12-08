@@ -4,6 +4,7 @@ Within an API version, Halo only adds optional fields and methods. A removal onl
 
 ## API v2
 
+- **Host**: `host.open`; `host.exec` finds `.cmd` and `.bat` commands; slow `host.exec` and `host.http` calls no longer hold the plugin's other messages.
 - **Tools for Claude**: `contributes.tools`, `tools.call`.
 - **Secrets**: `host.secret.get`, `host.secret.set`, `host.secret.delete`, kept in the system keychain.
 - **Distribution**: signed `.haloplugin` packages, pinned author keys, registries, automatic updates that ask for nothing more.

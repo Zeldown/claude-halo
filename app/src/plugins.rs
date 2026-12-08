@@ -3,7 +3,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
@@ -41,6 +41,8 @@ const TOKEN_LIFETIME: Duration = Duration::from_secs(600);
 const VIEW_WITHIN: Duration = Duration::from_secs(5);
 const TOOL_WITHIN: Duration = Duration::from_secs(60);
 const MAX_SECRET: usize = 4096;
+const MAX_CALLS: usize = 4;
+const GESTURE_WITHIN: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -164,7 +166,7 @@ pub fn host_call(manifest: &Manifest, method: &str, params: &Value, home: &Path,
 			}
 			let arguments: Vec<String> = params.get("args").and_then(Value::as_array).map(|list| list.iter().filter_map(Value::as_str).map(str::to_owned).collect()).unwrap_or_default();
 			let timeout = Duration::from_millis(params.get("timeoutMs").and_then(Value::as_u64).unwrap_or(30_000).min(120_000));
-			run_command(&command, &arguments, timeout)
+			run_command(&executable(&command), &arguments, timeout)
 		}
 		"host.http" => {
 			let url = text("url").ok_or_else(invalid)?;
@@ -208,7 +210,23 @@ fn read_store(path: &Path) -> BTreeMap<String, Value> {
 	fs::read_to_string(path).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
 }
 
-fn run_command(command: &str, arguments: &[String], timeout: Duration) -> Result<Value, (i64, String)> {
+fn web_url(url: &str) -> bool {
+	(url.starts_with("https://") || url.starts_with("http://")) && url.len() <= 2048 && !url.chars().any(|character| character.is_whitespace() || character.is_control())
+}
+
+fn executable(command: &str) -> PathBuf {
+	let directories = std::env::var_os("PATH").map(|paths| std::env::split_paths(&paths).collect::<Vec<_>>()).unwrap_or_default();
+	find_executable(command, &directories).unwrap_or_else(|| PathBuf::from(command))
+}
+
+fn find_executable(command: &str, directories: &[PathBuf]) -> Option<PathBuf> {
+	if !cfg!(windows) || Path::new(command).extension().is_some() {
+		return None;
+	}
+	directories.iter().flat_map(|directory| ["com", "exe", "bat", "cmd"].map(|extension| directory.join(format!("{command}.{extension}")))).find(|candidate| candidate.is_file())
+}
+
+fn run_command(command: &Path, arguments: &[String], timeout: Duration) -> Result<Value, (i64, String)> {
 	let mut process = Command::new(command);
 	process.args(arguments).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
 	#[cfg(windows)]
@@ -295,6 +313,8 @@ pub struct Handle {
 	views: Mutex<HashMap<String, (Template, View)>>,
 	viewer: Viewer,
 	ended: AtomicBool,
+	calls: AtomicUsize,
+	gesture: Mutex<Option<Instant>>,
 }
 
 impl Handle {
@@ -311,6 +331,8 @@ impl Handle {
 			views: Mutex::new(HashMap::new()),
 			viewer,
 			ended: AtomicBool::new(false),
+			calls: AtomicUsize::new(0),
+			gesture: Mutex::new(None),
 		}
 	}
 
@@ -322,6 +344,16 @@ impl Handle {
 		if let Ok(mut used) = self.used.lock() {
 			*used = Instant::now();
 		}
+	}
+
+	fn gesture(&self) {
+		if let Ok(mut gesture) = self.gesture.lock() {
+			*gesture = Some(Instant::now());
+		}
+	}
+
+	fn gestured(&self) -> bool {
+		self.gesture.lock().ok().and_then(|mut gesture| gesture.take()).is_some_and(|at| at.elapsed() <= GESTURE_WITHIN)
 	}
 
 	fn idle(&self) -> bool {
@@ -597,6 +629,7 @@ impl Plugins {
 
 	pub fn invoke(&self, plugin: &str, item: &str, action: &str) {
 		if let Some(handle) = self.handles.lock().ok().and_then(|handles| handles.get(plugin).cloned()) {
+			handle.gesture();
 			handle.send(&notification("action.invoke", json!({ "itemId": item, "actionId": action })));
 		}
 	}
@@ -682,6 +715,7 @@ impl Plugins {
 		};
 		let mut params = invocation.params;
 		params["confirmation"] = confirmation;
+		handle.gesture();
 		handle.send(&notification(invocation.method, params));
 		Ok(())
 	}
@@ -764,6 +798,7 @@ impl Plugins {
 			return false;
 		};
 		handle.touch();
+		handle.gesture();
 		handle.send(&notification("source.open", json!({ "sourceId": source, "resultId": result })));
 		true
 	}
@@ -835,7 +870,7 @@ fn log_line(id: &str, text: &str) {
 	}
 }
 
-fn run_once(manifest: &Manifest, handle: &Handle, engine: &Sender<Input>, language: &str) -> bool {
+fn run_once(manifest: &Manifest, handle: &Arc<Handle>, engine: &Sender<Input>, language: &str) -> bool {
 	let directory = plugin_dir(&manifest.id);
 	let data = plugin_data_dir(&manifest.id);
 	if fs::create_dir_all(&data).is_err() {
@@ -1014,6 +1049,34 @@ fn run_once(manifest: &Manifest, handle: &Handle, engine: &Sender<Input>, langua
 				let _ = engine.send(Input::PluginNotice { plugin: manifest.id.clone(), name: manifest.name.clone(), notice: params });
 			}
 			("log", _) => log_line(&manifest.id, &params.get("message").and_then(Value::as_str).unwrap_or("").chars().take(2000).collect::<String>()),
+			("host.open", Some(id)) => {
+				let url = params.get("url").and_then(Value::as_str).unwrap_or("");
+				let reply = if !web_url(url) {
+					error(id, ERROR_INVALID, "invalid params")
+				} else if !handle.gestured() {
+					error(id, ERROR_DENIED, "permission denied")
+				} else {
+					crate::native::open_url(url);
+					result(id, json!({}))
+				};
+				handle.send(&reply);
+			}
+			(method @ ("host.exec" | "host.http"), Some(id)) => {
+				if handle.calls.fetch_add(1, Ordering::SeqCst) >= MAX_CALLS {
+					handle.calls.fetch_sub(1, Ordering::SeqCst);
+					handle.send(&error(id, ERROR_FAILED, "busy"));
+					continue;
+				}
+				let (manifest, method, id, handle, home, store) = (manifest.clone(), method.to_owned(), id.clone(), Arc::clone(handle), home.clone(), store.clone());
+				thread::spawn(move || {
+					let reply = match host_call(&manifest, &method, &params, &home, &store) {
+						Ok(value) => result(&id, value),
+						Err((code, text)) => error(&id, code, &text),
+					};
+					handle.calls.fetch_sub(1, Ordering::SeqCst);
+					handle.send(&reply);
+				});
+			}
 			(method, Some(id)) if method.starts_with("host.") => {
 				let reply = match host_call(manifest, method, &params, &home, &store) {
 					Ok(value) => result(id, value),
@@ -1392,7 +1455,7 @@ mod tests {
 	use halo_core::plugin::{Manifest, Risk, ERROR_DENIED};
 	use serde_json::json;
 
-	use super::{commit, host_call, plugin_dir, prepare, remove, Plugins, Registry};
+	use super::{commit, find_executable, host_call, plugin_dir, prepare, remove, run_command, web_url, Handle, Plugins, Registry};
 	use crate::engine::Input;
 
 	fn example() -> PathBuf {
@@ -1418,6 +1481,37 @@ mod tests {
 		assert_eq!(host_call(&manifest, "host.http", &json!({ "url": "https://example.com" }), home.path(), &store).unwrap_err().0, ERROR_DENIED);
 		host_call(&manifest, "host.store.set", &json!({ "key": "k", "value": 3 }), home.path(), &store).unwrap();
 		assert_eq!(host_call(&manifest, "host.store.get", &json!({ "key": "k" }), home.path(), &store).unwrap()["value"], 3);
+	}
+
+	#[test]
+	fn exec_finds_batch_commands_on_the_path() {
+		let folder = tempfile::tempdir().unwrap();
+		let directories = [folder.path().to_path_buf()];
+		let batch = folder.path().join("tool").with_extension("cmd");
+		fs::write(&batch, "@echo %*").unwrap();
+		let found = find_executable("tool", &directories).unwrap();
+		assert_eq!(found, batch);
+		let output = run_command(&found, &["--json".to_owned(), "said=two words".to_owned()], Duration::from_secs(10)).unwrap();
+		assert_eq!(output["code"], 0);
+		assert!(output["stdout"].as_str().unwrap().contains("said=two words"));
+		let program = folder.path().join("tool").with_extension("exe");
+		fs::write(&program, "").unwrap();
+		assert_eq!(find_executable("tool", &directories), Some(program));
+		assert_eq!(find_executable("missing", &directories), None);
+		assert_eq!(find_executable(&batch.display().to_string(), &directories), None);
+	}
+
+	#[test]
+	fn a_page_opens_only_from_a_web_address_right_after_a_user_action() {
+		assert!(web_url("http://10.0.0.1:9310/login#code=abc&next=%2F"));
+		assert!(web_url("https://example.com/page"));
+		assert!(!web_url("file:///C:/Windows/notepad.exe"));
+		assert!(!web_url("https://example.com/a b"));
+		let handle = Handle::new(false, Default::default());
+		assert!(!handle.gestured());
+		handle.gesture();
+		assert!(handle.gestured());
+		assert!(!handle.gestured());
 	}
 
 	#[test]

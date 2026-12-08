@@ -321,7 +321,7 @@ mod imp {
 	}
 
 	pub fn open_url(url: &str) {
-		if !url.starts_with("https://") {
+		if !url.starts_with("https://") && !url.starts_with("http://") {
 			return;
 		}
 		let wide = |text: &str| text.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
@@ -900,7 +900,7 @@ mod imp {
 	}
 
 	pub fn open_url(url: &str) {
-		if !url.starts_with("https://") {
+		if !url.starts_with("https://") && !url.starts_with("http://") {
 			return;
 		}
 		let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };

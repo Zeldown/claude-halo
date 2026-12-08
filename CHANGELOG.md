@@ -6,15 +6,20 @@ What changes in each version of Claude Halo, for the people who use it. Versions
 
 ### Added
 
-- Product page with features, SEO tags & sitemap.
-- Settings window, typed settings & tray icon.
-- Plugin commands & sources in the bar.
-- User-facing README with generated visuals.
+- A real settings window, opened from the launch bar, the island or the new icon in the notification area. Find any setting with the search, reset one or all, and move around with the keyboard.
+- Appearance with a live preview of the island and the bar: light or dark theme, six accent colors or your own, translucent bar, compact mode.
+- Every shortcut can be changed, with a warning when a combination is already taken.
+- An icon in the notification area to open the bar, pause notifications, reach plugins, settings and updates, or quit.
+- You can choose which claude command Halo uses.
+- Plugins can add commands and results to the launch bar. A command that changes something always asks for your confirmation first.
+
+### Improved
+
+- Answering permissions and questions from the island is now on by default for new installations.
 
 ### Fixed
 
-- Appindicator dependency for the Linux tray icon.
-- Release notes point Mac users to the help page.
+- On Linux, the .deb and .rpm packages now install what the notification area icon needs.
 
 ## 0.2.0 - 2026-12-08
 

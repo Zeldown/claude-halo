@@ -6,15 +6,20 @@ Ce qui change à chaque version de Claude Halo, pour celles et ceux qui l'utilis
 
 ### Nouveautés
 
-- Product page with features, SEO tags & sitemap.
-- Settings window, typed settings & tray icon.
-- Plugin commands & sources in the bar.
-- User-facing README with generated visuals.
+- Une vraie fenêtre de réglages, ouverte depuis la barre de lancement, l'island ou la nouvelle icône de la zone de notification. Retrouvez n'importe quel réglage avec la recherche, réinitialisez-en un ou tous, et naviguez au clavier.
+- L'apparence avec un aperçu en direct de l'island et de la barre : thème clair ou sombre, six couleurs d'accent ou la vôtre, barre translucide, mode compact.
+- Chaque raccourci se modifie, avec un avertissement quand une combinaison est déjà prise.
+- Une icône dans la zone de notification pour ouvrir la barre, mettre les notifications en pause, accéder aux plugins, aux réglages et aux mises à jour, ou quitter.
+- Vous pouvez choisir la commande claude qu'utilise Halo.
+- Les plugins peuvent ajouter des commandes et des résultats dans la barre de lancement. Une commande qui modifie quelque chose demande toujours votre confirmation avant.
+
+### Améliorations
+
+- Répondre aux permissions et aux questions depuis l'island est maintenant activé par défaut pour les nouvelles installations.
 
 ### Corrections
 
-- Appindicator dependency for the Linux tray icon.
-- Release notes point Mac users to the help page.
+- Sous Linux, les paquets .deb et .rpm installent maintenant ce dont l'icône de la zone de notification a besoin.
 
 ## 0.2.0 - 2026-12-08
 

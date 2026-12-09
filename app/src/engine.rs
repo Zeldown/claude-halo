@@ -58,13 +58,14 @@ pub struct Engine {
 	reload_plugins: Cell<bool>,
 	toggle_pin: Cell<bool>,
 	toggle_bar: Cell<bool>,
+	open_bar: Cell<bool>,
 	promotions: std::cell::RefCell<Vec<Value>>,
 	tool_calls: std::cell::RefCell<Vec<(Value, Responder)>>,
 }
 
 impl Engine {
 	pub fn new(token: String, config_dirs: Vec<PathBuf>, sender: Sender<Input>, answers: bool) -> Engine {
-		Engine { model: Model::new(), presence: Presence::new(), token, config_dirs, waiting: HashMap::new(), watched: HashSet::new(), sender, answers, hold_ms: HOLD_MS, plugins: BTreeMap::new(), notices: Vec::new(), reload_plugins: Cell::new(false), toggle_pin: Cell::new(false), toggle_bar: Cell::new(false), promotions: std::cell::RefCell::new(Vec::new()), tool_calls: std::cell::RefCell::new(Vec::new()) }
+		Engine { model: Model::new(), presence: Presence::new(), token, config_dirs, waiting: HashMap::new(), watched: HashSet::new(), sender, answers, hold_ms: HOLD_MS, plugins: BTreeMap::new(), notices: Vec::new(), reload_plugins: Cell::new(false), toggle_pin: Cell::new(false), toggle_bar: Cell::new(false), open_bar: Cell::new(false), promotions: std::cell::RefCell::new(Vec::new()), tool_calls: std::cell::RefCell::new(Vec::new()) }
 	}
 
 	pub fn take_promotions(&self) -> Vec<Value> {
@@ -85,6 +86,10 @@ impl Engine {
 
 	pub fn take_bar_toggle(&self) -> bool {
 		self.toggle_bar.replace(false)
+	}
+
+	pub fn take_bar_open(&self) -> bool {
+		self.open_bar.replace(false)
 	}
 
 	pub fn take_plugin_reload(&self) -> bool {
@@ -223,8 +228,10 @@ impl Engine {
 				if envelope.payload.get("pin").is_some() {
 					self.toggle_pin.set(true);
 				}
-				if envelope.payload.get("bar").is_some() {
-					self.toggle_bar.set(true);
+				match envelope.payload.get("bar").and_then(Value::as_str) {
+					Some("open") => self.open_bar.set(true),
+					Some(_) => self.toggle_bar.set(true),
+					None => {}
 				}
 				if let Some(promote) = envelope.payload.get("promote") {
 					self.promotions.borrow_mut().push(promote.clone());

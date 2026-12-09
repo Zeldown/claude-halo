@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use halo_core::dictation::{self, Dictation, Stop, Tick};
 use serde::Serialize;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager};
@@ -17,7 +18,6 @@ use crate::native;
 
 const EVENT: &str = "halo://voice";
 const RATE: u32 = 16_000;
-const TAP: Duration = Duration::from_millis(300);
 const PARTIAL: Duration = Duration::from_millis(600);
 const LEVELS: usize = 28;
 
@@ -190,8 +190,8 @@ fn correct(app: &AppHandle, text: String) -> Correction {
 }
 
 struct Recording {
-	stop: Arc<AtomicBool>,
-	toggled: bool,
+	target: &'static str,
+	requested: Option<Stop>,
 }
 
 pub(crate) struct Engine {
@@ -264,6 +264,7 @@ impl Engine {
 		command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
 		hide(&mut command);
 		let mut child = command.spawn().ok()?;
+		native::tie(&child);
 		let stdin = child.stdin.take()?;
 		let stdout = child.stdout.take()?;
 		let (sender, replies) = mpsc::channel();
@@ -400,12 +401,10 @@ pub fn setup(app: &tauri::App) {
 }
 
 pub fn pressed(app: &AppHandle) {
+	let since = Instant::now();
+	let front = native::foreground_window() as usize;
 	let voice = app.state::<Arc<Voice>>().inner().clone();
-	let toggled_off = voice.recording.lock().ok().and_then(|mut recording| recording.as_mut().filter(|recording| recording.toggled).map(|recording| recording.stop.store(true, Ordering::SeqCst))).is_some();
-	if toggled_off {
-		return;
-	}
-	if voice.recording.lock().is_ok_and(|recording| recording.is_some()) {
+	if request(&voice, Stop::Shortcut) {
 		return;
 	}
 	let session = foreground_session(app);
@@ -421,17 +420,27 @@ pub fn pressed(app: &AppHandle) {
 		emit(app, target, "unavailable", Vec::new(), "", Some("model"));
 		return;
 	};
+	{
+		let Ok(mut recording) = voice.recording.lock() else {
+			return;
+		};
+		if recording.is_some() {
+			return;
+		}
+		*recording = Some(Recording { target, requested: None });
+	}
 	let stop = Arc::new(AtomicBool::new(false));
 	let samples = Arc::new(Mutex::new(Vec::new()));
 	let rate = Arc::new(AtomicU64::new(RATE as u64));
 	crate::gui::wake_island(app);
 	if !capture(stop.clone(), samples.clone(), rate.clone()) {
+		if let Ok(mut recording) = voice.recording.lock() {
+			*recording = None;
+		}
 		emit(app, target, "unavailable", Vec::new(), "", Some("microphone"));
 		return;
 	}
-	if let Ok(mut recording) = voice.recording.lock() {
-		*recording = Some(Recording { stop: stop.clone(), toggled: false });
-	}
+	escape(app, true);
 	emit(app, target, "listening", vec![0.0; LEVELS], "", None);
 	let warm = voice.clone();
 	let warm_model = model.clone();
@@ -452,7 +461,43 @@ pub fn pressed(app: &AppHandle) {
 		}
 	});
 	let app = app.clone();
-	thread::spawn(move || run(app, target, session, voice, stop, samples, rate));
+	thread::spawn(move || run(app, Listening { target, session, since, front }, voice, stop, samples, rate));
+}
+
+fn request(voice: &Voice, ending: Stop) -> bool {
+	let Ok(mut recording) = voice.recording.lock() else {
+		return false;
+	};
+	let Some(recording) = recording.as_mut() else {
+		return false;
+	};
+	recording.requested.get_or_insert(ending);
+	true
+}
+
+pub fn stop(app: &AppHandle, ending: Stop) -> bool {
+	request(app.state::<Arc<Voice>>().inner(), ending)
+}
+
+pub fn bar_closed(app: &AppHandle) {
+	let voice = app.state::<Arc<Voice>>();
+	if voice.recording.lock().is_ok_and(|recording| recording.as_ref().is_some_and(|recording| recording.target == "bar")) {
+		request(voice.inner(), Stop::Away);
+	}
+}
+
+#[tauri::command]
+pub fn voice_stop(app: AppHandle) -> bool {
+	stop(&app, Stop::Click)
+}
+
+fn escape(app: &AppHandle, active: bool) {
+	let target = app.clone();
+	let _ = app.run_on_main_thread(move || {
+		if let Some(handle) = target.get_webview_window(crate::gui::LABEL).as_ref().and_then(crate::gui::hwnd) {
+			native::set_escape_hotkey(handle, active);
+		}
+	});
 }
 
 fn foreground_session(app: &AppHandle) -> Option<u32> {
@@ -541,36 +586,38 @@ fn transcribe(voice: &Voice, samples: &[f32], rate: u32) -> Option<String> {
 	reply.get("text").and_then(Value::as_str).map(str::to_owned)
 }
 
-fn run(app: AppHandle, target: &'static str, session: Option<u32>, voice: Arc<Voice>, stop: Arc<AtomicBool>, samples: Arc<Mutex<Vec<f32>>>, rate: Arc<AtomicU64>) {
-	let started = Instant::now();
-	let mut released = false;
+struct Listening {
+	target: &'static str,
+	session: Option<u32>,
+	since: Instant,
+	front: usize,
+}
+
+fn run(app: AppHandle, listening: Listening, voice: Arc<Voice>, stop: Arc<AtomicBool>, samples: Arc<Mutex<Vec<f32>>>, rate: Arc<AtomicU64>) {
+	let target = listening.target;
+	let mut dictation = Dictation::default();
 	let mut last_partial = Instant::now();
 	let mut partial = String::new();
-	while !stop.load(Ordering::SeqCst) {
-		thread::sleep(Duration::from_millis(33));
-		if !released && !native::dictation_key_down() {
-			released = true;
-			if started.elapsed() < TAP {
-				if let Ok(mut recording) = voice.recording.lock() {
-					if let Some(recording) = recording.as_mut() {
-						recording.toggled = true;
-					}
-				}
-			} else {
-				stop.store(true, Ordering::SeqCst);
-				break;
-			}
-		}
-		let snapshot = samples.lock().map(|buffer| buffer.clone()).unwrap_or_default();
+	loop {
 		let current = rate.load(Ordering::SeqCst) as u32;
+		let (shown, level) = samples.lock().map(|buffer| (levels(&buffer, current), dictation::loudness(&buffer, current))).unwrap_or_default();
+		let requested = voice.recording.lock().ok().and_then(|recording| recording.as_ref().and_then(|recording| recording.requested));
+		let tick = Tick { elapsed: listening.since.elapsed(), key_down: native::dictation_key_down(), focused: native::foreground_window() as usize == listening.front, level };
+		if requested.or_else(|| dictation.tick(tick)).is_some() {
+			break;
+		}
 		if last_partial.elapsed() >= PARTIAL && voice.engine.try_lock().is_ok_and(|engine| engine.is_some()) {
 			last_partial = Instant::now();
+			let snapshot = samples.lock().map(|buffer| buffer.clone()).unwrap_or_default();
 			if let Some(text) = transcribe(&voice, &snapshot, current) {
 				partial = text;
 			}
 		}
-		emit(&app, target, "listening", levels(&snapshot, current), &partial, None);
+		emit(&app, target, "listening", shown, &partial, None);
+		thread::sleep(Duration::from_millis(33));
 	}
+	stop.store(true, Ordering::SeqCst);
+	escape(&app, false);
 	let all = samples.lock().map(|buffer| buffer.clone()).unwrap_or_default();
 	let current = rate.load(Ordering::SeqCst) as u32;
 	emit(&app, target, "transcribing", levels(&all, current), &partial, None);
@@ -579,7 +626,7 @@ fn run(app: AppHandle, target: &'static str, session: Option<u32>, voice: Arc<Vo
 		thread::sleep(Duration::from_millis(100));
 	}
 	match transcribe(&voice, &all, current) {
-		Some(text) if !text.is_empty() && target == "terminal" => deliver(&app, session, text),
+		Some(text) if !text.is_empty() && target == "terminal" => deliver(&app, listening.session, text),
 		Some(text) if !text.is_empty() => emit(&app, target, "done", Vec::new(), &text, None),
 		Some(_) => emit(&app, target, "done", Vec::new(), "", Some("silence")),
 		None => emit(&app, target, "unavailable", Vec::new(), "", Some("engine")),
@@ -606,7 +653,27 @@ impl Drop for Voice {
 
 #[cfg(test)]
 mod tests {
-	use super::{ask_corrector, correction_prompt, levels, model_folder, rephrased, resample, spawn_corrector, transcribe, Engine, Voice, LEVELS};
+	use halo_core::dictation::Stop;
+
+	use super::{ask_corrector, correction_prompt, levels, model_folder, rephrased, request, resample, spawn_corrector, transcribe, Engine, Recording, Voice, LEVELS};
+
+	#[test]
+	fn a_stop_request_never_starts_a_dictation() {
+		let voice = Voice::default();
+		assert!(!request(&voice, Stop::Shortcut));
+		assert!(voice.recording.lock().unwrap().is_none());
+	}
+
+	#[test]
+	fn every_signal_stops_a_dictation_whether_held_or_hands_free() {
+		for signal in [Stop::Shortcut, Stop::Escape, Stop::Click, Stop::Away] {
+			let voice = Voice::default();
+			*voice.recording.lock().unwrap() = Some(Recording { target: "terminal", requested: None });
+			assert!(request(&voice, signal));
+			assert!(request(&voice, Stop::Shortcut));
+			assert_eq!(voice.recording.lock().unwrap().as_ref().and_then(|recording| recording.requested), Some(signal));
+		}
+	}
 
 	#[test]
 	#[ignore = "calls the installed claude command"]

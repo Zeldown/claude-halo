@@ -190,6 +190,12 @@ pub fn toggle(app: &AppHandle, shared: &Shared) {
 	let _ = window.emit("launcher://open", ());
 }
 
+pub fn open(app: &AppHandle, shared: &Shared) {
+	if !app.state::<Arc<Launcher>>().open.load(Ordering::SeqCst) {
+		toggle(app, shared);
+	}
+}
+
 pub fn is_open(app: &AppHandle) -> bool {
 	app.get_webview_window(LABEL).is_some_and(|window| window.is_visible().unwrap_or(false))
 }
@@ -199,6 +205,7 @@ pub fn hide(app: &AppHandle, restore: bool) {
 	if !launcher.open.swap(false, Ordering::SeqCst) {
 		return;
 	}
+	crate::voice::bar_closed(app);
 	let Some(window) = app.get_webview_window(LABEL) else {
 		return;
 	};

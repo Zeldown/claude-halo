@@ -411,7 +411,7 @@
 		const labels = { inserted: "voice.inserted", sent: "voice.sent", copied: "voice.copied", correcting: "voice.correcting", kept: "voice.kept" };
 		const label = labels[voice.reason] ? "<span class=\"meta keep voice-label" + (voice.reason === "copied" ? " warn" : "") + "\">" + escape(t(labels[voice.reason])) + "</span>" : "";
 		const wave = voice.state === "done" || voice.state === "unavailable" || voice.reason === "correcting" ? "" : "<span class=\"wave\" aria-hidden=\"true\">" + bars + "</span>";
-		return "<div class=\"row pill voice " + voice.state + "\"><span class=\"mic\">" + ICONS.mic(live) + "</span>" + wave + "<span class=\"voice-text grow" + tone + "\" title=\"" + escape(text) + "\">" + escape(text) + "</span>" + label + "</div>";
+		return "<div class=\"row pill voice " + voice.state + "\"" + (live ? " data-voice-stop" : "") + "><span class=\"mic\">" + ICONS.mic(live) + "</span>" + wave + "<span class=\"voice-text grow" + tone + "\" title=\"" + escape(text) + "\">" + escape(text) + "</span>" + label + "</div>";
 	}
 
 	function diffWords(before, after) {
@@ -1606,6 +1606,10 @@
 		const action = event.target.closest("[data-action]");
 		if (action) {
 			handleAction(action.dataset.action);
+			return;
+		}
+		if (event.target.closest("[data-voice-stop]")) {
+			invoke("voice_stop");
 			return;
 		}
 		if (event.target.closest("[data-read-stop]")) {

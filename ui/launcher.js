@@ -308,7 +308,7 @@
 			return "";
 		}
 		const bars = new Array(10).fill(0).concat(dictation.levels || []).slice(-10).map((level) => "<i style=\"transform: scaleY(" + Math.max(0.15, level).toFixed(3) + ");\"></i>").join("");
-		return "<span class=\"dictate" + (dictation.state === "transcribing" ? " busy" : "") + "\" title=\"" + escape(t(dictation.state === "transcribing" ? "bar.voice.transcribing" : "bar.voice.listening")) + "\">" + ICONS.mic() + "<span class=\"wave\">" + bars + "</span></span>";
+		return "<span class=\"dictate" + (dictation.state === "transcribing" ? " busy\"" : "\" data-dictate-stop") + " title=\"" + escape(t(dictation.state === "transcribing" ? "bar.voice.transcribing" : "bar.voice.listening")) + "\">" + ICONS.mic() + "<span class=\"wave\">" + bars + "</span></span>";
 	}
 
 	function placeDictation(text) {
@@ -2293,6 +2293,10 @@
 			return;
 		}
 		if (state.view === "plugin" && state.pview && pluginViewClick(event)) {
+			return;
+		}
+		if (event.target.closest("[data-dictate-stop]")) {
+			invoke("voice_stop");
 			return;
 		}
 		const removal = event.target.closest("[data-image-remove]");

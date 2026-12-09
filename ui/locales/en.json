@@ -558,7 +558,7 @@
 			"wsl": "WSL folder: the task opens in the terminal."
 		},
 		"voice": {
-			"listening": "Dictating: speak, you can also type",
+			"listening": "Dictating: speak, you can also type. Click or Esc to stop",
 			"transcribing": "Transcribing…",
 			"noModel": "Voice model not installed: Settings, Voice",
 			"noMicrophone": "No microphone available",
@@ -608,7 +608,7 @@
 		}
 	},
 	"voice": {
-		"listening": "Listening…",
+		"listening": "Listening… Esc or click to stop",
 		"transcribing": "Transcribing…",
 		"silence": "Nothing heard",
 		"noModel": "Voice model not installed: Settings, Voice",

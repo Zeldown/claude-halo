@@ -72,6 +72,7 @@ fn main() {
 			platform::attach_parent_console();
 			cli::plugin(&arguments[1..])
 		}
+		Some("restore") => cli::restore(),
 		Some("collect") => {
 			platform::attach_parent_console();
 			cli::collect()

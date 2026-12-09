@@ -38,6 +38,24 @@ jobs:
       - name: Hidden when calm
         run: node tools/capture.mjs . captures/calm calm
 
+  installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Build the Windows installer
+        run: npx --yes @tauri-apps/cli@2.13.0 build --bundles nsis
+      - name: Install over the published version, again, as an update, then uninstall
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo "$GITHUB_REPOSITORY" --pattern "*x64-setup.exe" --dir previous
+          node tools/installer-test.mjs target/release/bundle/nsis/*-setup.exe previous/*-setup.exe
+
   unix:
     strategy:
       fail-fast: false

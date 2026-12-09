@@ -258,7 +258,11 @@ pub(crate) fn settings_changes(install: bool, exe: &Path, target: &Target) -> Ve
 }
 
 pub fn install(install: bool, dry_run: bool, exe: Option<PathBuf>, target: &Target) -> i32 {
-	let exe = exe.unwrap_or_else(installed_exe);
+	let exe = exe.unwrap_or_else(platform::program);
+	if install && !exe.is_file() {
+		locale::warn("cli.missingExe", &[("path", &exe.display())]);
+		return 1;
+	}
 	let stamp = platform::local_stamp();
 	let mut status = 0;
 	for (change, error) in settings_changes(install, &exe, target) {
@@ -770,6 +774,26 @@ pub fn setup(dry_run: bool, startup: bool) -> i32 {
 	status
 }
 
+pub fn restore() -> i32 {
+	if locale::first_launch() {
+		return 0;
+	}
+	let settings = locale::settings();
+	let exe = platform::program();
+	let target = Target { settings: None, answers: settings.answers, wsl: settings.wsl.clone() };
+	let stamp = platform::local_stamp();
+	let mut status = 0;
+	for (change, error) in settings_changes(true, &exe, &target) {
+		if error.is_none() && !change.is_empty() && change.apply(&stamp).is_err() {
+			status = 1;
+		}
+	}
+	if settings.startup && !platform::set_startup(STARTUP_NAME, Some(&startup_value(&exe))) {
+		status = 1;
+	}
+	status
+}
+
 pub fn teardown(dry_run: bool, keep_data: bool) -> i32 {
 	let mut status = install(false, dry_run, None, &Target { settings: None, answers: false, wsl: locale::settings().wsl });
 	if platform::startup_command(STARTUP_NAME).is_some() {
@@ -824,6 +848,29 @@ pub fn teardown(dry_run: bool, keep_data: bool) -> i32 {
 #[cfg(test)]
 mod interactive_tests {
 	use serde_json::json;
+
+	use super::Target;
+
+	#[test]
+	fn install_points_the_hooks_at_the_running_program() {
+		let directory = tempfile::tempdir().unwrap();
+		let settings = directory.path().join("settings.json");
+		std::fs::write(&settings, "{}").unwrap();
+		let target = Target { settings: Some(settings.clone()), answers: false, wsl: Vec::new() };
+		assert_eq!(super::install(true, false, None, &target), 0);
+		let program = std::env::current_exe().unwrap().display().to_string().replace('\\', "/");
+		assert!(std::fs::read_to_string(&settings).unwrap().contains(&program));
+	}
+
+	#[test]
+	fn install_never_writes_a_program_that_does_not_exist() {
+		let directory = tempfile::tempdir().unwrap();
+		let settings = directory.path().join("settings.json");
+		std::fs::write(&settings, "{}").unwrap();
+		let target = Target { settings: Some(settings.clone()), answers: false, wsl: Vec::new() };
+		assert_eq!(super::install(true, false, Some(directory.path().join("missing").join("claude-halo.exe")), &target), 1);
+		assert_eq!(std::fs::read_to_string(&settings).unwrap(), "{}");
+	}
 
 	#[test]
 	fn hooks_of_claude_processes_launched_by_halo_are_ignored() {

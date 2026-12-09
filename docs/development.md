@@ -72,7 +72,7 @@ The installed app is also a command line tool.
 | Command | |
 |---|---|
 | `claude-halo setup [--dry-run] [--no-startup]` | Connects Halo to Claude (hooks and status line in each `settings.json`, after a backup), and starts it with the system. The dry run prints every change, with the diff of each file. |
-| `claude-halo teardown [--dry-run] [--keep-data]` | Removes exactly what was added: hooks, status line wrapper, start with the system, plugins and data. |
+| `claude-halo teardown [--dry-run] [--keep-data]` | Removes exactly what was added: hooks, status line wrapper, start with the system, plugins and data. `--keep-data` keeps the installed plugins with their data. |
 | `claude-halo install [--exe <path>]` / `uninstall` | Only connects or disconnects Claude. The hooks call the program that runs the command unless `--exe` names another one, which must exist. |
 | `claude-halo restore` | Run by the installer: once Halo has been set up, connects Claude again with the installed program and restores the start with the system. An install over an existing version keeps the connection; only an uninstall asked by the user removes it. |
 | `claude-halo bar` | Opens or closes the launch bar (to bind to a desktop shortcut on Wayland). |

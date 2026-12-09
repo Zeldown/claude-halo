@@ -802,11 +802,8 @@ pub fn teardown(dry_run: bool, keep_data: bool) -> i32 {
 			platform::set_startup(STARTUP_NAME, None);
 		}
 	}
-	for record in plugins::Registry::load().plugins {
-		locale::say("extensions.removed", &[("id", &record.id)]);
-		if !dry_run && plugins::remove(&record.id).is_err() {
-			status = 1;
-		}
+	if !plugins::teardown(dry_run, keep_data, |id| locale::say("extensions.removed", &[("id", &id)])) {
+		status = 1;
 	}
 	let mut folders = Vec::new();
 	let mut running_installed = false;

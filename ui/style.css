@@ -101,6 +101,7 @@ body.demo.light #caption { color: rgba(0, 0, 0, 0.6); }
 .line1 .meta:not(.keep) { max-width: 46%; }
 .title.grow { min-width: 96px; }
 [data-toggle] { cursor: pointer; }
+[data-voice-stop] { cursor: pointer; }
 .game-prompt { padding: 12px 14px; }
 .game-prompt .ellipsis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .game-prompt .keys { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }

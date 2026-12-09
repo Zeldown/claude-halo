@@ -1,8 +1,10 @@
 pub mod decision;
+pub mod dictation;
 pub mod history;
 pub mod hook;
 pub mod i18n;
 pub mod install;
+pub mod instance;
 pub mod model;
 pub mod plugin;
 pub mod presence;

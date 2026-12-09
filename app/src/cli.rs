@@ -568,6 +568,10 @@ pub fn toggle_bar() -> i32 {
 	}
 }
 
+pub fn open_bar() {
+	let _ = wire::deliver(&wire::pipe_name(), &envelope(EnvelopeKind::Control, serde_json::json!({ "bar": "open" }), false));
+}
+
 fn notify_plugins_changed() {
 	let _ = wire::deliver(&wire::pipe_name(), &envelope(EnvelopeKind::Control, serde_json::json!({ "reload": "plugins" }), false));
 }

@@ -206,7 +206,7 @@ fn restore(version: &str) -> bool {
 			return false;
 		}
 	}
-	Command::new(directory.join(BINARIES[0])).env("CLAUDE_HALO_RESTARTED", "1").spawn().is_ok()
+	Command::new(directory.join(BINARIES[0])).spawn().is_ok()
 }
 
 pub fn before_start() -> bool {
@@ -478,7 +478,7 @@ case "$3" in
 	rpm) pkexec /usr/bin/rpm -U --force "$2" ;;
 	*) cp "$2" "$4.new" && chmod 755 "$4.new" && mv -f "$4.new" "$4" ;;
 esac
-if [ "$5" = open ]; then CLAUDE_HALO_RESTARTED=1 nohup "$4" >/dev/null 2>&1 & fi"#;
+if [ "$5" = open ]; then nohup "$4" >/dev/null 2>&1 & fi"#;
 
 	pub fn back_up(target: &Path) {
 		let Some(image) = platform::appimage() else {

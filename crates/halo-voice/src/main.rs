@@ -68,6 +68,7 @@ fn main() {
 				}
 			}
 		}
+		std::process::exit(0);
 	});
 	let mut out = io::stdout();
 	let mut asr: Option<OfflineRecognizer> = None;

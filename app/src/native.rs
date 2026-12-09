@@ -11,6 +11,7 @@ pub enum NativeEvent {
 	Launcher,
 	Dictate,
 	Read,
+	Escape,
 }
 
 static SINK: OnceLock<Box<dyn Fn(NativeEvent) + Send + Sync>> = OnceLock::new();
@@ -26,6 +27,7 @@ mod imp {
 	use std::ffi::c_void;
 	use std::ptr::null_mut;
 	use std::sync::atomic::{AtomicPtr, AtomicU32, Ordering};
+	use std::sync::OnceLock;
 
 	use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 	use windows_sys::Win32::System::Diagnostics::Debug::MessageBeep;
@@ -33,15 +35,18 @@ mod imp {
 	use windows_sys::Win32::Graphics::Gdi::{CreateRectRgn, CreateRoundRectRgn, GetMonitorInfoW, MonitorFromWindow, SetWindowRgn, MONITORINFO, MONITOR_DEFAULTTONEAREST};
 	use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
 	use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
+	use windows_sys::Win32::System::JobObjects::{AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE};
 	use windows_sys::Win32::System::Threading::{AttachThreadInput, CreateMutexW, GetCurrentThreadId};
 	use windows_sys::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
-	use windows_sys::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, VK_ESCAPE, VK_RETURN, VK_SPACE};
+	use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, GetKeyboardLayout, RegisterHotKey, ToUnicodeEx, UnregisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, VK_CONTROL, VK_ESCAPE, VK_LCONTROL, VK_LMENU, VK_MENU, VK_RETURN, VK_RMENU, VK_SPACE};
 	use windows_sys::Win32::UI::Shell::ShellExecuteW;
 	use windows_sys::Win32::UI::Shell::{DefSubclassProc, SHQueryUserNotificationState, SetWindowSubclass, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN};
 	use windows_sys::Win32::UI::WindowsAndMessaging::{
 		BringWindowToTop, EnumWindows, GetCursorPos, IsZoomed, MB_ICONASTERISK, GetClassNameW, GetForegroundWindow, GetWindow, IsIconic, IsWindow, IsWindowVisible, SetForegroundWindow, GW_OWNER, SW_RESTORE, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, SetWindowLongPtrW, ShowWindow, EVENT_OBJECT_LOCATIONCHANGE, EVENT_SYSTEM_FOREGROUND,
 		EVENT_SYSTEM_MOVESIZEEND, GWL_EXSTYLE, OBJID_WINDOW, SW_HIDE, SW_SHOWNOACTIVATE, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_ACTIVATE, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_HOTKEY, WM_NCACTIVATE, WM_POWERBROADCAST, WM_SETTINGCHANGE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 	};
+
+	use halo_core::dictation::Press;
 
 	use super::{emit, NativeEvent};
 
@@ -51,12 +56,17 @@ mod imp {
 	const LAUNCHER_ID: i32 = 0x4842;
 	const DICTATE_ID: i32 = 0x4843;
 	const READ_ID: i32 = 0x4844;
+	const ESCAPE_ID: i32 = 0x4845;
 	const PBT_APMRESUMEAUTOMATIC: usize = 0x12;
 	const MONITORINFOF_PRIMARY: u32 = 1;
 
 	static WATCHED: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
 	static PREVIOUS: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
 	static DICTATE_KEY: AtomicU32 = AtomicU32::new(0x44);
+	static DICTATE_MODIFIERS: AtomicU32 = AtomicU32::new(MOD_CONTROL | MOD_ALT);
+	static READ_KEY: AtomicU32 = AtomicU32::new(0x4C);
+	static READ_MODIFIERS: AtomicU32 = AtomicU32::new(MOD_CONTROL | MOD_ALT);
+	static JOB: OnceLock<usize> = OnceLock::new();
 
 	fn wide(text: &str) -> Vec<u16> {
 		text.encode_utf16().chain(std::iter::once(0)).collect()
@@ -79,8 +89,9 @@ mod imp {
 		match message {
 			WM_HOTKEY if wparam == HOTKEY_ID as usize => emit(NativeEvent::Hotkey),
 			WM_HOTKEY if wparam == LAUNCHER_ID as usize => emit(NativeEvent::Launcher),
-			WM_HOTKEY if wparam == DICTATE_ID as usize => emit(NativeEvent::Dictate),
-			WM_HOTKEY if wparam == READ_ID as usize => emit(NativeEvent::Read),
+			WM_HOTKEY if wparam == DICTATE_ID as usize && deliberate(&DICTATE_KEY, &DICTATE_MODIFIERS) => emit(NativeEvent::Dictate),
+			WM_HOTKEY if wparam == READ_ID as usize && deliberate(&READ_KEY, &READ_MODIFIERS) => emit(NativeEvent::Read),
+			WM_HOTKEY if wparam == ESCAPE_ID as usize => emit(NativeEvent::Escape),
 			WM_HOTKEY if (ANSWER_BASE..=ANSWER_BASE + 10).contains(&(wparam as i32)) => emit(NativeEvent::AnswerKey((wparam as i32 - ANSWER_BASE) as u8)),
 			WM_DISPLAYCHANGE | WM_DPICHANGED | WM_SETTINGCHANGE => emit(NativeEvent::DisplayChanged),
 			WM_POWERBROADCAST if wparam == PBT_APMRESUMEAUTOMATIC => emit(NativeEvent::Resumed),
@@ -92,6 +103,28 @@ mod imp {
 			_ => {}
 		}
 		unsafe { DefSubclassProc(hwnd, message, wparam, lparam) }
+	}
+
+	fn down(key: u16) -> bool {
+		unsafe { GetAsyncKeyState(i32::from(key)) as u16 & 0x8000 != 0 }
+	}
+
+	fn alt_graph() -> bool {
+		let mut process = 0;
+		let layout = unsafe { GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), &mut process)) };
+		let mut state = [0u8; 256];
+		for key in [VK_CONTROL, VK_MENU, VK_LCONTROL, VK_RMENU] {
+			state[key as usize] = 0x80;
+		}
+		let mut buffer = [0u16; 8];
+		(0x30u32..=0x5A).chain(0xBA..=0xE2).any(|key| unsafe { ToUnicodeEx(key, 0, state.as_ptr(), buffer.as_mut_ptr(), buffer.len() as i32, 4, layout) } != 0 && buffer[0] >= 0x20)
+	}
+
+	fn deliberate(key: &AtomicU32, modifiers: &AtomicU32) -> bool {
+		let ctrl_alt = modifiers.load(Ordering::SeqCst) & (MOD_CONTROL | MOD_ALT) == MOD_CONTROL | MOD_ALT;
+		let right_alt = down(VK_RMENU);
+		let left_alt = down(VK_LMENU);
+		Press { key_down: down(key.load(Ordering::SeqCst) as u16), ctrl_alt, left_alt, right_alt, alt_graph: ctrl_alt && right_alt && !left_alt && alt_graph() }.deliberate()
 	}
 
 	unsafe extern "system" fn foreground(_hook: HWINEVENTHOOK, event: u32, _hwnd: HWND, _object: i32, _child: i32, _thread: u32, _time: u32) {
@@ -268,24 +301,59 @@ mod imp {
 		}
 	}
 
-	fn register(hwnd: *mut c_void, id: i32, shortcut: &str) -> Option<u32> {
+	fn register(hwnd: *mut c_void, id: i32, shortcut: &str) -> Option<(u32, u32)> {
 		let (modifiers, key) = parse_shortcut(shortcut)?;
 		unsafe {
 			UnregisterHotKey(hwnd as HWND, id);
-			(RegisterHotKey(hwnd as HWND, id, modifiers | MOD_NOREPEAT, key) != 0).then_some(key)
+			(RegisterHotKey(hwnd as HWND, id, modifiers | MOD_NOREPEAT, key) != 0).then_some((modifiers, key))
 		}
 	}
 
 	pub fn set_dictation_hotkey(hwnd: *mut c_void, shortcut: &str) -> bool {
-		register(hwnd, DICTATE_ID, shortcut).map(|key| DICTATE_KEY.store(key, Ordering::SeqCst)).is_some()
+		register(hwnd, DICTATE_ID, shortcut)
+			.map(|(modifiers, key)| {
+				DICTATE_MODIFIERS.store(modifiers, Ordering::SeqCst);
+				DICTATE_KEY.store(key, Ordering::SeqCst);
+			})
+			.is_some()
 	}
 
 	pub fn set_read_hotkey(hwnd: *mut c_void, shortcut: &str) -> bool {
-		register(hwnd, READ_ID, shortcut).is_some()
+		register(hwnd, READ_ID, shortcut)
+			.map(|(modifiers, key)| {
+				READ_MODIFIERS.store(modifiers, Ordering::SeqCst);
+				READ_KEY.store(key, Ordering::SeqCst);
+			})
+			.is_some()
+	}
+
+	pub fn set_escape_hotkey(hwnd: *mut c_void, active: bool) -> bool {
+		unsafe {
+			UnregisterHotKey(hwnd as HWND, ESCAPE_ID);
+			!active || RegisterHotKey(hwnd as HWND, ESCAPE_ID, MOD_NOREPEAT, VK_ESCAPE as u32) != 0
+		}
+	}
+
+	pub fn tie(child: &std::process::Child) -> bool {
+		use std::os::windows::io::AsRawHandle;
+		let job = *JOB.get_or_init(|| {
+			let job = unsafe { CreateJobObjectW(null_mut(), null_mut()) };
+			if job.is_null() {
+				return 0;
+			}
+			let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
+			limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+			if unsafe { SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits as *const _ as *const c_void, size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32) } == 0 {
+				unsafe { CloseHandle(job) };
+				return 0;
+			}
+			job as usize
+		});
+		job != 0 && unsafe { AssignProcessToJobObject(job as *mut c_void, child.as_raw_handle()) } != 0
 	}
 
 	pub fn suspend_hotkeys(hwnd: *mut c_void) {
-		for id in [HOTKEY_ID, LAUNCHER_ID, DICTATE_ID, READ_ID] {
+		for id in [HOTKEY_ID, LAUNCHER_ID, DICTATE_ID, READ_ID, ESCAPE_ID] {
 			unsafe {
 				UnregisterHotKey(hwnd as HWND, id);
 			}
@@ -293,8 +361,7 @@ mod imp {
 	}
 
 	pub fn dictation_key_down() -> bool {
-		use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
-		unsafe { GetAsyncKeyState(DICTATE_KEY.load(Ordering::SeqCst) as i32) as u16 & 0x8000 != 0 }
+		down(DICTATE_KEY.load(Ordering::SeqCst) as u16)
 	}
 
 	pub fn foreground_window() -> *mut c_void {
@@ -629,6 +696,7 @@ mod imp {
 		Launcher,
 		Dictate,
 		Read,
+		Escape,
 		Answer(u8),
 	}
 
@@ -682,6 +750,7 @@ mod imp {
 			Role::Launcher => NativeEvent::Launcher,
 			Role::Dictate => NativeEvent::Dictate,
 			Role::Read => NativeEvent::Read,
+			Role::Escape => NativeEvent::Escape,
 			Role::Answer(key) => NativeEvent::AnswerKey(key),
 		});
 	}
@@ -872,7 +941,15 @@ mod imp {
 	}
 
 	pub fn suspend_hotkeys(_window: *mut c_void) {
-		bind(|role| matches!(role, Role::Pin | Role::Launcher | Role::Dictate | Role::Read), Vec::new());
+		bind(|role| matches!(role, Role::Pin | Role::Launcher | Role::Dictate | Role::Read | Role::Escape), Vec::new());
+	}
+
+	pub fn set_escape_hotkey(_window: *mut c_void, active: bool) -> bool {
+		bind(|role| role == Role::Escape, if active { vec![(HotKey::new(None, Code::Escape), Role::Escape)] } else { Vec::new() })
+	}
+
+	pub fn tie(_child: &std::process::Child) -> bool {
+		true
 	}
 
 	pub fn dictation_key_down() -> bool {
@@ -1334,6 +1411,36 @@ mod imp {
 	}
 }
 
+#[cfg(all(test, windows))]
+mod tests {
+	use std::io::{BufRead, BufReader, Write};
+	use std::process::{Command, Stdio};
+
+	use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
+	use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
+
+	#[test]
+	fn a_tied_helper_dies_with_halo_even_when_killed() {
+		if std::env::var_os("HALO_TIE_PARENT").is_some() {
+			let mut child = Command::new("cmd").args(["/c", "ping", "-n", "60", "127.0.0.1"]).stdout(Stdio::null()).spawn().unwrap();
+			assert!(super::tie(&child));
+			writeln!(std::io::stdout(), "{}", child.id()).unwrap();
+			child.wait().unwrap();
+			return;
+		}
+		let mut halo = Command::new(std::env::current_exe().unwrap()).args(["--exact", "native::tests::a_tied_helper_dies_with_halo_even_when_killed", "--nocapture"]).env("HALO_TIE_PARENT", "1").stdout(Stdio::piped()).spawn().unwrap();
+		let pid: u32 = BufReader::new(halo.stdout.take().unwrap()).lines().map_while(Result::ok).find_map(|line| line.trim().parse().ok()).unwrap();
+		let helper = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
+		assert!(!helper.is_null());
+		assert_ne!(unsafe { WaitForSingleObject(helper, 300) }, WAIT_OBJECT_0);
+		halo.kill().unwrap();
+		halo.wait().unwrap();
+		let ended = unsafe { WaitForSingleObject(helper, 5_000) } == WAIT_OBJECT_0;
+		unsafe { CloseHandle(helper) };
+		assert!(ended);
+	}
+}
+
 #[cfg(not(windows))]
 pub use imp::{region_contains, trash_app};
 
@@ -1342,7 +1449,7 @@ pub fn trash_app() -> bool {
 	false
 }
 
-pub use imp::{activate, center_of, chime, clear_peek, dictation_key_down, foreground_processes_named, in_foreground, set_dictation_hotkey, set_read_hotkey, suspend_hotkeys, foreground_window, set_launcher_hotkey, focus_named, focus_process, fullscreen_on_primary, process_name, clipboard_files, set_clipboard, open_url, parse_modifiers, parse_shortcut, prepare, set_answer_keys, set_hotkey, set_peek, set_keyboard, set_region, show, single_instance};
+pub use imp::{activate, center_of, chime, clear_peek, dictation_key_down, foreground_processes_named, in_foreground, set_dictation_hotkey, set_escape_hotkey, set_read_hotkey, suspend_hotkeys, tie, foreground_window, set_launcher_hotkey, focus_named, focus_process, fullscreen_on_primary, process_name, clipboard_files, set_clipboard, open_url, parse_modifiers, parse_shortcut, prepare, set_answer_keys, set_hotkey, set_peek, set_keyboard, set_region, show, single_instance};
 
 pub fn listen(sink: impl Fn(NativeEvent) + Send + Sync + 'static) {
 	let _ = SINK.set(Box::new(sink));

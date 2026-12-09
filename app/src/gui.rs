@@ -3,10 +3,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use halo_core::decision::Decision;
+use halo_core::dictation::Stop;
 use halo_core::i18n;
+use halo_core::instance::{claim, Claim};
 use halo_core::presence::Surface;
 use serde::Serialize;
 use serde_json::{json, Map, Value};
@@ -333,19 +335,19 @@ pub(crate) fn send_engine(shared: &Shared, input: Input) {
 }
 
 fn alone() -> bool {
-	if native::single_instance() {
-		return true;
-	}
-	if std::env::var_os("CLAUDE_HALO_RESTARTED").is_none() {
-		return false;
-	}
-	for _ in 0..50 {
+	let deadline = Instant::now() + Duration::from_secs(10);
+	let wait = || {
 		thread::sleep(Duration::from_millis(100));
-		if native::single_instance() {
-			return true;
+		Instant::now() < deadline
+	};
+	match claim(native::single_instance, || cli::ping() == 0, wait) {
+		Claim::Alone => true,
+		Claim::HandedOver => {
+			cli::open_bar();
+			false
 		}
+		Claim::Busy => false,
 	}
-	false
 }
 
 pub(crate) fn apply_choices(app: &AppHandle, shared: &Shared, answers: bool, game_follow_only: bool) {
@@ -374,7 +376,7 @@ pub fn run(demo: bool, welcome: bool) -> i32 {
 	let result = tauri::Builder::default()
 		.manage(shared.clone())
 		.plugin(tauri_plugin_updater::Builder::new().build())
-		.invoke_handler(tauri::generate_handler![ready, shape, focus_session, answer, keyboard, locale_info, crate::preferences::settings_info, crate::preferences::set_setting, crate::preferences::reset_setting, crate::preferences::settings_schema, crate::preferences::settings_open, crate::preferences::settings_shown, crate::preferences::settings_recording, crate::manage::plugin_uninstall, crate::manage::plugin_install, crate::manage::plugin_update, crate::manage::plugin_check, crate::manage::plugin_developer_load, crate::manage::plugin_log, crate::manage::registry_add, crate::manage::registry_remove, crate::manage::registry_enable, open_repository, uninstall, answer_keys, peek_zone, plugin_action, plugin_locales, crate::plugins::plugin_catalog, crate::plugins::plugin_command, crate::plugins::plugin_complete, crate::plugins::plugin_prepare, crate::plugins::plugin_run, crate::plugins::plugin_query, crate::plugins::plugin_open, crate::plugins::plugin_view_open, crate::plugins::plugin_view_close, crate::plugins::plugin_view_prepare, crate::launcher::launcher_data, crate::launcher::launcher_close, crate::launcher::launcher_run, crate::launcher::claude_status, crate::launcher::claude_help, crate::images::launcher_clipboard_images, crate::ask::ask_start, crate::ask::ask_send, crate::ask::ask_stop, crate::ask::ask_promote, crate::ask::ask_promote_command, crate::ask::ask_task, crate::ask::ask_task_command, crate::ask::ask_task_terminal, crate::voice::voice_correct, crate::voice::voice_send, crate::read::voice_read, crate::read::voice_read_choice, crate::read::voice_read_stop, crate::models::voice_status, crate::models::voice_install, crate::remote::remote_set, crate::remote::remote_cancel, crate::remote::remote_health, welcome_open, crate::welcome::welcome_state, crate::welcome::welcome_plan, crate::welcome::welcome_apply, crate::welcome::welcome_claude, crate::welcome::welcome_finish, crate::updates::update_status, crate::updates::update_check, crate::updates::update_install, crate::updates::update_dismiss_restored, crate::updates::update_news_done])
+		.invoke_handler(tauri::generate_handler![ready, shape, focus_session, answer, keyboard, locale_info, crate::preferences::settings_info, crate::preferences::set_setting, crate::preferences::reset_setting, crate::preferences::settings_schema, crate::preferences::settings_open, crate::preferences::settings_shown, crate::preferences::settings_recording, crate::manage::plugin_uninstall, crate::manage::plugin_install, crate::manage::plugin_update, crate::manage::plugin_check, crate::manage::plugin_developer_load, crate::manage::plugin_log, crate::manage::registry_add, crate::manage::registry_remove, crate::manage::registry_enable, open_repository, uninstall, answer_keys, peek_zone, plugin_action, plugin_locales, crate::plugins::plugin_catalog, crate::plugins::plugin_command, crate::plugins::plugin_complete, crate::plugins::plugin_prepare, crate::plugins::plugin_run, crate::plugins::plugin_query, crate::plugins::plugin_open, crate::plugins::plugin_view_open, crate::plugins::plugin_view_close, crate::plugins::plugin_view_prepare, crate::launcher::launcher_data, crate::launcher::launcher_close, crate::launcher::launcher_run, crate::launcher::claude_status, crate::launcher::claude_help, crate::images::launcher_clipboard_images, crate::ask::ask_start, crate::ask::ask_send, crate::ask::ask_stop, crate::ask::ask_promote, crate::ask::ask_promote_command, crate::ask::ask_task, crate::ask::ask_task_command, crate::ask::ask_task_terminal, crate::voice::voice_correct, crate::voice::voice_send, crate::voice::voice_stop, crate::read::voice_read, crate::read::voice_read_choice, crate::read::voice_read_stop, crate::models::voice_status, crate::models::voice_install, crate::remote::remote_set, crate::remote::remote_cancel, crate::remote::remote_health, welcome_open, crate::welcome::welcome_state, crate::welcome::welcome_plan, crate::welcome::welcome_apply, crate::welcome::welcome_claude, crate::welcome::welcome_finish, crate::updates::update_status, crate::updates::update_check, crate::updates::update_install, crate::updates::update_dismiss_restored, crate::updates::update_news_done])
 		.setup(move |app| {
 			let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(if demo { "index.html?live-demo".into() } else { "index.html".into() }))
 				.title("Claude Halo")
@@ -441,6 +443,9 @@ pub fn run(demo: bool, welcome: bool) -> i32 {
 							let target = handle.clone();
 							std::thread::spawn(move || crate::voice::pressed(&target));
 						}
+					}
+					NativeEvent::Escape => {
+						crate::voice::stop(&handle, Stop::Escape);
 					}
 					NativeEvent::Launcher => {
 						let target = handle.clone();
@@ -535,6 +540,11 @@ pub fn run(demo: bool, welcome: bool) -> i32 {
 							let target = app_handle.clone();
 							let shared = loop_shared.clone();
 							let _ = app_handle.run_on_main_thread(move || crate::launcher::toggle(&target, &shared));
+						}
+						if engine.take_bar_open() {
+							let target = app_handle.clone();
+							let shared = loop_shared.clone();
+							let _ = app_handle.run_on_main_thread(move || crate::launcher::open(&target, &shared));
 						}
 						if engine.take_plugin_reload() {
 							if let Some(sender) = loop_shared.engine.lock().ok().and_then(|engine| engine.clone()) {

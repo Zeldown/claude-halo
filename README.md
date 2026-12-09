@@ -44,7 +44,7 @@ Start a task from the bar and keep working: Claude runs it in the background, an
 
 ## Talk instead of typing
 
-Hold **Ctrl+Alt+D** and speak: your words land in the bar or at the prompt of the terminal in front, without being sent. Claude fixes the technical terms it misheard using your project's vocabulary, and shows you what it changed. **Ctrl+Alt+L** reads the last answer aloud. Recognition and voices run on your computer.
+Hold **Ctrl+Alt+D** and speak, or tap it to dictate hands-free until you press it again, hit Esc or click the island: your words land in the bar or at the prompt of the terminal in front, without being sent. Claude fixes the technical terms it misheard using your project's vocabulary, and shows you what it changed. **Ctrl+Alt+L** reads the last answer aloud. Recognition and voices run on your computer.
 
 ![Dictated text, corrected and waiting for confirmation in the island](docs/images/readme/en/voice.png)
 

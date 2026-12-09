@@ -28,7 +28,7 @@ Claude Code ── hooks ──────► claude-halo hook ──► named 
 
 ### Voice
 
-Dictation and reading run on the computer; nothing is sent online except the optional correction, which goes through your own `claude` command. The voice is installed once from the settings (about 600 MB, downloaded from the official sherpa-onnx releases and checked against pinned SHA-256 digests). It runs in a separate process (`claude-halo-voice`) that stops after 5 minutes without use.
+Dictation and reading run on the computer; nothing is sent online except the optional correction, which goes through your own `claude` command. The voice is installed once from the settings (about 600 MB, downloaded from the official sherpa-onnx releases and checked against pinned SHA-256 digests). It runs in a separate process (`claude-halo-voice`) that stops after 5 minutes without use and dies with Halo. Dictation only starts from the shortcut actually held down (never from Alt Gr typing on layouts that have it) and always ends: on release, the same shortcut, Esc, a click on the island or the bar, 10 seconds away from the window it started in, 30 seconds of silence or 5 minutes at most.
 
 - Recognition uses Parakeet TDT 0.6B v3 by default; Whisper large-v3 turbo is an option. Claude (Haiku) then fixes misheard technical terms using the session's own vocabulary (repository and file names, terms from its CLAUDE.md) plus an optional personal dictionary, and shows the change as a word diff.
 - Reading uses Piper in French and Kokoro in English; code blocks are announced, not read, and answers longer than two minutes offer a spoken summary.

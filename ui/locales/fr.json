@@ -558,7 +558,7 @@
 			"wsl": "Dossier WSL : la tâche s'ouvre au terminal."
 		},
 		"voice": {
-			"listening": "Dictée en cours : parle, tu peux aussi taper",
+			"listening": "Dictée en cours : parle, tu peux aussi taper. Clic ou Échap pour arrêter",
 			"transcribing": "Transcription…",
 			"noModel": "Modèle vocal non installé : Réglages, Voix",
 			"noMicrophone": "Aucun micro disponible",
@@ -608,7 +608,7 @@
 		}
 	},
 	"voice": {
-		"listening": "Je t'écoute…",
+		"listening": "Je t'écoute… Échap ou clic pour arrêter",
 		"transcribing": "Transcription…",
 		"silence": "Rien entendu",
 		"noModel": "Modèle vocal non installé : Réglages, Voix",

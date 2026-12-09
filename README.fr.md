@@ -44,7 +44,7 @@ Lancez une tâche depuis la barre et continuez votre travail : Claude la mène e
 
 ## Parlez au lieu de taper
 
-Maintenez **Ctrl+Alt+D** et parlez : vos mots arrivent dans la barre ou dans l'invite du terminal au premier plan, sans être envoyés. Claude corrige les termes techniques mal compris grâce au vocabulaire de votre projet et vous montre ce qu'il a changé. **Ctrl+Alt+L** lit la dernière réponse à voix haute. La reconnaissance et les voix tournent sur votre ordinateur.
+Maintenez **Ctrl+Alt+D** et parlez, ou appuyez brièvement pour dicter les mains libres jusqu'au prochain appui, à Échap ou à un clic sur l'island : vos mots arrivent dans la barre ou dans l'invite du terminal au premier plan, sans être envoyés. Claude corrige les termes techniques mal compris grâce au vocabulaire de votre projet et vous montre ce qu'il a changé. **Ctrl+Alt+L** lit la dernière réponse à voix haute. La reconnaissance et les voix tournent sur votre ordinateur.
 
 ![Un texte dicté, corrigé et en attente de confirmation dans l'island](docs/images/readme/fr/voice.png)
 

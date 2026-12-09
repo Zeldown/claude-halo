@@ -207,13 +207,8 @@ pub struct Target {
 }
 
 fn wsl_command(arguments: &[&str]) -> Option<Vec<u8>> {
-	let mut command = std::process::Command::new("wsl.exe");
+	let mut command = crate::platform::command("wsl.exe");
 	command.args(arguments).stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null());
-	#[cfg(windows)]
-	{
-		use std::os::windows::process::CommandExt;
-		command.creation_flags(0x0800_0000);
-	}
 	command.output().ok().filter(|output| output.status.success()).map(|output| output.stdout)
 }
 

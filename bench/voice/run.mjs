@@ -80,7 +80,7 @@ async function fetchRelease(tag, name) {
 		rmSync(archive);
 		throw new Error("digest mismatch for " + name);
 	}
-	const extracted = spawnSync("tar", ["-xjf", name, "-C", name.replace(/\.tar\.bz2$/, "")], { cwd: join(work, "assets") });
+	const extracted = spawnSync("tar", ["-xjf", name, "-C", name.replace(/\.tar\.bz2$/, "")], { cwd: join(work, "assets"), windowsHide: true });
 	if (extracted.status !== 0) {
 		throw new Error("could not extract " + name);
 	}
@@ -180,7 +180,7 @@ async function fetchFleurs(lang, code) {
 
 function synthesize(bin, voiceFolder, voice, text, target) {
 	const model = readdirSync(voiceFolder).find((entry) => entry.endsWith(".onnx"));
-	const result = spawnSync(join(bin, "sherpa-onnx-offline-tts" + exe), ["--vits-model=" + join(voiceFolder, model), "--vits-tokens=" + join(voiceFolder, "tokens.txt"), "--vits-data-dir=" + join(voiceFolder, "espeak-ng-data"), "--sid=" + (voice.sid || 0), "--output-filename=" + target, text], { encoding: "utf8" });
+	const result = spawnSync(join(bin, "sherpa-onnx-offline-tts" + exe), ["--vits-model=" + join(voiceFolder, model), "--vits-tokens=" + join(voiceFolder, "tokens.txt"), "--vits-data-dir=" + join(voiceFolder, "espeak-ng-data"), "--sid=" + (voice.sid || 0), "--output-filename=" + target, text], { encoding: "utf8", windowsHide: true });
 	if (result.status !== 0 || !existsSync(target)) {
 		throw new Error("speech synthesis failed for " + voice.name);
 	}
@@ -226,7 +226,7 @@ function transcribe(bin, engine, folder, items, threadCount) {
 	let compute = 0;
 	for (let start = 0; start < items.length; start += 40) {
 		const batch = items.slice(start, start + 40);
-		const result = spawnSync(join(bin, "sherpa-onnx-offline" + exe), [...engineArguments(engine, folder), "--num-threads=" + threadCount, ...batch.map((item) => item.wav)], { encoding: "utf8", maxBuffer: 1 << 28 });
+		const result = spawnSync(join(bin, "sherpa-onnx-offline" + exe), [...engineArguments(engine, folder), "--num-threads=" + threadCount, ...batch.map((item) => item.wav)], { encoding: "utf8", windowsHide: true, maxBuffer: 1 << 28 });
 		const output = (result.stdout || "") + (result.stderr || "");
 		const lines = output.split("\n").filter((line) => line.startsWith("{"));
 		if (lines.length !== batch.length) {
@@ -246,7 +246,7 @@ function correction(texts) {
 		const batch = texts.slice(start, start + 25);
 		const prompt = "These are speech-to-text transcriptions of short messages dictated to a coding assistant, in French, English or a mix of both. Fix only recognition errors: misheard technical terms, commands, file names, casing and punctuation. Do not rephrase, translate or add anything. Answer with a JSON array of strings, same order, nothing else.\n\n" + JSON.stringify(batch);
 		const environment = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("CLAUDE") && !key.startsWith("ANTHROPIC")));
-		const result = spawnSync("claude", ["-p", "--model", "haiku", "--effort", "low", "--tools", "", "--output-format", "json"], { input: prompt, encoding: "utf8", env: environment, maxBuffer: 1 << 26 });
+		const result = spawnSync("claude", ["-p", "--model", "haiku", "--effort", "low", "--tools", "", "--output-format", "json"], { input: prompt, encoding: "utf8", env: environment, windowsHide: true, maxBuffer: 1 << 26 });
 		if (result.status !== 0) {
 			throw new Error("claude failed: " + (result.stderr || result.error || "").toString().slice(0, 300));
 		}

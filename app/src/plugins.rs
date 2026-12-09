@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Condvar, Mutex};
@@ -227,13 +227,8 @@ fn find_executable(command: &str, directories: &[PathBuf]) -> Option<PathBuf> {
 }
 
 fn run_command(command: &Path, arguments: &[String], timeout: Duration) -> Result<Value, (i64, String)> {
-	let mut process = Command::new(command);
+	let mut process = crate::platform::command(command);
 	process.args(arguments).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-	#[cfg(windows)]
-	{
-		use std::os::windows::process::CommandExt;
-		process.creation_flags(0x0800_0000);
-	}
 	let mut child = process.spawn().map_err(|error| (ERROR_FAILED, error.to_string()))?;
 	let mut stdout = child.stdout.take();
 	let mut stderr = child.stderr.take();
@@ -1462,7 +1457,6 @@ pub async fn plugin_view_prepare(shared: tauri::State<'_, Arc<crate::gui::Shared
 mod tests {
 	use std::fs;
 	use std::path::{Path, PathBuf};
-	use std::process::Command;
 	use std::sync::mpsc;
 	use std::time::Duration;
 
@@ -1474,7 +1468,7 @@ mod tests {
 
 	fn example() -> PathBuf {
 		let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-		let status = Command::new(env!("CARGO")).args(["build", "-q", "-p", "hello-plugin"]).current_dir(&root).status().unwrap();
+		let status = crate::platform::command(env!("CARGO")).args(["build", "-q", "-p", "hello-plugin"]).current_dir(&root).status().unwrap();
 		assert!(status.success());
 		let target = std::env::var("CARGO_TARGET_DIR").map(PathBuf::from).unwrap_or_else(|_| root.join("target"));
 		target.join("debug").join("hello-plugin.exe")

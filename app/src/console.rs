@@ -232,7 +232,7 @@ pub fn disable(_pid: u32) -> i32 {
 mod tests {
 	use std::os::windows::process::CommandExt;
 	use std::path::{Path, PathBuf};
-	use std::process::{Child, Command, Stdio};
+	use std::process::{Child, Stdio};
 	use std::thread;
 	use std::time::{Duration, Instant};
 
@@ -251,7 +251,7 @@ mod tests {
 
 	impl Drop for Session {
 		fn drop(&mut self) {
-			let _ = Command::new("taskkill").args(["/PID", &self.pid.to_string(), "/F"]).creation_flags(0x0800_0000).status();
+			let _ = crate::platform::command("taskkill").args(["/PID", &self.pid.to_string(), "/F"]).status();
 			let _ = self.host.kill();
 			thread::sleep(Duration::from_millis(500));
 			let _ = std::fs::remove_file(self.folder.join("settings.json"));
@@ -294,7 +294,7 @@ mod tests {
 		let folder = temporary.as_ref().map(|temporary| temporary.path().to_path_buf()).unwrap_or_else(|| PathBuf::from(std::env::var("HALO_TEST_DIR").unwrap()));
 		std::fs::create_dir_all(&folder).unwrap();
 		std::fs::write(folder.join("settings.json"), "{}").unwrap();
-		let mut command = Command::new(PathBuf::from(std::env::var("SystemRoot").unwrap()).join("System32").join("conhost.exe"));
+		let mut command = crate::platform::command(PathBuf::from(std::env::var("SystemRoot").unwrap()).join("System32").join("conhost.exe"));
 		command.args(["--headless"]).arg(claude).args(["--settings", "settings.json", "--setting-sources", "project"]).current_dir(&folder).stdout(Stdio::null()).stderr(Stdio::null()).creation_flags(0x0000_0008);
 		for (key, _) in std::env::vars() {
 			if key.starts_with("CLAUDE") || key.starts_with("ANTHROPIC") {

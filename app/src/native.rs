@@ -681,7 +681,7 @@ mod imp {
 mod imp {
 	use std::collections::HashMap;
 	use std::ffi::c_void;
-	use std::process::{Command, Stdio};
+	use std::process::Stdio;
 	use std::sync::atomic::{AtomicBool, Ordering};
 	use std::sync::Mutex;
 	use std::time::{Duration, Instant, SystemTime};
@@ -989,11 +989,11 @@ mod imp {
 			return;
 		}
 		let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
-		let _ = Command::new(opener).arg(url).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+		let _ = crate::platform::command(opener).arg(url).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
 	}
 
 	fn parents() -> HashMap<u32, (u32, String)> {
-		let Ok(output) = Command::new("ps").args(["-axo", "pid=,ppid=,comm="]).stderr(Stdio::null()).output() else {
+		let Ok(output) = crate::platform::command("ps").args(["-axo", "pid=,ppid=,comm="]).stderr(Stdio::null()).output() else {
 			return HashMap::new();
 		};
 		String::from_utf8_lossy(&output.stdout)
@@ -1049,7 +1049,7 @@ mod imp {
 	pub fn set_clipboard(text: &str) -> bool {
 		let candidates: &[(&str, &[&str])] = if cfg!(target_os = "macos") { &[("pbcopy", &[])] } else { &[("wl-copy", &[]), ("xclip", &["-selection", "clipboard"]), ("xsel", &["--clipboard", "--input"])] };
 		candidates.iter().any(|(program, arguments)| {
-			let Ok(mut child) = Command::new(program).args(*arguments).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() else {
+			let Ok(mut child) = crate::platform::command(program).args(*arguments).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() else {
 				return false;
 			};
 			let written = child.stdin.take().is_some_and(|mut stdin| std::io::Write::write_all(&mut stdin, text.as_bytes()).is_ok());
@@ -1235,7 +1235,7 @@ mod imp {
 	mod system {
 		use std::ffi::{c_void, CString};
 		use std::os::raw::{c_int, c_long, c_uchar, c_uint, c_ulong};
-		use std::process::{Command, Stdio};
+		use std::process::Stdio;
 		use std::sync::Mutex;
 
 		use gtk::gdk::WindowTypeHint;
@@ -1388,12 +1388,12 @@ mod imp {
 
 		pub fn trash_app() -> bool {
 			if let Some(image) = crate::platform::appimage() {
-				return Command::new("gio").arg("trash").arg(image).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|status| status.success());
+				return crate::platform::command("gio").arg("trash").arg(image).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|status| status.success());
 			}
 			let Some(remove) = crate::platform::package_removal() else {
 				return false;
 			};
-			Command::new("pkexec").args(remove).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|status| status.success())
+			crate::platform::command("pkexec").args(remove).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|status| status.success())
 		}
 
 		pub fn peek_zone(window: *mut c_void, half_width: i32) -> Option<(f64, f64, f64)> {
@@ -1422,21 +1422,27 @@ mod imp {
 #[cfg(all(test, windows))]
 mod tests {
 	use std::io::{BufRead, BufReader, Write};
-	use std::process::{Command, Stdio};
+	use std::process::Stdio;
+	use std::time::Duration;
 
 	use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
 	use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
 
 	#[test]
 	fn a_tied_helper_dies_with_halo_even_when_killed() {
+		if std::env::var_os("HALO_TIE_HELPER").is_some() {
+			std::thread::sleep(Duration::from_secs(60));
+			return;
+		}
+		let test = ["--exact", "native::tests::a_tied_helper_dies_with_halo_even_when_killed", "--nocapture"];
 		if std::env::var_os("HALO_TIE_PARENT").is_some() {
-			let mut child = Command::new("cmd").args(["/c", "ping", "-n", "60", "127.0.0.1"]).stdout(Stdio::null()).spawn().unwrap();
+			let mut child = crate::platform::command(std::env::current_exe().unwrap()).args(test).env("HALO_TIE_HELPER", "1").stdout(Stdio::null()).spawn().unwrap();
 			assert!(super::tie(&child));
 			writeln!(std::io::stdout(), "{}", child.id()).unwrap();
 			child.wait().unwrap();
 			return;
 		}
-		let mut halo = Command::new(std::env::current_exe().unwrap()).args(["--exact", "native::tests::a_tied_helper_dies_with_halo_even_when_killed", "--nocapture"]).env("HALO_TIE_PARENT", "1").stdout(Stdio::piped()).spawn().unwrap();
+		let mut halo = crate::platform::command(std::env::current_exe().unwrap()).args(test).env("HALO_TIE_PARENT", "1").stdout(Stdio::piped()).spawn().unwrap();
 		let pid: u32 = BufReader::new(halo.stdout.take().unwrap()).lines().map_while(Result::ok).find_map(|line| line.trim().parse().ok()).unwrap();
 		let helper = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
 		assert!(!helper.is_null());

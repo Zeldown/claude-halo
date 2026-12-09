@@ -129,7 +129,7 @@ mod imp {
 #[cfg(not(windows))]
 mod imp {
 	use std::path::PathBuf;
-	use std::process::{Command, Stdio};
+	use std::process::Stdio;
 	use std::time::Duration;
 
 	pub struct Process(i32);
@@ -137,7 +137,7 @@ mod imp {
 	pub fn attach_parent_console() {}
 
 	pub fn local_stamp() -> String {
-		Command::new("date").arg("+%Y%m%d-%H%M%S").stderr(Stdio::null()).output().ok().map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned()).filter(|stamp| stamp.len() == 15).unwrap_or_else(|| halo_core::time::now_ms().to_string())
+		super::command("date").arg("+%Y%m%d-%H%M%S").stderr(Stdio::null()).output().ok().map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned()).filter(|stamp| stamp.len() == 15).unwrap_or_else(|| halo_core::time::now_ms().to_string())
 	}
 
 	fn entry(name: &str) -> PathBuf {
@@ -187,7 +187,7 @@ mod imp {
 	pub fn system_languages() -> Vec<String> {
 		let mut languages: Vec<String> = ["LC_ALL", "LC_MESSAGES", "LANG"].iter().filter_map(|name| std::env::var(name).ok()).map(|value| value.split('.').next().unwrap_or("").replace('_', "-")).filter(|value| !value.is_empty() && value != "C" && value != "POSIX").collect();
 		if cfg!(target_os = "macos") {
-			if let Ok(output) = Command::new("defaults").args(["read", "-g", "AppleLanguages"]).stderr(Stdio::null()).output() {
+			if let Ok(output) = super::command("defaults").args(["read", "-g", "AppleLanguages"]).stderr(Stdio::null()).output() {
 				let listed = String::from_utf8_lossy(&output.stdout).lines().map(|line| line.trim().trim_end_matches(',').trim_matches('"').to_owned()).filter(|line| !line.is_empty() && line != "(" && line != ")").collect::<Vec<_>>();
 				languages.splice(0..0, listed);
 			}
@@ -263,28 +263,29 @@ pub fn wayland() -> bool {
 	cfg!(target_os = "linux") && (std::env::var_os("WAYLAND_DISPLAY").is_some() || std::env::var("XDG_SESSION_TYPE").is_ok_and(|session| session == "wayland"))
 }
 
-pub trait Hidden {
-	fn hidden(&mut self) -> &mut Self;
+#[cfg(windows)]
+#[allow(clippy::disallowed_methods)]
+pub fn command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
+	use std::os::windows::process::CommandExt;
+	let mut command = std::process::Command::new(program);
+	command.creation_flags(0x0800_0000);
+	command
 }
 
-impl Hidden for std::process::Command {
-	#[cfg(windows)]
-	fn hidden(&mut self) -> &mut Self {
-		use std::os::windows::process::CommandExt;
-		self.creation_flags(0x0800_0000)
-	}
+#[cfg(not(windows))]
+#[allow(clippy::disallowed_methods)]
+pub fn command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
+	std::process::Command::new(program)
+}
 
-	#[cfg(not(windows))]
-	fn hidden(&mut self) -> &mut Self {
-		use std::os::unix::process::CommandExt;
-		self.process_group(0)
-	}
+#[allow(clippy::disallowed_methods)]
+pub fn window_command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
+	std::process::Command::new(program)
 }
 
 #[cfg(windows)]
 pub fn kill_tree(pid: u32) {
-	use std::process::Command;
-	let _ = Command::new("taskkill").args(["/PID", &pid.to_string(), "/T", "/F"]).hidden().status();
+	let _ = command("taskkill").args(["/PID", &pid.to_string(), "/T", "/F"]).status();
 }
 
 #[cfg(not(windows))]

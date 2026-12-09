@@ -1,6 +1,6 @@
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStdin, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
@@ -83,10 +83,7 @@ fn vocabulary(app: &AppHandle) -> Vec<String> {
 				groups.push(from_text(&text).into_iter().take(80).collect());
 			}
 		}
-		let mut command = Command::new("git");
-		command.args(["ls-files"]).current_dir(&folder).stdin(Stdio::null()).stderr(Stdio::null());
-		hide(&mut command);
-		if let Ok(output) = command.output() {
+		if let Ok(output) = crate::platform::command("git").args(["ls-files"]).current_dir(&folder).stdin(Stdio::null()).stderr(Stdio::null()).output() {
 			let listing = String::from_utf8_lossy(&output.stdout).into_owned();
 			groups.push(from_paths(listing.lines().take(3000)).into_iter().take(120).collect());
 		}
@@ -260,10 +257,7 @@ impl Engine {
 	}
 
 	pub(crate) fn spawn() -> Option<Engine> {
-		let mut command = Command::new(helper()?);
-		command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
-		hide(&mut command);
-		let mut child = command.spawn().ok()?;
+		let mut child = crate::platform::command(helper()?).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
 		native::tie(&child);
 		let stdin = child.stdin.take()?;
 		let stdout = child.stdout.take()?;
@@ -291,15 +285,6 @@ impl Engine {
 		matches!(self.child.try_wait(), Ok(None))
 	}
 }
-
-#[cfg(windows)]
-pub(crate) fn hide(command: &mut Command) {
-	use std::os::windows::process::CommandExt;
-	command.creation_flags(0x0800_0000);
-}
-
-#[cfg(not(windows))]
-pub(crate) fn hide(_command: &mut Command) {}
 
 fn emit(app: &AppHandle, target: &'static str, state: &'static str, levels: Vec<f32>, text: &str, reason: Option<&'static str>) {
 	let _ = app.emit(EVENT, Update { state, target, raw: String::new(), levels, text: text.to_owned(), reason });
@@ -517,12 +502,11 @@ fn send_keys(pid: u32, erase: usize, text: &str, enter: bool) -> bool {
 	let Ok(exe) = std::env::current_exe() else {
 		return false;
 	};
-	let mut command = Command::new(exe);
+	let mut command = crate::platform::command(exe);
 	command.args(["console-send", "--pid", &pid.to_string(), "--erase", &erase.to_string(), "--text", &base64::engine::general_purpose::STANDARD.encode(text)]);
 	if enter {
 		command.arg("--enter");
 	}
-	hide(&mut command);
 	command.status().ok().and_then(|status| status.code()) == Some(crate::console::SENT)
 }
 

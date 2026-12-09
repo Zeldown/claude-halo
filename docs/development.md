@@ -63,6 +63,8 @@ cargo test --workspace
 node --test tests-ui/
 ```
 
+No test or tool may open a window. Every process is started with `platform::command`, which never shows a console on Windows (`CREATE_NO_WINDOW`); Clippy refuses `Command::new` anywhere else. Only the terminal asked for by the user opens through `platform::window_command`. The Node tools start processes with `windowsHide: true`.
+
 Installers are built by Tauri: `npx @tauri-apps/cli build --config app/tauri.release.conf.json` (NSIS and MSI on Windows; `--bundles app,dmg --target universal-apple-darwin` on macOS; `--bundles appimage,deb,rpm` on Linux). Release builds need the updater signing key; the release workflow has it.
 
 ## Command line

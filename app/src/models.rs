@@ -1,7 +1,6 @@
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -9,7 +8,8 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter, Manager, State};
 
-use crate::voice::{hide, model_dir, root, runtime_dir};
+use crate::platform;
+use crate::voice::{model_dir, root, runtime_dir};
 
 const EVENT: &str = "halo://voice-install";
 const RELEASES: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/";
@@ -148,10 +148,7 @@ fn download(report: &mut dyn FnMut(Progress), id: &'static str, part: &Part, tar
 
 fn extract(archive: &Path, folder: &Path) -> Result<(), &'static str> {
 	let tar = std::env::var("SystemRoot").map(|root| PathBuf::from(root).join("System32").join("tar.exe")).unwrap_or_else(|_| PathBuf::from("tar"));
-	let mut command = Command::new(tar);
-	command.arg("-xjf").arg(archive).arg("-C").arg(folder);
-	hide(&mut command);
-	let status = command.status().map_err(|_| "extract")?;
+	let status = platform::command(tar).arg("-xjf").arg(archive).arg("-C").arg(folder).status().map_err(|_| "extract")?;
 	if !status.success() {
 		return Err("extract");
 	}

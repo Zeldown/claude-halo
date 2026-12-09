@@ -1571,9 +1571,8 @@
 		const question = blocking.toolInput.questions[0];
 		const index = Number(event.key) - 1;
 		if (index >= 0 && index < Math.min(9, (question.options || []).length)) {
-			const current = ui.selections[blocking.id] || [];
-			ui.selections[blocking.id] = question.multiSelect ? (current.includes(index) ? current.filter((value) => value !== index) : current.concat(index)) : [index];
-			apply(mode);
+			const layer = layers.find((entry) => entry.opacity.target === 1);
+			chooseOption(blocking, index, layer ? layer.element.querySelector("[data-option=\"" + index + "\"]") : null);
 		} else if (event.key === "Enter" && (ui.selections[blocking.id] || []).length) {
 			handleAction("answer");
 		}
@@ -1585,12 +1584,7 @@
 		}
 		const option = event.target.closest("[data-option].answerable");
 		if (option && mode.session && mode.session.blocking) {
-			const id = mode.session.blocking.id;
-			const index = Number(option.dataset.option);
-			const question = mode.session.blocking.toolInput.questions[0];
-			const current = ui.selections[id] || [];
-			ui.selections[id] = question.multiSelect ? (current.includes(index) ? current.filter((value) => value !== index) : current.concat(index)) : [index];
-			apply(mode);
+			chooseOption(mode.session.blocking, Number(option.dataset.option), option);
 			return;
 		}
 		const keyChoice = event.target.closest("[data-answer-key]");
@@ -1737,18 +1731,42 @@
 		if (!blocking) {
 			return;
 		}
+		if (action === "answer") {
+			answerBlocking(blocking, null);
+			return;
+		}
 		const layer = layers.find((entry) => entry.opacity.target === 1);
 		const scope = layer ? layer.element : island;
-		const chosen = action === "answer" ? scope.querySelector("[data-action=answer]") : scope.querySelector("[data-action=" + action + "]");
-		const others = [...scope.querySelectorAll(".actions .btn, .option")].filter((element) => element !== chosen && !(action === "answer" && element.classList.contains("selected")));
-		if (action === "answer") {
-			const question = blocking.toolInput.questions[0];
-			const labels = (ui.selections[blocking.id] || []).map((index) => question.options[index].label);
-			invoke("answer", { blockingId: blocking.id, decision: "answer", answers: { [question.question]: labels.join(", ") } });
-		} else {
-			invoke("answer", { blockingId: blocking.id, decision: action, answers: null });
-		}
+		const chosen = scope.querySelector("[data-action=" + action + "]");
+		const others = [...scope.querySelectorAll(".actions .btn, .option")].filter((element) => element !== chosen);
+		invoke("answer", { blockingId: blocking.id, decision: action, answers: null });
 		window.HaloMotion.confirm(chosen, others).then(() => {
+			ui.dismissed.push(blocking.id);
+			refresh();
+		});
+	}
+
+	function chooseOption(blocking, index, chosen) {
+		const question = blocking.toolInput.questions[0];
+		if (question.multiSelect) {
+			const current = ui.selections[blocking.id] || [];
+			ui.selections[blocking.id] = current.includes(index) ? current.filter((value) => value !== index) : current.concat(index);
+			apply(mode);
+			return;
+		}
+		ui.selections[blocking.id] = [index];
+		answerBlocking(blocking, chosen);
+	}
+
+	function answerBlocking(blocking, chosen) {
+		const question = blocking.toolInput.questions[0];
+		const labels = (ui.selections[blocking.id] || []).map((index) => question.options[index].label);
+		const layer = layers.find((entry) => entry.opacity.target === 1);
+		const scope = layer ? layer.element : island;
+		const mark = chosen || scope.querySelector("[data-action=answer]");
+		const others = [...scope.querySelectorAll(".actions .btn, .option")].filter((element) => element !== mark && (chosen || !element.classList.contains("selected")));
+		invoke("answer", { blockingId: blocking.id, decision: "answer", answers: { [question.question]: labels.join(", ") } });
+		window.HaloMotion.confirm(mark, others).then(() => {
 			ui.dismissed.push(blocking.id);
 			refresh();
 		});

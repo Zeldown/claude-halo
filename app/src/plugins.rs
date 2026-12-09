@@ -1368,6 +1368,20 @@ pub fn remove(id: &str) -> io::Result<bool> {
 	Ok(true)
 }
 
+pub fn teardown(dry_run: bool, keep_data: bool, removed: impl Fn(&str)) -> bool {
+	if keep_data {
+		return true;
+	}
+	let mut status = true;
+	for record in Registry::load().plugins {
+		removed(&record.id);
+		if !dry_run && remove(&record.id).is_err() {
+			status = false;
+		}
+	}
+	status
+}
+
 pub fn set_enabled(id: &str, enabled: bool) -> io::Result<bool> {
 	let mut registry = Registry::load();
 	let Some(mut record) = registry.get(id).cloned() else {
@@ -1531,6 +1545,8 @@ mod tests {
 		fs::copy(&exe, source.path().join("hello-plugin.exe")).unwrap();
 		let prepared = prepare(&source.path().display().to_string(), None).unwrap();
 		commit(&prepared, "test", None).unwrap();
+		assert!(super::teardown(false, true, |_| {}));
+		assert!(plugin_dir("dev.claudehalo.hello").is_dir());
 		assert!(Registry::load().get("dev.claudehalo.hello").is_some_and(|record| record.enabled));
 		let (sender, receiver) = mpsc::channel();
 		let plugins = Plugins::default();

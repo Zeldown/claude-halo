@@ -1,6 +1,5 @@
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -172,7 +171,7 @@ fn run_installer(silent: bool) -> bool {
 	} else if cfg!(target_os = "linux") {
 		linux::swap(&pending_installer(), silent)
 	} else {
-		Command::new(pending_installer()).args([mode, "/UPDATE", "/R"]).spawn().is_ok()
+		platform::command(pending_installer()).args([mode, "/UPDATE", "/R"]).spawn().is_ok()
 	};
 	if started {
 		let _ = fs::remove_file(updates_dir().join("pending.json"));
@@ -206,7 +205,7 @@ fn restore(version: &str) -> bool {
 			return false;
 		}
 	}
-	Command::new(directory.join(BINARIES[0])).spawn().is_ok()
+	platform::command(directory.join(BINARIES[0])).spawn().is_ok()
 }
 
 pub fn before_start() -> bool {
@@ -417,13 +416,13 @@ if [ "$4" = open ]; then open "$3"; fi"#;
 		let Some(bundle) = path() else {
 			return;
 		};
-		if std::fs::create_dir_all(target).is_ok() && !Command::new("/usr/bin/ditto").arg(&bundle).arg(target.join(NAME)).status().is_ok_and(|status| status.success()) {
+		if std::fs::create_dir_all(target).is_ok() && !crate::platform::command("/usr/bin/ditto").arg(&bundle).arg(target.join(NAME)).status().is_ok_and(|status| status.success()) {
 			let _ = std::fs::remove_dir_all(target);
 		}
 	}
 
 	pub fn command(waiting: u32, source: &Path, bundle: &Path, relaunch: bool) -> Command {
-		let mut command = Command::new("/bin/sh");
+		let mut command = crate::platform::command("/bin/sh");
 		command.arg("-c").arg(SWAP).arg("halo-update").arg(waiting.to_string()).arg(source).arg(bundle).arg(if relaunch { "open" } else { "stay" });
 		command
 	}
@@ -435,7 +434,6 @@ if [ "$4" = open ]; then open "$3"; fi"#;
 	#[cfg(all(test, target_os = "macos"))]
 	mod tests {
 		use std::fs;
-		use std::process::Command;
 
 		use super::command;
 
@@ -449,10 +447,10 @@ if [ "$4" = open ]; then open "$3"; fi"#;
 				fs::write(bundle.join("Contents/MacOS/claude-halo"), text).unwrap();
 			}
 			let archive = root.path().join("update.tar.gz");
-			assert!(Command::new("/usr/bin/tar").arg("-czf").arg(&archive).arg("-C").arg(root.path().join("build")).arg(super::NAME).status().unwrap().success());
+			assert!(crate::platform::command("/usr/bin/tar").arg("-czf").arg(&archive).arg("-C").arg(root.path().join("build")).arg(super::NAME).status().unwrap().success());
 			let backup = root.path().join("rollback").join(super::NAME);
-			assert!(Command::new("/usr/bin/ditto").arg(&installed).arg(&backup).status().unwrap().success());
-			let mut finished = Command::new("true").spawn().unwrap();
+			assert!(crate::platform::command("/usr/bin/ditto").arg(&installed).arg(&backup).status().unwrap().success());
+			let mut finished = crate::platform::command("true").spawn().unwrap();
 			let gone = finished.id();
 			finished.wait().unwrap();
 			assert!(command(gone, &archive, &installed, false).status().unwrap().success());
@@ -490,7 +488,7 @@ if [ "$5" = open ]; then nohup "$4" >/dev/null 2>&1 & fi"#;
 	}
 
 	pub fn command(waiting: u32, source: &Path, kind: &str, program: &Path, relaunch: bool) -> Command {
-		let mut command = Command::new("/bin/sh");
+		let mut command = platform::command("/bin/sh");
 		command.arg("-c").arg(SWAP).arg("halo-update").arg(waiting.to_string()).arg(source).arg(kind).arg(program).arg(if relaunch { "open" } else { "stay" });
 		command
 	}
@@ -510,7 +508,6 @@ if [ "$5" = open ]; then nohup "$4" >/dev/null 2>&1 & fi"#;
 	mod tests {
 		use std::fs;
 		use std::os::unix::fs::PermissionsExt;
-		use std::process::Command;
 
 		use super::command;
 
@@ -521,7 +518,7 @@ if [ "$5" = open ]; then nohup "$4" >/dev/null 2>&1 & fi"#;
 			let fresh = root.path().join("pending-update.AppImage");
 			fs::write(&installed, "0.1.0").unwrap();
 			fs::write(&fresh, "0.2.0").unwrap();
-			let mut finished = Command::new("true").spawn().unwrap();
+			let mut finished = crate::platform::command("true").spawn().unwrap();
 			let gone = finished.id();
 			finished.wait().unwrap();
 			assert!(command(gone, &fresh, "appimage", &installed, false).status().unwrap().success());

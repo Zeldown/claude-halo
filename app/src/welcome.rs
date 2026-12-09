@@ -1,9 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::Instant;
-
-#[cfg(windows)]
-use std::os::windows::process::CommandExt;
 
 use halo_core::install::DiffLine;
 use serde::{Deserialize, Serialize};
@@ -20,8 +16,6 @@ pub const LABEL: &str = "welcome";
 const WIDTH: f64 = 820.0;
 const HEIGHT: f64 = 580.0;
 const INSTALL_DOCS: &str = "https://code.claude.com/docs/en/setup";
-#[cfg(windows)]
-const NO_WINDOW: u32 = 0x0800_0000;
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -201,11 +195,7 @@ pub async fn welcome_plan(choices: Choices) -> Vec<PlannedFile> {
 
 fn ping() -> Option<u128> {
 	let started = Instant::now();
-	let mut command = Command::new(exe());
-	command.arg("ping");
-	#[cfg(windows)]
-	command.creation_flags(NO_WINDOW);
-	command.status().ok().filter(|status| status.success()).map(|_| started.elapsed().as_millis())
+	platform::command(exe()).arg("ping").status().ok().filter(|status| status.success()).map(|_| started.elapsed().as_millis())
 }
 
 fn apply(app: &AppHandle, choices: &Choices) -> Vec<Step> {

@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -14,7 +13,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::console;
 use crate::gui::Shared;
-use crate::{locale, native};
+use crate::{locale, native, platform};
 
 const QUIET_MS: i64 = 5_000;
 const RETRY: Duration = Duration::from_secs(2);
@@ -97,23 +96,13 @@ fn run_sender(pid: u32, mode: Option<&str>) -> i32 {
 	let Ok(exe) = std::env::current_exe() else {
 		return console::UNREACHABLE;
 	};
-	let mut command = Command::new(exe);
+	let mut command = platform::command(exe);
 	command.args(["console-send", "--pid", &pid.to_string()]);
 	if let Some(mode) = mode {
 		command.arg(mode);
 	}
-	hide(&mut command);
 	command.status().ok().and_then(|status| status.code()).unwrap_or(console::UNREACHABLE)
 }
-
-#[cfg(windows)]
-fn hide(command: &mut Command) {
-	use std::os::windows::process::CommandExt;
-	command.creation_flags(0x0800_0000);
-}
-
-#[cfg(not(windows))]
-fn hide(_command: &mut Command) {}
 
 fn set_health(app: &AppHandle, remote: &Remote, health: Health) {
 	if let Ok(mut current) = remote.health.lock() {

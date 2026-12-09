@@ -340,7 +340,7 @@ export function writeVersion(root, version) {
 }
 
 function git(root, args) {
-	return execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+	return execFileSync("git", args, { cwd: root, encoding: "utf8", windowsHide: true, stdio: ["ignore", "pipe", "ignore"] }).trim();
 }
 
 function lastTag(root) {
@@ -413,7 +413,7 @@ function rewrite(root) {
 		throw new Error("CHANGELOG.md has no section for " + version + ": run prepare first");
 	}
 	const prompt = rewritePrompt(version, subjectsSince(root), english, french);
-	const output = execFileSync("claude", ["-p", prompt, "--output-format", "text"], { cwd: root, encoding: "utf8", shell: process.platform === "win32", maxBuffer: 1 << 24 });
+	const output = execFileSync("claude", ["-p", prompt, "--output-format", "text"], { cwd: root, encoding: "utf8", windowsHide: true, shell: process.platform === "win32", maxBuffer: 1 << 24 });
 	const notes = parseRewrite(output);
 	const date = /^## \S+ - (\S+)/m.exec(english.slice(english.search(headingPattern(version))))[1];
 	writeFileSync(join(root, "CHANGELOG.md"), insertSection(english, version, date, notes.en));

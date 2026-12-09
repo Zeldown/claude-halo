@@ -1,6 +1,5 @@
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -14,7 +13,7 @@ use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, 
 use crate::gui::{self, Shared};
 use crate::locale;
 use crate::native;
-use crate::platform::Hidden;
+use crate::platform;
 
 pub const LABEL: &str = "launcher";
 const WIDTH: f64 = 720.0;
@@ -261,7 +260,7 @@ impl Launcher {
 }
 
 fn run(program: &Path, arguments: &[&str]) -> Option<String> {
-	let output = Command::new(program).args(arguments).hidden().output().ok()?;
+	let output = platform::command(program).args(arguments).output().ok()?;
 	output.status.success().then(|| String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
@@ -307,7 +306,7 @@ pub(crate) fn detect_claude() -> ClaudeInfo {
 	if version.as_deref().and_then(parse_version).is_some_and(|found| found < MINIMUM_VERSION) {
 		return ClaudeInfo { state: "outdated", version, path: display };
 	}
-	let status = Command::new(&path).args(["auth", "status"]).hidden().output().ok().map(|output| output.status.code());
+	let status = platform::command(&path).args(["auth", "status"]).output().ok().map(|output| output.status.code());
 	let state = match status {
 		Some(Some(1)) => "signedOut",
 		_ => "ready",
@@ -402,7 +401,7 @@ pub fn launcher_run(app: AppHandle, shared: State<'_, Arc<Shared>>, action: Stri
 }
 
 fn open_folder(folder: &str) -> bool {
-	Path::new(folder).is_dir() && Command::new("explorer.exe").arg(folder).spawn().is_ok()
+	Path::new(folder).is_dir() && platform::command("explorer.exe").arg(folder).spawn().is_ok()
 }
 
 pub(crate) fn open_in_terminal(folder: Option<&str>, claude_arguments: &[&str]) -> bool {

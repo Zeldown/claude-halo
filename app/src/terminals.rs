@@ -1,5 +1,4 @@
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use halo_core::terminal::{command_line, mount_path, place_of, resume_command, wsl_invocation, Place, Shell};
 use serde::Serialize;
@@ -8,6 +7,7 @@ use serde_json::Value;
 
 use crate::launcher;
 use crate::locale;
+use crate::platform;
 
 #[cfg(windows)]
 const TITLE: &str = "Claude Code";
@@ -199,7 +199,7 @@ fn launch(terminal: &TerminalInfo, folder: &str, claude_arguments: &[String]) ->
 	if !Path::new(&directory).is_dir() || !terminal.program.exists() {
 		return false;
 	}
-	let mut command = Command::new(&terminal.program);
+	let mut command = platform::window_command(&terminal.program);
 	match terminal.id.as_str() {
 		"terminal" | "iterm" => {
 			let Some(line) = command_line(Shell::Bash, &directory, &program) else {
@@ -210,7 +210,7 @@ fn launch(terminal: &TerminalInfo, folder: &str, claude_arguments: &[String]) ->
 			if !written || std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).is_err() {
 				return false;
 			}
-			command = Command::new("/usr/bin/open");
+			command = platform::window_command("/usr/bin/open");
 			command.arg("-a").arg(&terminal.program).arg(&script);
 		}
 		"alacritty" => {
@@ -234,7 +234,7 @@ fn launch(terminal: &TerminalInfo, folder: &str, claude_arguments: &[String]) ->
 	if !Path::new(&directory).is_dir() || !terminal.program.is_file() {
 		return false;
 	}
-	let mut command = Command::new(&terminal.program);
+	let mut command = platform::window_command(&terminal.program);
 	match terminal.id.as_str() {
 		id if id == "wt" || id.starts_with("wt:") => {
 			command.args(["-w", "0", "nt", "--title", TITLE, "-d"]).arg(&directory);

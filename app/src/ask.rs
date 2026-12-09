@@ -12,7 +12,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::images::{self, Image};
 use crate::launcher;
-use crate::platform::{self, Hidden};
+use crate::platform;
 
 const QUESTION_TOOLS: &str = "Read,Grep,Glob,WebSearch,WebFetch";
 const IDLE_CLOSE: Duration = Duration::from_secs(120);
@@ -136,8 +136,10 @@ pub(crate) fn base_command(arguments: &[String], folder: Option<&str>) -> Option
 }
 
 fn internal_command(claude: &std::path::Path, arguments: &[String], directory: &std::path::Path) -> Command {
-	let mut command = Command::new(claude);
-	command.args(arguments).current_dir(directory).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).hidden();
+	let mut command = platform::command(claude);
+	command.args(arguments).current_dir(directory).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+	#[cfg(not(windows))]
+	std::os::unix::process::CommandExt::process_group(&mut command, 0);
 	for (name, _) in std::env::vars().filter(|(name, _)| name.starts_with("CLAUDE_CODE_") || name == "CLAUDECODE") {
 		command.env_remove(name);
 	}

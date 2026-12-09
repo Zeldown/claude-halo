@@ -9,7 +9,7 @@ const claude = join(process.env.USERPROFILE, ".claude", "settings.json");
 const halo = join(process.env.APPDATA, "ClaudeHalo", "settings.json");
 
 function run(file, args) {
-	const result = spawnSync(file, args, { stdio: "inherit" });
+	const result = spawnSync(file, args, { windowsHide: true, stdio: "inherit" });
 	if (result.status !== 0) {
 		throw new Error(file + " " + args.join(" ") + " exited with " + result.status);
 	}
@@ -25,7 +25,7 @@ function commands() {
 }
 
 function startup() {
-	return spawnSync("reg", ["query", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run", "/v", "Claude Halo"], { encoding: "utf8" }).status === 0;
+	return spawnSync("reg", ["query", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run", "/v", "Claude Halo"], { windowsHide: true, encoding: "utf8" }).status === 0;
 }
 
 function expect(step, connected, launched) {
@@ -42,7 +42,7 @@ function expect(step, connected, launched) {
 function waitGone(path) {
 	const deadline = Date.now() + 60000;
 	while (existsSync(path) && Date.now() < deadline) {
-		spawnSync("powershell", ["-NoProfile", "-Command", "Start-Sleep -Milliseconds 500"]);
+		spawnSync("powershell", ["-NoProfile", "-Command", "Start-Sleep -Milliseconds 500"], { windowsHide: true });
 	}
 }
 

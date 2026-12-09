@@ -143,5 +143,16 @@
 		requestAnimationFrame(step);
 	}
 
+	const NAVIGATION = ["Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"];
+
+	if (root.document) {
+		root.addEventListener("keydown", (event) => {
+			if (NAVIGATION.includes(event.key)) {
+				root.document.documentElement.classList.add("keys");
+			}
+		}, true);
+		root.addEventListener("pointerdown", () => root.document.documentElement.classList.remove("keys"), true);
+	}
+
 	root.HaloMotion = { MOTION, still, play, appear, shake, stagger, confirm, glide, roll, check, setSounds, sound };
 })(typeof globalThis !== "undefined" ? globalThis : this);

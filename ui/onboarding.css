@@ -75,7 +75,7 @@ body { background: var(--bg); font-family: "Inter", "Segoe UI Variable Text", sa
 body.demo { background: var(--stage); }
 button { font-family: inherit; }
 :focus { outline: none; }
-:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.keys :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 #wizard { position: absolute; inset: 0; background: var(--bg); display: flex; flex-direction: column; overflow: hidden; }
 body.demo #wizard { inset: auto; left: 50%; top: 50%; width: 820px; height: 580px; margin: -290px 0 0 -410px; border-radius: 10px; box-shadow: 0 0 0 1px var(--hairline); }

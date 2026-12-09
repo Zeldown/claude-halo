@@ -2,6 +2,14 @@
 
 What changes in each version of Claude Halo, for the people who use it. Versions follow [semantic versioning](https://semver.org); betas end with `-beta.N`.
 
+## 0.2.5 - 2026-12-09
+
+### Fixed
+
+- A finished subagent could stay shown as running in the island for hours, for example when Halo restarted or briefly lost contact with Claude Code. Halo now checks what each subagent is really doing: finished ones leave the island and resumed ones come back.
+- A subagent silent for 15 minutes shows "No news" instead of running, until its end is confirmed.
+- In a question with a single choice, one click on an option answers it, the recommended option already selected included.
+
 ## 0.2.4 - 2026-12-09
 
 ### Fixed

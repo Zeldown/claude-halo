@@ -4,9 +4,15 @@ Ce qui change à chaque version de Claude Halo, pour celles et ceux qui l'utilis
 
 ## 0.2.3 - 2026-12-09
 
+### Améliorations
+
+- Un appui bref sur le raccourci de dictée lance la dictée mains libres : appuyez à nouveau, tapez Échap ou cliquez sur l'island ou la barre pour l'arrêter. Elle s'arrête aussi d'elle-même après 30 secondes de silence, 10 secondes passées hors de la fenêtre où vous dictiez, ou 5 minutes.
+
 ### Corrections
 
-- Runaway dictation & double instance.
+- Après une mise à jour, la dictée pouvait rester à l'écoute sans fin et sans moyen de l'arrêter. Elle ne démarre plus que si vous maintenez vraiment le raccourci, jamais en tapant un caractère avec Alt Gr.
+- Ouvrir Halo alors qu'il tourne déjà affiche la barre de lancement au lieu d'en lancer une deuxième copie, et après une mise à jour la nouvelle version attend que l'ancienne soit fermée.
+- Le moteur vocal se ferme toujours avec Halo.
 
 ## 0.2.2 - 2026-12-08
 

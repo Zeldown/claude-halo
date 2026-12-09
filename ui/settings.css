@@ -87,7 +87,7 @@ body { background: var(--bg); font-family: "Inter", "Segoe UI Variable Text", sa
 body.demo { background: var(--stage); }
 button, input, select { font-family: inherit; color: inherit; }
 :focus { outline: none; }
-:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.keys :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 #prefs { position: absolute; inset: 0; background: var(--bg); display: grid; grid-template-columns: 232px minmax(0, 1fr); overflow: hidden; }
@@ -169,7 +169,7 @@ mark { background: none; color: var(--text); font-weight: 650; text-decoration: 
 .slider input::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--accent) var(--fill), var(--surface-hover) var(--fill)); }
 .slider input::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; margin-top: -6px; border-radius: 8px; background: var(--primary-bg); box-shadow: 0 0 0 1px var(--hairline); }
 .slider input:focus-visible { outline: none; }
-.slider input:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--focus); }
+.keys .slider input:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--focus); }
 .slider output { min-width: 64px; font-size: 12.5px; font-weight: 560; color: var(--text); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 .recorder { height: 28px; min-width: 160px; padding: 0 8px; border: none; border-radius: 7px; background: var(--surface); display: inline-flex; align-items: center; gap: 4px; cursor: pointer; font-size: 12.5px; font-weight: 520; color: var(--text-secondary); white-space: nowrap; transition: background-color 120ms, box-shadow 120ms; }
 .recorder:hover { background: var(--surface-hover); }

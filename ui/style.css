@@ -112,7 +112,7 @@ body.demo.light #caption { color: rgba(0, 0, 0, 0.6); }
 .pill.claude > * { flex: none; }
 .claude-action { display: inline-flex; align-items: center; gap: 10px; border: none; background: transparent; color: var(--text); font: inherit; cursor: pointer; padding: 0; height: 38px; }
 .claude-action .title { white-space: nowrap; }
-:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); border-radius: 6px; }
+.keys :focus-visible { box-shadow: inset 0 0 0 2px var(--accent); border-radius: 6px; }
 .motion-chosen { position: relative; }
 .motion-mark { display: inline-flex; margin-left: 6px; color: var(--green); }
 .motion-mark .icon { width: 14px; height: 14px; }

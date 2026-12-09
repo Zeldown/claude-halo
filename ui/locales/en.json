@@ -62,6 +62,7 @@
 		"paused": "Paused",
 		"interrupted": "Interrupted",
 		"agentWaiting": "Waiting",
+		"agentSilent": "No news",
 		"agentsRunning": {
 			"one": "{count} agent running",
 			"other": "{count} agents running"

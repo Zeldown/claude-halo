@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, VecDeque};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::hook::{HookEvent, HookInput};
+use crate::hook::{HookEvent, HookInput, RunningAgent};
 use crate::question::ellipsis;
 use crate::registry::RegistryEntry;
 use crate::usage::{parse_limit_message, Window, ZonedTime};
@@ -14,6 +14,7 @@ pub const TOOL_FAILURE_THRESHOLD: u32 = 3;
 pub const ORPHAN_GRACE_MS: i64 = 60_000;
 pub const STALE_TITLE_MS: i64 = 3 * 3_600_000;
 pub const SILENT_WORK_MS: i64 = 10 * 60_000;
+pub const SILENT_AGENT_MS: i64 = 15 * 60_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -123,12 +124,44 @@ pub struct Agent {
 	pub kind: String,
 	pub description: Option<String>,
 	pub parent_id: Option<String>,
-	pub background: bool,
 	pub started_at: i64,
 	pub ended_at: Option<i64>,
+	pub seen_at: i64,
+	pub silent: bool,
 	pub interrupted: bool,
 	pub waiting: bool,
 	pub tool: Option<Tool>,
+}
+
+impl Agent {
+	fn new(id: &str, kind: &str, at: i64) -> Agent {
+		Agent { id: id.to_owned(), kind: kind.to_owned(), description: None, parent_id: None, started_at: at, ended_at: None, seen_at: at, silent: false, interrupted: false, waiting: false, tool: None }
+	}
+
+	pub fn is_live(&self) -> bool {
+		self.ended_at.is_none() && !self.silent
+	}
+
+	fn seen(&mut self, at: i64) {
+		if self.ended_at.is_some_and(|ended| at <= ended) {
+			return;
+		}
+		if self.ended_at.is_some() {
+			self.ended_at = None;
+			self.interrupted = false;
+			self.waiting = false;
+			self.tool = None;
+		}
+		self.seen_at = self.seen_at.max(at);
+		self.silent = false;
+	}
+
+	fn end(&mut self, at: i64) {
+		self.ended_at = Some(at);
+		self.silent = false;
+		self.waiting = false;
+		self.tool = None;
+	}
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -136,7 +169,6 @@ struct Launch {
 	kind: String,
 	description: Option<String>,
 	parent_id: Option<String>,
-	background: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -256,7 +288,7 @@ impl Session {
 	}
 
 	pub fn live_agents(&self) -> usize {
-		self.agents.iter().filter(|agent| agent.ended_at.is_none()).count()
+		self.agents.iter().filter(|agent| agent.is_live()).count()
 	}
 
 	pub fn title(&self) -> Option<String> {
@@ -294,6 +326,23 @@ impl Session {
 
 	fn agent_mut(&mut self, id: &str) -> Option<&mut Agent> {
 		self.agents.iter_mut().find(|agent| agent.id == id)
+	}
+
+	fn seen_agent(&mut self, id: Option<&str>, at: i64) -> Option<&mut Agent> {
+		let agent = self.agent_mut(id?)?;
+		agent.seen(at);
+		Some(agent)
+	}
+
+	fn match_running_agents(&mut self, running: &[RunningAgent], at: i64) {
+		for agent in self.agents.iter_mut().filter(|agent| agent.ended_at.is_none() && agent.parent_id.is_none() && !running.iter().any(|task| task.id == agent.id)) {
+			agent.end(at);
+		}
+		for task in running {
+			if self.agent_mut(&task.id).is_none() {
+				self.agents.push(Agent { description: task.description.clone(), ..Agent::new(&task.id, task.kind.as_deref().unwrap_or("agent"), at) });
+			}
+		}
 	}
 
 	fn clear_blocking_where(&mut self, predicate: impl Fn(&Blocking) -> bool) -> bool {
@@ -444,12 +493,11 @@ impl Model {
 						kind: string_at(input_value, "subagent_type").unwrap_or_else(|| "general-purpose".to_owned()),
 						description: string_at(input_value, "description"),
 						parent_id: agent_id.clone(),
-						background: input_value.and_then(|value| value.get("run_in_background")).and_then(Value::as_bool).unwrap_or(false),
 					});
 				}
 				match &agent_id {
-					Some(id) => {
-						if let Some(agent) = session.agent_mut(id) {
+					Some(_) => {
+						if let Some(agent) = session.seen_agent(agent_id.as_deref(), at) {
 							agent.tool = Some(tool);
 						}
 					}
@@ -488,6 +536,7 @@ impl Model {
 				}
 			}
 			HookEvent::PermissionRequest => {
+				session.seen_agent(agent_id.as_deref(), at);
 				let tool_use_id =
 					session.pending_tool_use.get(&agent_id.clone().unwrap_or_default()).filter(|(_, name)| *name == tool_name).map(|(id, _)| id.clone());
 				session.clear_blocking_where(|blocking| blocking.kind == BlockingKind::Permission && blocking.agent_id == agent_id);
@@ -518,8 +567,8 @@ impl Model {
 				});
 				session.pending_tool_use.remove(&agent_id.clone().unwrap_or_default());
 				match &agent_id {
-					Some(id) => {
-						if let Some(agent) = session.agent_mut(id) {
+					Some(_) => {
+						if let Some(agent) = session.seen_agent(agent_id.as_deref(), at) {
 							agent.tool = None;
 						}
 					}
@@ -596,6 +645,9 @@ impl Model {
 				}
 			}
 			HookEvent::Stop => {
+				if let (None, Some(running)) = (&agent_id, input.running_agents()) {
+					session.match_running_agents(&running, at);
+				}
 				session.settle_after_turn(at);
 			}
 			HookEvent::StopFailure => {
@@ -617,28 +669,21 @@ impl Model {
 				let kind = input.agent_type.clone().unwrap_or_else(|| "agent".to_owned());
 				let position = session.launches.iter().position(|launch| launch.kind == kind).or(if session.launches.is_empty() { None } else { Some(0) });
 				let launch = position.and_then(|index| session.launches.remove(index));
-				if session.agent_mut(&id).is_none() {
-					session.agents.push(Agent {
-						id,
-						kind,
+				match session.agent_mut(&id) {
+					Some(agent) => agent.seen(at),
+					None => session.agents.push(Agent {
 						description: launch.as_ref().and_then(|launch| launch.description.clone()),
-						parent_id: launch.as_ref().and_then(|launch| launch.parent_id.clone()),
-						background: launch.as_ref().is_some_and(|launch| launch.background),
-						started_at: at,
-						ended_at: None,
-						interrupted: false,
-						waiting: false,
-						tool: None,
-					});
+						parent_id: launch.and_then(|launch| launch.parent_id),
+						..Agent::new(&id, &kind, at)
+					}),
 				}
 			}
 			HookEvent::SubagentStop => {
 				let Some(id) = agent_id.clone() else {
 					return false;
 				};
-				if let Some(agent) = session.agent_mut(&id) {
-					agent.ended_at = Some(at);
-					agent.tool = None;
+				if let Some(agent) = session.agent_mut(&id).filter(|agent| agent.ended_at.is_none()) {
+					agent.end(at);
 				}
 				session.clear_blocking_where(|blocking| blocking.agent_id.as_deref() == Some(id.as_str()));
 				if session.activity == Activity::Idle && session.live_agents() == 0 && session.blocking.is_empty() && session.problem.is_none() {
@@ -811,6 +856,14 @@ impl Model {
 		self.sessions.get_mut(session_id).is_some_and(change)
 	}
 
+	pub fn set_transcript_path(&mut self, session_id: &str, path: &str) -> bool {
+		self.update(session_id, |session| {
+			let changed = session.transcript_path.as_deref() != Some(path);
+			session.transcript_path = Some(path.to_owned());
+			changed
+		})
+	}
+
 	pub fn note_started(&mut self, session_id: &str, at: i64) -> bool {
 		self.update(session_id, |session| {
 			if at <= 0 || at >= session.started_at {
@@ -872,49 +925,46 @@ impl Model {
 		self.sessions.values().filter(|session| session.ended.is_none() && session.pid.is_none()).map(|session| session.last_event_at + ORPHAN_GRACE_MS).min()
 	}
 
-	pub fn sync_background_agents(&mut self, session_id: &str, agents: &[crate::transcript::BackgroundAgent], now: i64) -> bool {
+	pub fn reconcile_agents(&mut self, session_id: &str, agents: &[crate::transcript::FoundAgent], now: i64) -> bool {
 		self.update(session_id, |session| {
 			let before = session.agents.clone();
 			for found in agents {
 				let tool = found.tool.as_ref().map(|(name, detail)| Tool { name: name.clone(), detail: detail.clone(), at: found.last_at });
-				match session.agents.iter_mut().find(|agent| agent.id == found.id) {
+				match session.agent_mut(&found.id) {
 					Some(agent) => {
 						if found.description.is_some() {
 							agent.description = found.description.clone();
 						}
 						agent.parent_id = found.parent_id.clone();
 						if found.finished {
-							if agent.ended_at.is_none() {
-								agent.ended_at = Some(found.last_at.min(now));
+							if agent.ended_at.is_none() && found.last_at >= agent.seen_at {
+								agent.end(found.last_at.min(now));
 							}
-						} else {
-							agent.ended_at = None;
-							agent.interrupted = false;
+						} else if agent.ended_at.is_none_or(|ended| found.last_at > ended) {
+							agent.seen(found.last_at);
+							agent.silent = now - agent.seen_at >= SILENT_AGENT_MS;
 							agent.tool = tool;
 							agent.waiting = found.waiting;
 						}
 					}
 					None if !found.finished => session.agents.push(Agent {
-						id: found.id.clone(),
-						kind: found.kind.clone(),
 						description: found.description.clone(),
 						parent_id: found.parent_id.clone(),
-						background: true,
 						started_at: found.started_at,
-						ended_at: None,
-						interrupted: false,
+						seen_at: found.last_at,
 						waiting: found.waiting,
 						tool,
+						..Agent::new(&found.id, &found.kind, found.started_at)
 					}),
 					None => {}
 				}
 			}
-			let active: Vec<&str> = agents.iter().filter(|found| !found.finished).map(|found| found.id.as_str()).collect();
-			for agent in session.agents.iter_mut().filter(|agent| agent.background && agent.ended_at.is_none() && !active.contains(&agent.id.as_str())) {
-				agent.ended_at = Some(now);
-			}
 			before != session.agents
 		})
+	}
+
+	pub fn silent_agents(&self, now: i64) -> bool {
+		self.sessions.values().flat_map(|session| &session.agents).any(|agent| agent.is_live() && now - agent.seen_at >= SILENT_AGENT_MS)
 	}
 
 	pub fn interrupt(&mut self, session_id: &str, at: i64) -> bool {
@@ -927,9 +977,8 @@ impl Model {
 			session.tool = None;
 			session.blocking.clear();
 			for agent in session.agents.iter_mut().filter(|agent| agent.ended_at.is_none()) {
-				agent.ended_at = Some(at);
+				agent.end(at);
 				agent.interrupted = true;
-				agent.tool = None;
 			}
 			true
 		})
@@ -958,7 +1007,7 @@ impl Model {
 		}
 		session.blocking.clear();
 		session.tool = None;
-		session.agents.iter_mut().filter(|agent| agent.ended_at.is_none()).for_each(|agent| agent.ended_at = Some(at));
+		session.agents.iter_mut().filter(|agent| agent.ended_at.is_none()).for_each(|agent| agent.end(at));
 		session.ended = Some(Ended { at, reason: "exit".to_owned() });
 		true
 	}
@@ -977,6 +1026,10 @@ impl Model {
 					session.activity = Activity::Idle;
 					changed = true;
 				}
+			}
+			for agent in session.agents.iter_mut().filter(|agent| agent.is_live() && now - agent.seen_at >= SILENT_AGENT_MS) {
+				agent.silent = true;
+				changed = true;
 			}
 			let before = session.agents.len();
 			session.agents.retain(|agent| agent.ended_at.is_none_or(|ended| now - ended < FINISHED_AGENT_RETENTION_MS));
@@ -1005,6 +1058,8 @@ impl Model {
 			for agent in &session.agents {
 				if let Some(ended) = agent.ended_at {
 					consider(ended + FINISHED_AGENT_RETENTION_MS);
+				} else if agent.is_live() {
+					consider(agent.seen_at + SILENT_AGENT_MS);
 				}
 			}
 			if let Some(ended) = &session.ended {

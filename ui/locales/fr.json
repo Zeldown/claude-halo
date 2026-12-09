@@ -62,6 +62,7 @@
 		"paused": "En pause",
 		"interrupted": "Interrompue",
 		"agentWaiting": "En attente",
+		"agentSilent": "Sans nouvelles",
 		"agentsRunning": {
 			"one": "{count} agent en cours",
 			"other": "{count} agents en cours"

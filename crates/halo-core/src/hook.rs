@@ -32,6 +32,14 @@ pub struct HookInput {
 	pub last_assistant_message: Option<String>,
 	pub stop_hook_active: Option<bool>,
 	pub trigger: Option<String>,
+	pub background_tasks: Option<Value>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct RunningAgent {
+	pub id: String,
+	pub kind: Option<String>,
+	pub description: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -127,6 +135,18 @@ impl HookInput {
 
 	pub fn event(&self) -> HookEvent {
 		HookEvent::parse(&self.hook_event_name)
+	}
+
+	pub fn running_agents(&self) -> Option<Vec<RunningAgent>> {
+		let tasks = self.background_tasks.as_ref()?.as_array()?;
+		let text = |task: &Value, key: &str| task.get(key).and_then(Value::as_str).filter(|value| !value.is_empty()).map(str::to_owned);
+		Some(
+			tasks
+				.iter()
+				.filter(|task| text(task, "type").as_deref() == Some("subagent") && text(task, "status").as_deref() == Some("running"))
+				.filter_map(|task| Some(RunningAgent { id: text(task, "id")?, kind: text(task, "agent_type"), description: text(task, "description") }))
+				.collect(),
+		)
 	}
 
 	pub fn error_kind(&self) -> Option<String> {

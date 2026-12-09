@@ -42,11 +42,11 @@
 	const LONG = session("f", "Complete migration of the permission system to the new unified registry with full backward compatibility", "working", { project: "Extremely-Long-Monorepo-Package-Name-For-Testing", branch: "feature/very-long-branch-name-for-testing", tool: "Bash", detail: "npm run test -- --filter=@acme/permissions --reporter=verbose --coverage --runInBand", since: BASE - 4000000 });
 
 	function agent(id, description, depth, extra) {
-		return Object.assign({ id, kind: "general-purpose", description, depth, startedAt: BASE - 90000, endedAt: null, tool: null, waiting: false, blocked: false }, extra || {});
+		return Object.assign({ id, kind: "general-purpose", description, depth, startedAt: BASE - 90000, endedAt: null, tool: null, waiting: false, silent: false, blocked: false }, extra || {});
 	}
 
 	const TREE_ONE = session("t1", "Search indexer", "working", { activeAgents: 1, agents: [agent("o1", "Index the archive", 0, { tool: "Bash · Run the indexer" })] });
-	const TREE_TWO = session("t2", "Billing export", "working", { activeAgents: 2, agents: [agent("w1", "Export invoices", 0), agent("w2", "Check totals", 0, { endedAt: BASE - 20000 })] });
+	const TREE_TWO = session("t2", "Billing export", "working", { activeAgents: 2, agents: [agent("w1", "Export invoices", 0), agent("w2", "Check totals", 0, { endedAt: BASE - 20000 }), agent("w3", "Archive last year", 0, { silent: true, startedAt: BASE - 2400000 })] });
 	const TREE_DEEP = session("t3", "Release pipeline", "working", {
 		activeAgents: 7,
 		agents: [

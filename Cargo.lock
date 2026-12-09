@@ -449,7 +449,7 @@ dependencies = [
 
 [[package]]
 name = "claude-halo"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "base64 0.23.1",
  "cpal",
@@ -1539,7 +1539,7 @@ dependencies = [
 
 [[package]]
 name = "halo-core"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "base64 0.23.1",
  "ed25519-compact",
@@ -1552,7 +1552,7 @@ dependencies = [
 
 [[package]]
 name = "halo-voice"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "base64 0.23.1",
  "serde_json",

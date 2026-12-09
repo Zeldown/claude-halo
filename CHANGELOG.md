@@ -4,9 +4,15 @@ What changes in each version of Claude Halo, for the people who use it. Versions
 
 ## 0.2.3 - 2026-12-09
 
+### Improved
+
+- Tap the dictation shortcut to dictate hands-free: press it again, hit Esc or click the island or the bar to stop. Dictation also stops on its own after 30 seconds of silence, 10 seconds away from the window you were dictating in, or 5 minutes.
+
 ### Fixed
 
-- Runaway dictation & double instance.
+- Dictation could keep listening without end after an update and could not be stopped. It now only starts when you actually hold the shortcut, never while typing characters with Alt Gr.
+- Opening Halo while it is already running shows the launch bar instead of starting a second copy, and after an update the new version waits for the old one to close.
+- The voice engine always closes with Halo.
 
 ## 0.2.2 - 2026-12-08
 

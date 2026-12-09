@@ -163,13 +163,14 @@
 		"read": "Answers read aloud on demand"
 	},
 	"cli": {
-		"usage": "usage: claude-halo setup [--dry-run] [--no-startup] | teardown [--dry-run] [--keep-data] | hook [--wait] | tap | install [--dry-run] [--exe <path>] [--settings <file>] [--answers] | uninstall [--dry-run] | replay <transcript> | collect | demo | pin | plugin install|update|enable|disable|remove|list|check|validate|keygen|pack|rotate",
+		"usage": "usage: claude-halo setup [--dry-run] [--no-startup] | teardown [--dry-run] [--keep-data] | hook [--wait] | tap | install [--dry-run] [--exe <path>] [--settings <file>] [--answers] | uninstall [--dry-run] | restore | replay <transcript> | collect | demo | pin | plugin install|update|enable|disable|remove|list|check|validate|keygen|pack|rotate",
 		"unreadable": "{path} is unreadable and was left unchanged: {error}",
 		"unchanged": "{path}: no change",
 		"simulated": "{path}: dry run, nothing written",
 		"written": "{path}: written",
 		"writtenWithBackup": "{path}: written, backup {backup}",
 		"writeFailed": "{path}: write failed: {error}",
+		"missingExe": "{path} not found, nothing written: point to the program with --exe <path>",
 		"replayed": {
 			"one": "{count} signal replayed",
 			"other": "{count} signals replayed"

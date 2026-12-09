@@ -73,7 +73,8 @@ The installed app is also a command line tool.
 |---|---|
 | `claude-halo setup [--dry-run] [--no-startup]` | Connects Halo to Claude (hooks and status line in each `settings.json`, after a backup), and starts it with the system. The dry run prints every change, with the diff of each file. |
 | `claude-halo teardown [--dry-run] [--keep-data]` | Removes exactly what was added: hooks, status line wrapper, start with the system, plugins and data. |
-| `claude-halo install` / `uninstall` | Only connects or disconnects Claude. |
+| `claude-halo install [--exe <path>]` / `uninstall` | Only connects or disconnects Claude. The hooks call the program that runs the command unless `--exe` names another one, which must exist. |
+| `claude-halo restore` | Run by the installer: once Halo has been set up, connects Claude again with the installed program and restores the start with the system. An install over an existing version keeps the connection; only an uninstall asked by the user removes it. |
 | `claude-halo bar` | Opens or closes the launch bar (to bind to a desktop shortcut on Wayland). |
 | `claude-halo welcome` | Opens the first-launch assistant again. |
 | `claude-halo demo` | Runs the island with test data, driven by state names on stdin. |
@@ -89,7 +90,7 @@ Claude Code installed in **WSL** is found too: Halo adds the same hooks to `~/.c
 - `crates/halo-voice`: the voice process (sherpa-onnx).
 - `app`: the Tauri application and the command line.
 - `ui`: the island, the launch bar and the first-launch assistant (plain HTML, CSS and JavaScript). Open `ui/index.html?state=expanded` or `ui/launcher.html?state=answered` in a browser to see a state with test data.
-- `tools`: interface checks with headless Chrome (`check-layout.mjs`, `click-test.mjs`, `check-clip.mjs`, `check-edge.mjs`), captures and videos (`capture.mjs`), the README visuals (`readme.mjs`) and the release tool (`release.mjs`).
+- `tools`: interface checks with headless Chrome (`check-layout.mjs`, `click-test.mjs`, `check-clip.mjs`, `check-edge.mjs`, `check-focus.mjs`), captures and videos (`capture.mjs`), the README visuals (`readme.mjs`), the Windows installer test (`installer-test.mjs`) and the release tool (`release.mjs`).
 - `site`: the download page, built with the update feeds by `tools/release.mjs site`.
 
 ### README visuals

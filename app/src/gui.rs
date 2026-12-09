@@ -334,6 +334,33 @@ pub(crate) fn send_engine(shared: &Shared, input: Input) {
 	}
 }
 
+pub(crate) fn front(window: &WebviewWindow) {
+	let app = window.app_handle().clone();
+	let target = window.clone();
+	window.on_window_event(move |event| {
+		if let tauri::WindowEvent::Focused(focused) = event {
+			yield_island(&app, &target, *focused);
+		}
+	});
+	if window.is_focused().unwrap_or(false) {
+		yield_island(window.app_handle(), window, true);
+	}
+}
+
+fn yield_island(app: &AppHandle, window: &WebviewWindow, focused: bool) {
+	let Some(island) = app.get_webview_window(LABEL) else {
+		return;
+	};
+	let _ = island.set_always_on_top(!focused);
+	if !focused {
+		return;
+	}
+	if let (Some(below), Some(above)) = (hwnd(&island), hwnd(window)) {
+		native::place_below(below, above);
+	}
+	let _ = app.emit_to(LABEL, "halo://collapse", ());
+}
+
 fn alone() -> bool {
 	let deadline = Instant::now() + Duration::from_secs(10);
 	let wait = || {

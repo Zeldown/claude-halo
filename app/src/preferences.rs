@@ -95,6 +95,7 @@ pub fn open(app: &AppHandle, target: Option<String>) -> tauri::Result<()> {
 			resume(&handle);
 		}
 	});
+	gui::front(&window);
 	Ok(())
 }
 

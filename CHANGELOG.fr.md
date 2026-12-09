@@ -2,6 +2,12 @@
 
 Ce qui change à chaque version de Claude Halo, pour celles et ceux qui l'utilisent. Les versions suivent le [versionnage sémantique](https://semver.org/lang/fr/) ; les bêtas finissent par `-beta.N`.
 
+## 0.2.3 - 2026-12-09
+
+### Corrections
+
+- Runaway dictation & double instance.
+
 ## 0.2.2 - 2026-12-08
 
 ### Améliorations

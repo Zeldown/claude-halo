@@ -2,6 +2,14 @@
 
 Ce qui change à chaque version de Claude Halo, pour celles et ceux qui l'utilisent. Les versions suivent le [versionnage sémantique](https://semver.org/lang/fr/) ; les bêtas finissent par `-beta.N`.
 
+## 0.2.4 - 2026-12-09
+
+### Corrections
+
+- Island yields to Halo windows.
+- Claude connection kept across installs.
+- Focus ring only on keyboard navigation.
+
 ## 0.2.3 - 2026-12-09
 
 ### Améliorations

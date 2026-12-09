@@ -6,9 +6,10 @@ What changes in each version of Claude Halo, for the people who use it. Versions
 
 ### Fixed
 
-- Island yields to Halo windows.
-- Claude connection kept across installs.
-- Focus ring only on keyboard navigation.
+- Installing Halo over an existing version no longer disconnects it from Claude Code, and the installer reconnects a Halo that an earlier install had disconnected. Only uninstalling Halo removes the connection.
+- Connecting Claude Code from the command line always points it at the Halo program you actually use.
+- Opening the settings from the island folds it, so it no longer covers the top of the settings window.
+- The focus outline only shows when you move around with the keyboard, not as soon as a window opens.
 
 ## 0.2.3 - 2026-12-09
 

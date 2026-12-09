@@ -6,9 +6,10 @@ Ce qui change à chaque version de Claude Halo, pour celles et ceux qui l'utilis
 
 ### Corrections
 
-- Island yields to Halo windows.
-- Claude connection kept across installs.
-- Focus ring only on keyboard navigation.
+- Installer Halo par-dessus une version existante ne le débranche plus de Claude Code, et l'installeur rebranche un Halo qu'une installation précédente avait débranché. Seule la désinstallation retire le branchement.
+- Brancher Claude Code depuis la ligne de commande vise toujours le programme Halo que vous utilisez vraiment.
+- Ouvrir les réglages depuis l'island la replie : elle ne cache plus le haut de la fenêtre des réglages.
+- Le contour de focus n'apparaît que lorsque vous naviguez au clavier, plus dès l'ouverture d'une fenêtre.
 
 ## 0.2.3 - 2026-12-09
 

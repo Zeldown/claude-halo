@@ -13,7 +13,7 @@ Claude Code ── hooks ──────► claude-halo hook ──► named 
 
 - **Hooks** (the official contract) carry sessions, tools, permissions, questions, subagents and failures.
 - The **status line** is wrapped by `claude-halo tap`, which passes its input unchanged to your existing status line command and reads the usage limits from it.
-- The **session registry** and **transcripts** are only read, to find running processes, titles, branches and API errors.
+- The **session registry** and **transcripts** are only read, to find running processes, titles, branches and API errors, and to check what hooks may have missed: a subagent is ended when its files say it finished or when the task list sent at the end of a turn no longer has it, and shows as without news after 15 minutes of silence.
 - The **launch bar** runs your installed `claude` command (`claude -p` in stream-json). Permissions of tasks started from the bar go through a local MCP bridge (`--permission-prompt-tool mcp__halo__approve`). Halo never reads your credentials and never calls an API itself.
 
 ### Behaviour

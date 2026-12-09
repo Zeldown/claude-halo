@@ -1,5 +1,5 @@
 use halo_core::hook::HookInput;
-use halo_core::model::{BlockingKind, Model, ProblemKind, Urgency, DONE_DURATION_MS, ORPHAN_GRACE_MS};
+use halo_core::model::{BlockingKind, Model, ProblemKind, Urgency, DONE_DURATION_MS, ORPHAN_GRACE_MS, SILENT_AGENT_MS};
 use halo_core::presence::{Presence, Surface};
 use halo_core::registry::RegistryEntry;
 use halo_core::usage::Window;
@@ -483,4 +483,77 @@ fn a_question_answered_in_the_terminal_is_lifted_at_once() {
 	assert_eq!(model.session("s").unwrap().urgency(), Urgency::Working);
 	hook(&mut model, 40, json!({ "hook_event_name": "PreToolUse", "session_id": "s", "tool_name": "Bash", "tool_use_id": "b1", "tool_input": { "command": "cargo build" } }));
 	assert!(model.session("s").unwrap().blocking.is_empty());
+}
+
+fn live(model: &Model) -> Vec<String> {
+	model.session("s").unwrap().agents.iter().filter(|agent| agent.is_live()).map(|agent| agent.id.clone()).collect()
+}
+
+#[test]
+fn a_subagent_resumed_after_its_stop_works_again() {
+	let mut model = Model::new();
+	started(&mut model, "s");
+	hook(&mut model, 20, json!({ "hook_event_name": "SubagentStart", "session_id": "s", "agent_id": "e1", "agent_type": "general-purpose" }));
+	hook(&mut model, 30, json!({ "hook_event_name": "SubagentStop", "session_id": "s", "agent_id": "e1", "agent_type": "general-purpose" }));
+	assert!(live(&model).is_empty());
+	hook(&mut model, 40, json!({ "hook_event_name": "SubagentStart", "session_id": "s", "agent_id": "e1", "agent_type": "general-purpose" }));
+	assert_eq!(live(&model), ["e1"]);
+	hook(&mut model, 50, json!({ "hook_event_name": "SubagentStop", "session_id": "s", "agent_id": "e1", "agent_type": "general-purpose" }));
+	hook(&mut model, 60, json!({ "hook_event_name": "PreToolUse", "session_id": "s", "agent_id": "e1", "tool_name": "Bash", "tool_input": { "command": "gh run watch", "description": "Wait for CI" } }));
+	assert_eq!(live(&model), ["e1"]);
+	assert_eq!(snapshot(&model, 61).sessions[0].agents[0].tool.as_deref(), Some("Bash · Wait for CI"));
+	hook(&mut model, 70, json!({ "hook_event_name": "SubagentStop", "session_id": "s", "agent_id": "e1", "agent_type": "general-purpose" }));
+	hook(&mut model, 65, json!({ "hook_event_name": "PostToolUse", "session_id": "s", "agent_id": "e1", "tool_name": "Bash" }));
+	assert!(live(&model).is_empty());
+}
+
+#[test]
+fn the_task_list_of_a_finished_turn_ends_the_subagents_it_no_longer_runs() {
+	let mut model = Model::new();
+	started(&mut model, "s");
+	hook(&mut model, 20, json!({ "hook_event_name": "PreToolUse", "session_id": "s", "tool_name": "Agent", "tool_input": { "subagent_type": "general-purpose", "description": "Voice bug" } }));
+	hook(&mut model, 21, json!({ "hook_event_name": "SubagentStart", "session_id": "s", "agent_id": "lost", "agent_type": "general-purpose" }));
+	hook(&mut model, 22, json!({ "hook_event_name": "PreToolUse", "session_id": "s", "tool_name": "Agent", "tool_input": { "subagent_type": "general-purpose", "description": "Deploy" } }));
+	hook(&mut model, 23, json!({ "hook_event_name": "SubagentStart", "session_id": "s", "agent_id": "deploy", "agent_type": "general-purpose" }));
+	hook(&mut model, 24, json!({ "hook_event_name": "PreToolUse", "session_id": "s", "agent_id": "deploy", "tool_name": "Agent", "tool_input": { "subagent_type": "Explore", "description": "Nested" } }));
+	hook(&mut model, 25, json!({ "hook_event_name": "SubagentStart", "session_id": "s", "agent_id": "nested", "agent_type": "Explore" }));
+	let tasks = json!([
+		{ "id": "b1", "type": "shell", "status": "running", "description": "Build" },
+		{ "id": "deploy", "type": "subagent", "status": "running", "description": "Deploy", "agent_type": "general-purpose" },
+		{ "id": "missed", "type": "subagent", "status": "running", "description": "Started while Halo was away", "agent_type": "Explore" },
+		{ "id": "lost", "type": "subagent", "status": "completed" },
+		42
+	]);
+	hook(&mut model, 30, json!({ "hook_event_name": "Stop", "session_id": "s", "background_tasks": tasks }));
+	assert_eq!(live(&model), ["deploy", "nested", "missed"]);
+	let missed = model.session("s").unwrap().agents.iter().find(|agent| agent.id == "missed").unwrap();
+	assert_eq!((missed.kind.as_str(), missed.description.as_deref()), ("Explore", Some("Started while Halo was away")));
+	assert_eq!(model.session("s").unwrap().urgency(), Urgency::Working);
+	hook(&mut model, 40, json!({ "hook_event_name": "Stop", "session_id": "s" }));
+	assert_eq!(live(&model).len(), 3);
+	hook(&mut model, 50, json!({ "hook_event_name": "Stop", "session_id": "s", "background_tasks": [] }));
+	assert_eq!(live(&model), ["nested"]);
+}
+
+#[test]
+fn a_subagent_without_news_is_flagged_and_kept_until_its_end_is_known() {
+	let mut model = Model::new();
+	started(&mut model, "s");
+	hook(&mut model, 20, json!({ "hook_event_name": "SubagentStart", "session_id": "s", "agent_id": "e1", "agent_type": "general-purpose" }));
+	hook(&mut model, 30, json!({ "hook_event_name": "PreToolUse", "session_id": "s", "agent_id": "e1", "tool_name": "Bash", "tool_input": { "command": "sleep 1" } }));
+	hook(&mut model, 40, json!({ "hook_event_name": "Stop", "session_id": "s" }));
+	assert!(model.next_deadline().is_some_and(|deadline| deadline <= 30 + SILENT_AGENT_MS));
+	assert!(!model.tick(30 + SILENT_AGENT_MS - 1));
+	assert!(model.tick(30 + SILENT_AGENT_MS));
+	let view = snapshot(&model, 30 + SILENT_AGENT_MS);
+	assert!(view.sessions[0].agents[0].silent);
+	assert_eq!(view.sessions[0].active_agents, 0);
+	assert_eq!(model.session("s").unwrap().urgency(), Urgency::Idle);
+	model.tick(10 * 3_600_000);
+	assert_eq!(model.session("s").unwrap().agents.len(), 1);
+	hook(&mut model, 10 * 3_600_000, json!({ "hook_event_name": "PostToolUse", "session_id": "s", "agent_id": "e1", "tool_name": "Bash" }));
+	assert_eq!(live(&model), ["e1"]);
+	hook(&mut model, 10 * 3_600_000 + 1, json!({ "hook_event_name": "SubagentStop", "session_id": "s", "agent_id": "e1" }));
+	model.tick(10 * 3_600_000 + 1 + halo_core::model::FINISHED_AGENT_RETENTION_MS);
+	assert!(model.session("s").unwrap().agents.is_empty());
 }

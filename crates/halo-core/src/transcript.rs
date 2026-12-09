@@ -372,7 +372,7 @@ pub fn apply(model: &mut Model, config_dir: &str, timed: &TimedSignal) -> bool {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct BackgroundAgent {
+pub struct FoundAgent {
 	pub id: String,
 	pub kind: String,
 	pub description: Option<String>,
@@ -390,7 +390,7 @@ fn modified_or_created(path: &Path, created: bool) -> Option<i64> {
 	time.duration_since(std::time::UNIX_EPOCH).ok().map(|duration| duration.as_millis() as i64)
 }
 
-pub fn background_agents(subagents_dir: &Path, now: i64, active_within: i64) -> Vec<BackgroundAgent> {
+pub fn found_agents(subagents_dir: &Path, now: i64, active_within: i64, known: &[&str]) -> Vec<FoundAgent> {
 	let mut agents = Vec::new();
 	let Ok(directory) = fs::read_dir(subagents_dir) else {
 		return agents;
@@ -400,14 +400,13 @@ pub fn background_agents(subagents_dir: &Path, now: i64, active_within: i64) -> 
 		let Some(id) = path.file_name().and_then(|name| name.to_str()).and_then(|name| name.strip_prefix("agent-")).and_then(|rest| rest.strip_suffix(".meta.json")).map(str::to_owned) else {
 			continue;
 		};
-		let transcript = subagents_dir.join(format!("agent-{id}.jsonl"));
-		let Some(last_at) = modified_or_created(&transcript, false) else {
+		let Some(last_at) = last_change(subagents_dir, &id) else {
 			continue;
 		};
-		if now - last_at > active_within {
+		if now - last_at > active_within && !known.contains(&id.as_str()) {
 			continue;
 		}
-		if let Some(agent) = read_background_agent(subagents_dir, &id, last_at, false) {
+		if let Some(agent) = read_found_agent(subagents_dir, &id, last_at, false) {
 			agents.push(agent);
 		}
 	}
@@ -416,8 +415,8 @@ pub fn background_agents(subagents_dir: &Path, now: i64, active_within: i64) -> 
 		if !agents[index].finished {
 			if let Some(parent) = agents[index].parent_id.clone() {
 				if !agents.iter().any(|agent| agent.id == parent) {
-					let last_at = modified_or_created(&subagents_dir.join(format!("agent-{parent}.jsonl")), false).unwrap_or(agents[index].started_at);
-					if let Some(agent) = read_background_agent(subagents_dir, &parent, last_at, true) {
+					let last_at = last_change(subagents_dir, &parent).unwrap_or(agents[index].started_at);
+					if let Some(agent) = read_found_agent(subagents_dir, &parent, last_at, true) {
 						agents.push(agent);
 					}
 				}
@@ -428,11 +427,17 @@ pub fn background_agents(subagents_dir: &Path, now: i64, active_within: i64) -> 
 	agents
 }
 
-fn read_background_agent(subagents_dir: &Path, id: &str, last_at: i64, ancestor: bool) -> Option<BackgroundAgent> {
+fn last_change(subagents_dir: &Path, id: &str) -> Option<i64> {
+	let transcript = modified_or_created(&subagents_dir.join(format!("agent-{id}.jsonl")), false)?;
+	let meta = modified_or_created(&subagents_dir.join(format!("agent-{id}.meta.json")), false);
+	Some(meta.map_or(transcript, |meta| meta.max(transcript)))
+}
+
+fn read_found_agent(subagents_dir: &Path, id: &str, last_at: i64, ancestor: bool) -> Option<FoundAgent> {
 	let path = subagents_dir.join(format!("agent-{id}.meta.json"));
 	let meta = fs::read_to_string(&path).ok().and_then(|text| serde_json::from_str::<Value>(&text).ok())?;
 	let (tool, waiting) = last_activity(&subagents_dir.join(format!("agent-{id}.jsonl")));
-	Some(BackgroundAgent {
+	Some(FoundAgent {
 		id: id.to_owned(),
 		kind: meta.get("agentType").and_then(Value::as_str).unwrap_or("agent").to_owned(),
 		description: meta.get("description").and_then(Value::as_str).map(str::to_owned),

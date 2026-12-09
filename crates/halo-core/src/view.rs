@@ -64,6 +64,7 @@ pub struct AgentView {
 	pub ended_at: Option<i64>,
 	pub interrupted: bool,
 	pub waiting: bool,
+	pub silent: bool,
 	pub tool: Option<String>,
 	pub blocked: bool,
 }
@@ -147,6 +148,7 @@ fn ordered_agents(session: &Session) -> Vec<AgentView> {
 				ended_at: agent.ended_at,
 				interrupted: agent.interrupted,
 				waiting: agent.waiting,
+				silent: agent.silent,
 				tool: agent.tool.as_ref().map(|tool| tool.detail.clone().map(|detail| format!("{} · {detail}", tool.name)).unwrap_or_else(|| tool.name.clone())),
 				blocked: session.blocking.iter().any(|blocking| blocking.agent_id.as_deref() == Some(agent.id.as_str())),
 			});

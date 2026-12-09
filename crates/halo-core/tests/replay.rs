@@ -1,5 +1,6 @@
-use std::fs;
+use std::fs::{self, File};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, UNIX_EPOCH};
 
 use halo_core::model::{Model, ProblemKind, Urgency};
 use halo_core::transcript::replay_file;
@@ -106,7 +107,7 @@ fn an_interrupted_turn_is_read_from_the_transcript() {
 }
 
 #[test]
-fn background_agents_are_found_followed_by_id_and_nested() {
+fn agents_are_found_followed_by_id_and_nested() {
 	let directory = tempfile::tempdir().unwrap();
 	let write = |id: &str, meta: &str, records: &str| {
 		fs::write(directory.path().join(format!("agent-{id}.meta.json")), meta).unwrap();
@@ -116,13 +117,13 @@ fn background_agents_are_found_followed_by_id_and_nested() {
 	write("a2", r#"{"agentType":"general-purpose","description":"Pack the plugin","parentAgentId":"a1"}"#, "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"t\",\"name\":\"Agent\",\"input\":{\"description\":\"Nested check\",\"run_in_background\":true}}]}}\n");
 	write("a3", r#"{"agentType":"Explore","description":"Old search","finished":true}"#, "{}\n");
 	let now = halo_core::time::now_ms();
-	let agents = halo_core::transcript::background_agents(directory.path(), now, 15 * 60_000);
+	let agents = halo_core::transcript::found_agents(directory.path(), now, 15 * 60_000, &[]);
 	assert_eq!(agents.len(), 3);
 	let mut model = Model::new();
 	model.apply_hook(0, "fixture", &halo_core::hook::HookInput::from_value(&serde_json::json!({ "hook_event_name": "Stop", "session_id": "s" })).unwrap());
 	model.tick(10_000);
-	assert!(model.sync_background_agents("s", &agents, now));
-	assert!(!model.sync_background_agents("s", &agents, now));
+	assert!(model.reconcile_agents("s", &agents, now));
+	assert!(!model.reconcile_agents("s", &agents, now));
 	let session = model.session("s").unwrap();
 	assert_eq!(session.live_agents(), 2);
 	assert_eq!(session.urgency(), Urgency::Working);
@@ -135,7 +136,7 @@ fn background_agents_are_found_followed_by_id_and_nested() {
 	assert!(nested.waiting);
 	assert_eq!(view.active_agents, 2);
 	let done: Vec<_> = agents.iter().cloned().map(|mut agent| { agent.finished = agent.id == "a1" || agent.finished; agent }).collect();
-	model.sync_background_agents("s", &done, now + 1);
+	model.reconcile_agents("s", &done, now + 1);
 	assert_eq!(model.session("s").unwrap().live_agents(), 1);
 }
 
@@ -150,15 +151,15 @@ fn a_background_agent_hangs_under_its_real_parent_even_when_that_parent_is_silen
 	write("npc", r#"{"agentType":"general-purpose","description":"NPC pack"}"#);
 	write("arrange", r#"{"agentType":"general-purpose","description":"Arrange command","parentAgentId":"npc"}"#);
 	let now = halo_core::time::now_ms();
-	let silent = halo_core::transcript::background_agents(directory.path(), now + 20 * 60_000, 15 * 60_000);
+	let silent = halo_core::transcript::found_agents(directory.path(), now + 20 * 60_000, 15 * 60_000, &[]);
 	assert!(silent.is_empty());
-	let found = halo_core::transcript::background_agents(directory.path(), now, 15 * 60_000);
+	let found = halo_core::transcript::found_agents(directory.path(), now, 15 * 60_000, &[]);
 	let mut model = Model::new();
 	model.apply_hook(0, "fixture", &halo_core::hook::HookInput::from_value(&serde_json::json!({ "hook_event_name": "PreToolUse", "session_id": "s", "tool_name": "Agent", "tool_input": { "subagent_type": "general-purpose", "description": "Build the island" } })).unwrap());
 	model.apply_hook(1, "fixture", &halo_core::hook::HookInput::from_value(&serde_json::json!({ "hook_event_name": "SubagentStart", "session_id": "s", "agent_id": "build", "agent_type": "general-purpose" })).unwrap());
 	model.apply_hook(2, "fixture", &halo_core::hook::HookInput::from_value(&serde_json::json!({ "hook_event_name": "PreToolUse", "session_id": "s", "agent_id": "build", "tool_name": "Agent", "tool_input": { "subagent_type": "general-purpose", "description": "Something else" } })).unwrap());
 	model.apply_hook(3, "fixture", &halo_core::hook::HookInput::from_value(&serde_json::json!({ "hook_event_name": "SubagentStart", "session_id": "s", "agent_id": "arrange", "agent_type": "general-purpose" })).unwrap());
-	model.sync_background_agents("s", &found, now);
+	model.reconcile_agents("s", &found, now);
 	let view = snapshot(&model, now);
 	let order: Vec<(&str, usize)> = view.sessions[0].agents.iter().map(|agent| (agent.id.as_str(), agent.depth)).collect();
 	let arrange = order.iter().position(|entry| entry.0 == "arrange").unwrap();
@@ -172,8 +173,79 @@ fn a_silent_parent_of_an_active_agent_is_kept_and_waiting() {
 	fs::write(directory.path().join("agent-npc.meta.json"), r#"{"agentType":"general-purpose","description":"NPC pack"}"#).unwrap();
 	fs::write(directory.path().join("agent-arrange.meta.json"), r#"{"agentType":"general-purpose","description":"Arrange command","parentAgentId":"npc"}"#).unwrap();
 	fs::write(directory.path().join("agent-arrange.jsonl"), "{}\n").unwrap();
-	let agents = halo_core::transcript::background_agents(directory.path(), halo_core::time::now_ms(), 15 * 60_000);
+	let agents = halo_core::transcript::found_agents(directory.path(), halo_core::time::now_ms(), 15 * 60_000, &[]);
 	let parent = agents.iter().find(|agent| agent.id == "npc").unwrap();
 	assert!(parent.waiting);
 	assert!(!parent.finished);
+}
+
+fn agent_files(directory: &Path, id: &str, meta: &str, at: i64) {
+	for (path, text) in [(directory.join(format!("agent-{id}.jsonl")), "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Done.\"}]}}\n"), (directory.join(format!("agent-{id}.meta.json")), meta)] {
+		fs::write(&path, text).unwrap();
+		File::options().write(true).open(&path).unwrap().set_modified(UNIX_EPOCH + Duration::from_millis(at as u64)).unwrap();
+	}
+}
+
+fn hook(model: &mut Model, at: i64, payload: serde_json::Value) {
+	model.apply_hook(at, "fixture", &halo_core::hook::HookInput::from_value(&payload).unwrap());
+}
+
+#[test]
+fn a_finished_agent_whose_stop_was_missed_is_ended_from_its_files_even_hours_later() {
+	let directory = tempfile::tempdir().unwrap();
+	let now = halo_core::time::now_ms();
+	let finished = now - 2 * 3_600_000;
+	agent_files(directory.path(), "voice", r#"{"agentType":"general-purpose","description":"Voice bug","finished":true}"#, finished);
+	let mut model = Model::new();
+	hook(&mut model, finished - 60_000, serde_json::json!({ "hook_event_name": "SubagentStart", "session_id": "s", "agent_id": "voice", "agent_type": "general-purpose" }));
+	assert!(halo_core::transcript::found_agents(directory.path(), now, 15 * 60_000, &[]).is_empty());
+	let found = halo_core::transcript::found_agents(directory.path(), now, 15 * 60_000, &["voice"]);
+	assert!(model.reconcile_agents("s", &found, now));
+	let agent = &model.session("s").unwrap().agents[0];
+	assert_eq!(agent.ended_at, Some(finished));
+	assert_eq!(model.session("s").unwrap().live_agents(), 0);
+}
+
+#[test]
+fn an_agent_resumed_after_its_last_finish_stays_live() {
+	let directory = tempfile::tempdir().unwrap();
+	let now = halo_core::time::now_ms();
+	agent_files(directory.path(), "resumed", r#"{"agentType":"general-purpose","finished":true}"#, now - 60_000);
+	let mut model = Model::new();
+	hook(&mut model, now - 30_000, serde_json::json!({ "hook_event_name": "SubagentStart", "session_id": "s", "agent_id": "resumed", "agent_type": "general-purpose" }));
+	let found = halo_core::transcript::found_agents(directory.path(), now, 15 * 60_000, &["resumed"]);
+	model.reconcile_agents("s", &found, now);
+	assert_eq!(model.session("s").unwrap().live_agents(), 1);
+}
+
+#[test]
+fn an_ended_agent_comes_back_only_when_its_files_move_after_the_end() {
+	let directory = tempfile::tempdir().unwrap();
+	let now = halo_core::time::now_ms();
+	agent_files(directory.path(), "back", r#"{"agentType":"general-purpose"}"#, now - 10_000);
+	agent_files(directory.path(), "gone", r#"{"agentType":"general-purpose"}"#, now - 40_000);
+	let mut model = Model::new();
+	for id in ["back", "gone"] {
+		hook(&mut model, now - 60_000, serde_json::json!({ "hook_event_name": "SubagentStart", "session_id": "s", "agent_id": id, "agent_type": "general-purpose" }));
+		hook(&mut model, now - 30_000, serde_json::json!({ "hook_event_name": "SubagentStop", "session_id": "s", "agent_id": id }));
+	}
+	let found = halo_core::transcript::found_agents(directory.path(), now, 15 * 60_000, &["back", "gone"]);
+	model.reconcile_agents("s", &found, now);
+	let live: Vec<&str> = model.session("s").unwrap().agents.iter().filter(|agent| agent.is_live()).map(|agent| agent.id.as_str()).collect();
+	assert_eq!(live, ["back"]);
+}
+
+#[test]
+fn an_agent_silent_on_disk_is_shown_without_news() {
+	let directory = tempfile::tempdir().unwrap();
+	let now = halo_core::time::now_ms();
+	agent_files(directory.path(), "quiet", r#"{"agentType":"general-purpose","description":"Wait for CI"}"#, now - 20 * 60_000);
+	let mut model = Model::new();
+	hook(&mut model, now - 30 * 60_000, serde_json::json!({ "hook_event_name": "SubagentStart", "session_id": "s", "agent_id": "quiet", "agent_type": "general-purpose" }));
+	let found = halo_core::transcript::found_agents(directory.path(), now, 15 * 60_000, &["quiet"]);
+	model.reconcile_agents("s", &found, now);
+	let view = snapshot(&model, now);
+	assert!(view.sessions[0].agents[0].silent);
+	assert!(view.sessions[0].agents[0].ended_at.is_none());
+	assert_eq!(view.sessions[0].active_agents, 0);
 }

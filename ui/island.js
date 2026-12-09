@@ -629,11 +629,12 @@
 		const depths = treeDepths(visible.map((agent) => agent.depth));
 		return renderTree(session.id, depths) + visible.map((agent, index) => {
 			const finished = Boolean(agent.endedAt);
-			const icon = agent.blocked ? ICONS.shield(true) : agent.interrupted ? ICONS.pause(true) : finished ? ICONS.check(true) : agent.waiting ? ICONS.pause(true) : ICONS.spinner(true);
+			const silent = !finished && agent.silent;
+			const icon = agent.blocked ? ICONS.shield(true) : agent.interrupted ? ICONS.pause(true) : finished ? ICONS.check(true) : agent.waiting || silent ? ICONS.pause(true) : ICONS.spinner(true);
 			const time = finished ? "<span class=\"time\">" + duration(agent.endedAt - agent.startedAt) + "</span>" : "<span class=\"time\" data-since=\"" + agent.startedAt + "\" data-format=\"duration\">" + duration(nowMs() - agent.startedAt) + "</span>";
 			const primary = agent.description || agent.kind;
-			const secondary = !finished && agent.waiting ? t("status.agentWaiting") + (agent.tool ? " · " + agent.tool : "") : agent.tool && !finished ? agent.tool : agent.description ? agent.kind : "";
-			return "<div class=\"row agent" + (finished ? " faded" : "") + "\" style=\"padding-left: " + (TREE_LEFT + TREE_INDENT * depths[index]) + "px;\">" + icon + "<span class=\"type\">" + escape(primary) + "</span><span class=\"desc grow\">" + escape(secondary) + "</span>" + time + "</div>";
+			const secondary = silent ? t("status.agentSilent") : !finished && agent.waiting ? t("status.agentWaiting") + (agent.tool ? " · " + agent.tool : "") : agent.tool && !finished ? agent.tool : agent.description ? agent.kind : "";
+			return "<div class=\"row agent" + (finished || silent ? " faded" : "") + "\" style=\"padding-left: " + (TREE_LEFT + TREE_INDENT * depths[index]) + "px;\">" + icon + "<span class=\"type\">" + escape(primary) + "</span><span class=\"desc grow\">" + escape(secondary) + "</span>" + time + "</div>";
 		}).join("");
 	}
 

@@ -21,7 +21,7 @@ use crate::platform;
 const BACKFILL_WINDOW: u64 = 2 * 1024 * 1024;
 const HOLD_MS: i64 = 90_000;
 const NOTICE_MS: i64 = 4_000;
-const BACKGROUND_ACTIVE_MS: i64 = 15 * 60_000;
+const ACTIVE_AGENT_MS: i64 = 15 * 60_000;
 
 pub enum Input {
 	Envelope(Envelope, Option<Responder>),
@@ -106,7 +106,7 @@ impl Engine {
 			self.backfill(&directory, now);
 			self.rescan(&directory, now);
 		}
-		self.refresh_background(now);
+		self.reconcile_agents(now);
 		self.presence.update(self.model.live_sessions(), now);
 	}
 
@@ -145,7 +145,7 @@ impl Engine {
 				self.rescan(&config_dir, now);
 				true
 			}
-			Input::AgentsChanged => self.refresh_background(now),
+			Input::AgentsChanged => self.reconcile_agents(now),
 			Input::Refresh => true,
 		};
 		self.release_resolved();
@@ -158,8 +158,9 @@ impl Engine {
 				self.rescan(&directory, now);
 			}
 		}
+		let mut changed = self.model.silent_agents(now) && self.reconcile_agents(now);
 		let expired: Vec<u64> = self.waiting.iter().filter(|(_, waiting)| waiting.until <= now).map(|(id, _)| *id).collect();
-		let mut changed = expired.into_iter().fold(false, |changed, id| self.release(id, "timeout") | changed);
+		changed |= expired.into_iter().fold(false, |changed, id| self.release(id, "timeout") | changed);
 		changed |= self.model.tick(now);
 		let before = self.notices.len();
 		self.notices.retain(|notice| now - notice.at < NOTICE_MS);
@@ -328,17 +329,21 @@ impl Engine {
 		changed
 	}
 
-	pub fn refresh_background(&mut self, now: i64) -> bool {
-		let targets: Vec<(String, PathBuf)> = self
+	pub fn reconcile_agents(&mut self, now: i64) -> bool {
+		let targets: Vec<(String, PathBuf, Vec<String>)> = self
 			.model
 			.sessions()
 			.filter(|session| session.is_live() && halo_core::install::wsl_distro(&session.config_dir).is_none())
-			.filter_map(|session| session.transcript_path.as_ref().map(|path| (session.id.clone(), Path::new(path).with_extension("").join("subagents"))))
+			.filter_map(|session| {
+				let known = session.agents.iter().map(|agent| agent.id.clone()).collect();
+				session.transcript_path.as_ref().map(|path| (session.id.clone(), Path::new(path).with_extension("").join("subagents"), known))
+			})
 			.collect();
 		let mut changed = false;
-		for (session_id, directory) in targets {
-			let agents = halo_core::transcript::background_agents(&directory, now, BACKGROUND_ACTIVE_MS);
-			changed |= self.model.sync_background_agents(&session_id, &agents, now);
+		for (session_id, directory, known) in targets {
+			let known: Vec<&str> = known.iter().map(String::as_str).collect();
+			let agents = halo_core::transcript::found_agents(&directory, now, ACTIVE_AGENT_MS, &known);
+			changed |= self.model.reconcile_agents(&session_id, &agents, now);
 		}
 		changed
 	}
@@ -404,6 +409,7 @@ impl Engine {
 					apply(&mut self.model, &key, &signal);
 				}
 			}
+			self.model.set_transcript_path(&entry.session_id, &path.display().to_string());
 			if let Some(first) = halo_core::transcript::first_timestamp(&path) {
 				self.model.note_started(&entry.session_id, first);
 			}
@@ -425,6 +431,7 @@ mod tests {
 	use std::time::Duration;
 
 	use halo_core::decision::Decision;
+	use halo_core::model::SILENT_AGENT_MS;
 	use halo_core::wire::{self, Envelope, EnvelopeKind, Reply, PROTOCOL_VERSION};
 	use serde_json::{json, Map, Value};
 
@@ -582,6 +589,55 @@ mod tests {
 		engine.tick(8 + HOLD_MS);
 		assert!(late.recv_timeout(Duration::from_secs(5)).is_ok());
 		assert_eq!(reason(&engine, "late").as_deref(), Some("timeout"));
+	}
+
+	fn agent_files(directory: &std::path::Path, id: &str, meta: &str, at: i64) {
+		std::fs::create_dir_all(directory).unwrap();
+		for (path, text) in [(directory.join(format!("agent-{id}.jsonl")), "{}\n"), (directory.join(format!("agent-{id}.meta.json")), meta)] {
+			std::fs::write(&path, text).unwrap();
+			std::fs::File::options().write(true).open(&path).unwrap().set_modified(std::time::UNIX_EPOCH + Duration::from_millis(at as u64)).unwrap();
+		}
+	}
+
+	#[test]
+	fn halo_started_while_agents_run_shows_only_the_running_ones() {
+		let directory = tempfile::tempdir().unwrap();
+		let now = halo_core::time::now_ms();
+		let pid = std::process::id();
+		std::fs::create_dir_all(directory.path().join("sessions")).unwrap();
+		std::fs::write(directory.path().join("sessions").join(format!("{pid}.json")), format!(r#"{{"pid":{pid},"sessionId":"s","cwd":"C:/x","startedAt":1,"kind":"interactive","entrypoint":"cli","status":"busy","statusUpdatedAt":{now}}}"#)).unwrap();
+		let project = directory.path().join("projects").join("x");
+		std::fs::create_dir_all(&project).unwrap();
+		std::fs::write(project.join("s.jsonl"), "{\"type\":\"user\",\"timestamp\":\"2026-12-09T10:00:00Z\",\"message\":{\"content\":\"Ship it\"}}\n").unwrap();
+		let subagents = project.join("s").join("subagents");
+		agent_files(&subagents, "running", r#"{"agentType":"general-purpose","description":"Release"}"#, now - 60_000);
+		agent_files(&subagents, "done", r#"{"agentType":"general-purpose","description":"Old fix","finished":true}"#, now - 60_000);
+		let (sender, _inputs) = mpsc::channel();
+		let mut engine = Engine::new("secret".to_owned(), vec![directory.path().to_path_buf()], sender, true);
+		engine.start(now);
+		let view = engine.snapshot(now);
+		let agents: Vec<(&str, bool)> = view.sessions[0].agents.iter().map(|agent| (agent.id.as_str(), agent.ended_at.is_none())).collect();
+		assert_eq!(agents, [("running", true)]);
+	}
+
+	#[test]
+	fn an_agent_without_news_is_checked_against_its_files() {
+		let directory = tempfile::tempdir().unwrap();
+		let (sender, _inputs) = mpsc::channel();
+		let mut engine = Engine::new("secret".to_owned(), Vec::new(), sender, true);
+		let start = halo_core::time::now_ms() - SILENT_AGENT_MS;
+		let transcript = directory.path().join("s.jsonl").display().to_string();
+		for (at, payload) in [
+			(start, json!({ "hook_event_name": "UserPromptSubmit", "session_id": "s", "prompt": "go", "transcript_path": transcript })),
+			(start + 1, json!({ "hook_event_name": "SubagentStart", "session_id": "s", "agent_id": "voice", "agent_type": "general-purpose" })),
+		] {
+			engine.ingest(Input::Envelope(Envelope { at, ..envelope(payload, false) }, None), start + 1);
+		}
+		agent_files(&directory.path().join("s").join("subagents"), "voice", r#"{"agentType":"general-purpose","finished":true}"#, start + 2);
+		assert_eq!(engine.snapshot(start + 1).sessions[0].active_agents, 1);
+		assert!(engine.deadline().is_some_and(|deadline| deadline <= start + 1 + SILENT_AGENT_MS));
+		engine.tick(start + 1 + SILENT_AGENT_MS);
+		assert!(engine.snapshot(start + 1 + SILENT_AGENT_MS).sessions[0].agents.is_empty());
 	}
 
 	#[test]

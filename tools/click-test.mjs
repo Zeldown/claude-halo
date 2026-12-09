@@ -109,6 +109,21 @@ for (const state of states) {
 		console.log(state.padEnd(16), (before !== after || shaking || invokes !== "[]" ? "ok  " : "DEAD"), item.label, shaking ? "(shake)" : "", invokes !== "[]" ? invokes : "");
 	}
 }
+await load("expanded");
+await evaluate("window.HaloIsland.setHover(true); true");
+await sleep(600);
+const unfolded = await evaluate("window.HaloIsland.state().mode");
+const gear = JSON.parse(await evaluate("JSON.stringify((() => { const box = document.querySelector('[data-action=settings]').getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 }; })())"));
+await send("Input.dispatchMouseEvent", { type: "mousePressed", x: gear.x, y: gear.y, button: "left", clickCount: 1 });
+await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: gear.x, y: gear.y, button: "left", clickCount: 1 });
+await evaluate("window.__listeners['halo://collapse'] && window.__listeners['halo://collapse']({ payload: null }); true");
+await sleep(900);
+const folded = await evaluate("window.HaloIsland.state().mode");
+const asked = await evaluate("window.__invokes.some((entry) => entry.startsWith('settings_open'))");
+console.log("settings".padEnd(16), unfolded + " → " + folded);
+if (unfolded !== "expanded" || folded === "expanded" || !asked) {
+	failures.push("the island stays unfolded over the settings it opened (" + unfolded + " → " + folded + ")");
+}
 const CLICKABLE = "[data-index], [data-action-index], [data-back], [data-copy-command], [data-decide], [data-effort-index], [data-folder-index], [data-follow], [data-mode-index], [data-model-index], [data-notice], [data-panel], [data-picker], [data-primary], [data-promote], [data-remote-toggle], [data-stop], [data-task-copy], [data-task-terminal], [data-terminal], [data-vrow], [data-vaction], [data-vback], [data-vprimary], [data-vchoice], [data-vtoggle], [data-vfield-row], button";
 const launcher = pathToFileURL(join(root, "ui", "launcher.html")).href;
 await send("Page.navigate", { url: launcher });

@@ -1791,6 +1791,12 @@
 			ui.hover = value;
 			refresh();
 		},
+		collapse() {
+			clearTimeout(hoverTimer);
+			ui.hover = false;
+			ui.pinned = false;
+			refresh();
+		},
 		state() {
 			return { mode: mode.name, width: width.value, height: height.value, radius: Math.max(0, Math.min(radius.value, height.value / 2, width.value / 2)), presence: Math.max(0, Math.min(1, presence.value)), bubble: Math.max(0, Math.min(1, bubbleShow.value)) };
 		}
@@ -1849,11 +1855,13 @@
 		if (tauri && params.has("live-demo")) {
 			tauri.event.listen("halo://demo", (event) => window.HaloDemo.show(window.HaloIsland, event.payload));
 			tauri.event.listen("halo://fullscreen", (event) => window.HaloDemo.setFullscreen(window.HaloIsland, event.payload));
+			tauri.event.listen("halo://collapse", () => window.HaloIsland.collapse());
 			tauri.event.listen("halo://pin", () => window.HaloIsland.togglePin());
 			invoke("ready");
 		} else if (tauri) {
 			tauri.event.listen("halo://snapshot", (event) => update(event.payload));
 			tauri.event.listen("halo://answer-key", (event) => answerKey(Number(event.payload)));
+			tauri.event.listen("halo://collapse", () => window.HaloIsland.collapse());
 			tauri.event.listen("halo://claude", (event) => {
 				claudeInfo = event.payload;
 				refresh();

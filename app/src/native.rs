@@ -42,7 +42,7 @@ mod imp {
 	use windows_sys::Win32::UI::Shell::ShellExecuteW;
 	use windows_sys::Win32::UI::Shell::{DefSubclassProc, SHQueryUserNotificationState, SetWindowSubclass, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN};
 	use windows_sys::Win32::UI::WindowsAndMessaging::{
-		BringWindowToTop, EnumWindows, GetCursorPos, IsZoomed, MB_ICONASTERISK, GetClassNameW, GetForegroundWindow, GetWindow, IsIconic, IsWindow, IsWindowVisible, SetForegroundWindow, GW_OWNER, SW_RESTORE, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, SetWindowLongPtrW, ShowWindow, EVENT_OBJECT_LOCATIONCHANGE, EVENT_SYSTEM_FOREGROUND,
+		BringWindowToTop, SetWindowPos, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, EnumWindows, GetCursorPos, IsZoomed, MB_ICONASTERISK, GetClassNameW, GetForegroundWindow, GetWindow, IsIconic, IsWindow, IsWindowVisible, SetForegroundWindow, GW_OWNER, SW_RESTORE, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, SetWindowLongPtrW, ShowWindow, EVENT_OBJECT_LOCATIONCHANGE, EVENT_SYSTEM_FOREGROUND,
 		EVENT_SYSTEM_MOVESIZEEND, GWL_EXSTYLE, OBJID_WINDOW, SW_HIDE, SW_SHOWNOACTIVATE, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_ACTIVATE, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_HOTKEY, WM_NCACTIVATE, WM_POWERBROADCAST, WM_SETTINGCHANGE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 	};
 
@@ -379,6 +379,12 @@ mod imp {
 
 	pub fn activate(window: *mut c_void) -> bool {
 		!window.is_null() && unsafe { IsWindow(window as HWND) } != 0 && bring_to_front(window as HWND)
+	}
+
+	pub fn place_below(window: *mut c_void, above: *mut c_void) {
+		unsafe {
+			SetWindowPos(window as HWND, above as HWND, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+		}
 	}
 
 	pub fn chime() {
@@ -968,6 +974,8 @@ mod imp {
 		!window.is_null() && system::activate(window as usize as i32)
 	}
 
+	pub fn place_below(_window: *mut c_void, _above: *mut c_void) {}
+
 	pub fn chime() {
 		system::beep();
 	}
@@ -1449,7 +1457,7 @@ pub fn trash_app() -> bool {
 	false
 }
 
-pub use imp::{activate, center_of, chime, clear_peek, dictation_key_down, foreground_processes_named, in_foreground, set_dictation_hotkey, set_escape_hotkey, set_read_hotkey, suspend_hotkeys, tie, foreground_window, set_launcher_hotkey, focus_named, focus_process, fullscreen_on_primary, process_name, clipboard_files, set_clipboard, open_url, parse_modifiers, parse_shortcut, prepare, set_answer_keys, set_hotkey, set_peek, set_keyboard, set_region, show, single_instance};
+pub use imp::{activate, place_below, center_of, chime, clear_peek, dictation_key_down, foreground_processes_named, in_foreground, set_dictation_hotkey, set_escape_hotkey, set_read_hotkey, suspend_hotkeys, tie, foreground_window, set_launcher_hotkey, focus_named, focus_process, fullscreen_on_primary, process_name, clipboard_files, set_clipboard, open_url, parse_modifiers, parse_shortcut, prepare, set_answer_keys, set_hotkey, set_peek, set_keyboard, set_region, show, single_instance};
 
 pub fn listen(sink: impl Fn(NativeEvent) + Send + Sync + 'static) {
 	let _ = SINK.set(Box::new(sink));

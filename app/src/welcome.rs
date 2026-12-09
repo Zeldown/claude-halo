@@ -83,7 +83,7 @@ pub fn open(app: &AppHandle) -> tauri::Result<()> {
 		window.set_focus()?;
 		return Ok(());
 	}
-	WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("onboarding.html".into()))
+	let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("onboarding.html".into()))
 		.title("Claude Halo")
 		.inner_size(WIDTH, HEIGHT)
 		.min_inner_size(WIDTH, HEIGHT)
@@ -93,6 +93,7 @@ pub fn open(app: &AppHandle) -> tauri::Result<()> {
 		.focused(true)
 		.additional_browser_args(gui::BROWSER_ARGUMENTS)
 		.build()?;
+	gui::front(&window);
 	Ok(())
 }
 

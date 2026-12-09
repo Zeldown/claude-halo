@@ -6,7 +6,9 @@ Ce qui change à chaque version de Claude Halo, pour celles et ceux qui l'utilis
 
 ### Corrections
 
-- Subagents reconciled with reality.
+- Un sous-agent terminé pouvait rester affiché en cours dans l'island pendant des heures, par exemple quand Halo redémarrait ou perdait un instant le contact avec Claude Code. Halo vérifie maintenant ce que fait vraiment chaque sous-agent : ceux qui ont fini quittent l'island, ceux qui reprennent reviennent.
+- Un sous-agent silencieux depuis 15 minutes affiche « Sans nouvelles » au lieu d'être en cours, jusqu'à ce que sa fin soit confirmée.
+- Dans une question à choix unique, un clic sur une option y répond, y compris sur l'option recommandée déjà sélectionnée.
 
 ## 0.2.4 - 2026-12-09
 

@@ -6,8 +6,8 @@ What changes in each version of Claude Halo, for the people who use it. Versions
 
 ### Fixed
 
-- No console window from tests & tools.
-- Plugins kept by teardown --keep-data.
+- Removing Halo while keeping your data (`claude-halo teardown --keep-data`) now also keeps your plugins and their data.
+- Halo never opens a console window for the commands it runs in the background: only the terminal you ask for opens.
 
 ## 0.2.5 - 2026-12-09
 

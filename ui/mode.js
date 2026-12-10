@@ -66,7 +66,7 @@
 		if (urgentItem && !ui.pinned) {
 			return { name: "pluginAlert", item: urgentItem };
 		}
-		if (ui.pinned || ui.hover) {
+		if (ui.pinned) {
 			return { name: "expanded" };
 		}
 		const alert = snapshot.alerts.find((candidate) => !ui.dismissedAlerts.includes(alertKey(candidate)));
@@ -76,6 +76,9 @@
 		const problemItem = items.find((item) => item.template === "alert" && item.urgency === "problem");
 		if (problemItem) {
 			return { name: "pluginAlert", item: problemItem };
+		}
+		if (ui.hover) {
+			return { name: "expanded" };
 		}
 		const entries = sessions
 			.filter((session) => ACTIVE.includes(session.urgency) || session.urgency === "blocking")

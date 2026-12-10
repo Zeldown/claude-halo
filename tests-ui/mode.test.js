@@ -39,10 +39,11 @@ test("blocking wins over hover and alerts, and can be dismissed to the terminal"
 	assert.strictEqual(deriveMode(snapshot([blocked], [alert]), ui({ dismissed: [7] })).name, "problem");
 });
 
-test("hover expands, an alert shows until dismissed, done confirms", () => {
+test("hover expands, an alert shows until dismissed even on hover, done confirms", () => {
 	assert.strictEqual(deriveMode(snapshot([session("a", "working")]), ui({ hover: true })).name, "expanded");
 	const alert = { kind: "rateLimit", at: 5, sessions: ["a"] };
 	assert.strictEqual(deriveMode(snapshot([session("a", "idle")], [alert]), ui()).name, "problem");
+	assert.strictEqual(deriveMode(snapshot([session("a", "idle")], [alert]), ui({ hover: true })).name, "problem");
 	assert.strictEqual(deriveMode(snapshot([session("a", "idle")], [alert]), ui({ dismissedAlerts: ["rateLimit:5:"] })).name, "idle");
 	assert.strictEqual(deriveMode(snapshot([session("a", "done")]), ui()).name, "done");
 });
@@ -75,6 +76,7 @@ test("plugin items take their place by urgency, after sessions at the same level
 	assert.strictEqual(both.nextItem.id, "build");
 	const alert = { plugin: "dev.example", id: "deploy", template: "alert", urgency: "problem", title: "Deploy failed" };
 	assert.strictEqual(deriveMode(Object.assign(snapshot([session("a", "working")]), { plugins: [alert] }), ui()).name, "pluginAlert");
+	assert.strictEqual(deriveMode(Object.assign(snapshot([session("a", "working")]), { plugins: [alert] }), ui({ hover: true })).name, "pluginAlert");
 	assert.strictEqual(deriveMode(Object.assign(snapshot([session("a", "working")]), { plugins: [alert] }), ui({ dismissedItems: ["dev.example/deploy"] })).name, "compact");
 	const notice = { plugin: "dev.example", at: 5, notice: { title: "Done" } };
 	assert.strictEqual(deriveMode(Object.assign(snapshot([session("a", "idle")]), { notices: [notice] }), ui()).name, "pluginNotice");

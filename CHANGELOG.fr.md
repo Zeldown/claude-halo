@@ -6,7 +6,7 @@ Ce qui change à chaque version de Claude Halo, pour celles et ceux qui l'utilis
 
 ### Corrections
 
-- Alert buttons kept clickable on hover.
+- Au survol de l'island, une alerte avec des boutons (comme Ignorer) reste affichée au lieu de laisser place à la liste des sessions : ses boutons restent cliquables.
 
 ## 0.2.6 - 2026-12-10
 

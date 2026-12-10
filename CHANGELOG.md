@@ -6,7 +6,7 @@ What changes in each version of Claude Halo, for the people who use it. Versions
 
 ### Fixed
 
-- Alert buttons kept clickable on hover.
+- When you hover over the island, an alert with buttons (such as Dismiss) stays in place instead of giving way to the list of sessions, so its buttons can still be clicked.
 
 ## 0.2.6 - 2026-12-10
 

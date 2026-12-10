@@ -2,6 +2,12 @@
 
 Ce qui change à chaque version de Claude Halo, pour celles et ceux qui l'utilisent. Les versions suivent le [versionnage sémantique](https://semver.org/lang/fr/) ; les bêtas finissent par `-beta.N`.
 
+## 0.2.7 - 2026-12-10
+
+### Corrections
+
+- Alert buttons kept clickable on hover.
+
 ## 0.2.6 - 2026-12-10
 
 ### Corrections

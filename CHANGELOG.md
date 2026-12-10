@@ -2,6 +2,12 @@
 
 What changes in each version of Claude Halo, for the people who use it. Versions follow [semantic versioning](https://semver.org); betas end with `-beta.N`.
 
+## 0.2.7 - 2026-12-10
+
+### Fixed
+
+- Alert buttons kept clickable on hover.
+
 ## 0.2.6 - 2026-12-10
 
 ### Fixed

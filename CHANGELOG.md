@@ -2,6 +2,13 @@
 
 What changes in each version of Claude Halo, for the people who use it. Versions follow [semantic versioning](https://semver.org); betas end with `-beta.N`.
 
+## 0.2.6 - 2026-12-10
+
+### Fixed
+
+- No console window from tests & tools.
+- Plugins kept by teardown --keep-data.
+
 ## 0.2.5 - 2026-12-09
 
 ### Fixed
